@@ -2437,5 +2437,47 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.1.1": {
+    "reviewed_on": "2026-11-29",
+    "decision": "This UI patch retains the pinned runtime from v1.1.0. Reviewed the signed Wolfi package lock, the advisory record, and the checksummed published scan for both Linux architectures. Publish only if each fresh candidate scan exactly matches the five listed glibc 2.44-r29 findings and reports no available fix.",
+    "references": [
+      "https://packages.wolfi.dev/os/security.json",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/vulnerabilities-amd64.json",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/vulnerabilities-arm64.json"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-100290",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-115819",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
   }
 }

@@ -1,3 +1,12 @@
+# v1.1.1
+
+- The Tuners tab clears its loading message when the directory is ready. Choose a tuner name to open its lineup. Fresh installations and links to removed tuners each show their own message.
+- When a settings, directory, or lineup request fails, the page explains the failure and retries automatically. Switching tuners hides the previous controls while loading and ignores late responses for the earlier selection. [Issue #101](https://github.com/fxPPC/Antennarr/issues/101)
+
+For Docker, use `antennarr/antennarr:v1.1.1`. Existing installations can use their current data volume and port mappings. This patch keeps the v1.1.0 database format.
+
+The Linux runtime uses the same glibc 2.44-r29 package as the previous release. The release includes the full vulnerability scan and checksums.
+
 # v1.1.0
 
 Bring your authorised IPTV streams into Plex with separate local lineups, tested backup feeds, and a wizard that walks you through setup. For Docker on Linux amd64 or ARM64, pull `antennarr/antennarr:v1.1.0`. The `1.1` and `latest` tags also select this stable release. The previous US-only version remains available as `v1.0.9`. [Previous release](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
