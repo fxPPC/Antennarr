@@ -2,6 +2,7 @@
 
 - The Tuners tab clears its loading message when the directory is ready. Choose a tuner name to open its lineup. Fresh installations and links to removed tuners each show their own message.
 - When a settings, directory, or lineup request fails, the page explains the failure and retries automatically. Switching tuners hides the previous controls while loading and ignores late responses for the earlier selection. [Issue #101](https://github.com/fxPPC/Antennarr/issues/101)
+- Full backup downloads now stream reliably on hosts that restrict direct file-to-socket transfers. Interrupted downloads can still resume.
 
 For Docker, use `antennarr/antennarr:v1.1.1`. Existing installations can use their current data volume and port mappings. This patch keeps the v1.1.0 database format.
 
