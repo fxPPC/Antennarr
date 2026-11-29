@@ -27,6 +27,7 @@ jobs:
       - run: test -z "$(gofmt -l cmd internal)"
       - run: python3 packaging/test-native-publishing.py
       - run: python3 scripts/test-release-policy.py
+      - run: python3 scripts/test-sync-docker-latest.py
       - run: python3 scripts/test-image-vulnerabilities.py
       - run: node --test scripts/ui.test.mjs
       - name: Exercise tuner loading and automatic retries in Chromium

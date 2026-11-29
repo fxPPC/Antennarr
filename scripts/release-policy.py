@@ -21,6 +21,27 @@ def parse_version(value):
     return tuple(map(int, match.group(1, 2, 3))), match.group(4) is not None
 
 
+def published_stable_versions(releases):
+    versions = []
+    for release in releases:
+        if release.get("draft") or release.get("prerelease"):
+            continue
+        try:
+            number, preview = parse_version(release["tag_name"])
+        except ValueError:
+            continue  # Historical tags outside the naming policy.
+        if not preview:
+            versions.append(number)
+    return versions
+
+
+def latest_published(releases):
+    versions = published_stable_versions(releases)
+    if not versions:
+        raise ValueError("No published stable release")
+    return "v" + ".".join(map(str, max(versions)))
+
+
 def plan(version, ref, line, releases, promote=False):
     number, prerelease = parse_version(version)
     if line != f"{number[0]}.{number[1]}":
@@ -32,32 +53,21 @@ def plan(version, ref, line, releases, promote=False):
     if prerelease and promote:
         raise ValueError("A prerelease cannot become latest")
 
-    stable = []
-    for release in releases:
-        if release.get("draft"):
-            continue
-        tag = release["tag_name"]
-        if tag == version:
-            raise ValueError("Published versions are immutable")
-        # Historical tags outside the current naming policy do not participate.
-        try:
-            previous, preview = parse_version(tag)
-        except ValueError:
-            continue
-        if not preview and not release.get("prerelease"):
-            stable.append(previous)
-
+    if any(not r.get("draft") and r["tag_name"] == version for r in releases):
+        raise ValueError("Published versions are immutable")
+    stable = published_stable_versions(releases)
+    newest = not prerelease and (not stable or number > max(stable))
     if not prerelease:
         if any(old[:2] == number[:2] and old >= number for old in stable):
             raise ValueError("A stable release must advance its minor release line")
-        if promote and any(old > number for old in stable):
+        if promote and not newest:
             raise ValueError("Cannot move latest back to an older stable version")
     return {
         "version": version,
         "prerelease": prerelease,
         "native_apps": line == "1.1" and (not prerelease or "-beta." in version),
         "minor_tag": "" if prerelease else line,
-        "promote_latest": promote,
+        "promote_latest": newest,
     }
 
 
@@ -75,8 +85,8 @@ def verify_source(version, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version")
-    parser.add_argument("ref")
+    parser.add_argument("version", help="Version to publish, or 'latest' to find the highest published stable tag")
+    parser.add_argument("ref", nargs="?", help="Branch ref for a new release")
     parser.add_argument("--promote-latest", action="store_true")
     args = parser.parse_args()
     # The workflow supplies release metadata on stdin; paths always belong to
@@ -85,6 +95,11 @@ def main():
     pages = json.load(sys.stdin)
     releases = [release for page in pages for release in page]
     try:
+        if args.version == "latest" and args.ref is None and not args.promote_latest:
+            print(latest_published(releases))
+            return
+        if not args.ref:
+            parser.error("A branch ref is required to publish a new release")
         result = plan(args.version, args.ref, (root / "RELEASE_LINE").read_text().strip(), releases, args.promote_latest)
         verify_source(args.version, root)
     except ValueError as error:

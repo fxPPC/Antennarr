@@ -44,7 +44,7 @@ These are release acceptance requirements. They are not implemented or proven me
 | `1.0` | Final 1.0 patch (v1.0.9) |
 | `testing` | Most recently published Docker preview |
 | `1.1` | Most recent stable 1.1 patch |
-| `latest` | Explicitly promoted recommended stable release |
+| `latest` | Highest published stable version (also GitHub Latest) |
 
 Prereleases never change stable minor tags or `latest`. A maintenance release cannot move `latest` behind a newer stable version. Publishing a release never updates a running installation.
 

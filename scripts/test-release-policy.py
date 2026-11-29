@@ -31,10 +31,20 @@ class ReleasePolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.plan("v1.0.5", "refs/heads/release/1.0", "1.0", history, True)
 
-    def test_stable_promotion_is_explicit(self):
+    def test_highest_stable_is_promoted_automatically(self):
         history = [released("v1.0.9"), released("v1.1.0-rc.2", prerelease=True)]
-        self.assertFalse(policy.plan("v1.1.0", "refs/heads/main", "1.1", history)["promote_latest"])
+        self.assertTrue(policy.plan("v1.1.0", "refs/heads/main", "1.1", history)["promote_latest"])
         self.assertTrue(policy.plan("v1.1.0", "refs/heads/main", "1.1", history, True)["promote_latest"])
+        history += [released("v1.1.0"), released("v1.2.0-alpha.3", prerelease=True)]
+        self.assertTrue(policy.plan("v1.1.1", "refs/heads/main", "1.1", history)["promote_latest"])
+
+    def test_published_latest_uses_numeric_stable_versions(self):
+        history = [released("v1.1.9"), released("v1.1.10"), released("v1.2.0-alpha.3"),
+                   released("v2.0.0", draft=True), released("v3.0.0", prerelease=True),
+                   released("old-tag")]
+        self.assertEqual(policy.latest_published(history), "v1.1.10")
+        with self.assertRaises(ValueError):
+            policy.latest_published([released("v1.2.0-rc.1", prerelease=True)])
 
     def test_rejects_wrong_branch_line_and_noncanonical_versions(self):
         for version, ref, line in [
