@@ -6,7 +6,7 @@
 
 For Docker, use `antennarr/antennarr:v1.1.1`. Existing installations can use their current data volume and port mappings. This patch keeps the v1.1.0 database format.
 
-The Linux runtime uses the same glibc 2.44-r29 package as the previous release. The release includes the full vulnerability scan and checksums.
+The Linux runtime scan reports three findings in glibc 2.44-r29, two medium and one low. The release includes the full scan and checksums.
 
 # v1.1.0
 

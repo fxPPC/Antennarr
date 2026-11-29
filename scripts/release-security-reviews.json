@@ -2440,26 +2440,15 @@
   },
   "v1.1.1": {
     "reviewed_on": "2026-11-29",
-    "decision": "This UI patch retains the pinned runtime from v1.1.0. Reviewed the signed Wolfi package lock, the advisory record, and the checksummed published scan for both Linux architectures. Publish only if each fresh candidate scan exactly matches the five listed glibc 2.44-r29 findings and reports no available fix.",
+    "decision": "Reviewed fresh Grype scans using the 29 November database against the locked Wolfi glibc 2.44-r29 runtime. Compared with the prior release, the scanner now omits CVE-2026-100290 and CVE-2026-115819, which Wolfi records as fixed in r25. Require the complete release scan to match the three listed findings exactly and report no available package fix. Check both Linux architectures.",
     "references": [
       "https://packages.wolfi.dev/os/security.json",
       "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/vulnerabilities-amd64.json",
-      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/vulnerabilities-arm64.json"
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/vulnerabilities-arm64.json",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46297418749"
     ],
     "require_exact": true,
     "findings": [
-      {
-        "id": "CVE-2026-100290",
-        "package": "glibc-2.44",
-        "version": "2.44-r29",
-        "severity": "Low"
-      },
-      {
-        "id": "CVE-2026-115819",
-        "package": "glibc-2.44",
-        "version": "2.44-r29",
-        "severity": "Medium"
-      },
       {
         "id": "CVE-2026-121758",
         "package": "glibc-2.44",
