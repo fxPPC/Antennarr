@@ -56,7 +56,15 @@ const preference = [
 ];
 export async function init() {
   if (ready) return;
-  const s = await api('/api/settings');
+  const status = $('#tuner-load-state');
+  status.textContent = 'Loading tuners…';
+  let s;
+  try {
+    s = await api('/api/settings');
+  } catch (error) {
+    status.textContent = 'Unable to load tuner settings. Retrying shortly.';
+    throw error;
+  }
   $('#export-lineup').onclick = async () => {
     const trigger = $('#export-lineup');
     trigger.disabled = true;
@@ -186,7 +194,7 @@ function loadChannels() {
     content.hidden = true;
     $('#tuners-title').textContent = 'Tuners';
     $('#tuners-back').hidden = !scope.tuner && !scope.coverage;
-    status.textContent = 'Loading tuner lineup…';
+    status.textContent = scope.tuner ? 'Loading tuner lineup…' : 'Loading tuners…';
     status.hidden = false;
   }
   request.promise = renderProfiles(scope,current).then(() => {
@@ -194,9 +202,14 @@ function loadChannels() {
     viewKey = key;
     content.hidden = false;
     status.hidden = true;
+    status.textContent = '';
   }).catch(error => {
     if (!current()) return;
-    if (switched) status.textContent = 'Unable to load this lineup. Retrying shortly.';
+    if (switched) {
+      status.textContent = scope.tuner
+        ? 'Unable to load this lineup. Retrying shortly.'
+        : 'Unable to load tuners. Retrying shortly.';
+    }
     throw error;
   }).finally(() => {
     if (loadingProfiles === request) loadingProfiles = null;

@@ -2,17 +2,17 @@ name: GitHub ARM64 alpha
 run-name: ARM64 alpha at ${{ github.sha }}
 on:
   push:
-    branches: [testing/v1.2, release-candidate/v1.2.0-alpha.2]
+    branches: [testing/v1.2, release-candidate/v1.2.0-alpha.2.1]
 permissions:
   contents: read
 concurrency:
   group: native-arm64-${{ github.ref }}
   cancel-in-progress: ${{ github.ref == 'refs/heads/testing/v1.2' }}
 env:
-  VERSION: v1.2.0-alpha.2
+  VERSION: v1.2.0-alpha.2.1
   BASELINE: v1.1.0
-  PREVIOUS_ALPHA: v1.2.0-alpha.1
-  ANTENNARR_TEST_IMAGE: antennarr:v1.2.0-alpha.2
+  PREVIOUS_ALPHA: v1.2.0-alpha.2
+  ANTENNARR_TEST_IMAGE: antennarr:v1.2.0-alpha.2.1
   ANTENNARR_TEST_FIXTURES: /tmp/alpha12-media
 jobs:
   checks:
@@ -57,6 +57,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.55.1
           "$RUNNER_TEMP/ui-deps/node_modules/.bin/playwright" install --with-deps chromium
           ANTENNARR_UI_SCREENSHOTS="$RUNNER_TEMP/screenshots" PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" node scripts/test-alpha-ui.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" python3 scripts/test-tuner-loading.py
       - name: Inspect Go source and run race tests
         run: |
           go vet ./...
@@ -76,13 +77,13 @@ jobs:
           go -C "$RUNNER_TEMP/baseline" build -o "$RUNNER_TEMP/stable-server" ./cmd/antennarr
           go build -o "$RUNNER_TEMP/alpha-server" ./cmd/antennarr
           python3 scripts/alpha12/upgrade.py "$RUNNER_TEMP/stable-server" "$RUNNER_TEMP/alpha-server"
-      - name: Upgrade a catalogue created by the published alpha 1 image
+      - name: Upgrade a catalogue created by the published alpha 2 image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/alpha-one" "$RUNNER_TEMP/previous-image"
-          git archive "$PREVIOUS_ALPHA" | tar -x -C "$RUNNER_TEMP/alpha-one"
+          mkdir "$RUNNER_TEMP/previous-alpha" "$RUNNER_TEMP/previous-image"
+          git archive "$PREVIOUS_ALPHA" | tar -x -C "$RUNNER_TEMP/previous-alpha"
           cd "$RUNNER_TEMP/previous-image"
           archive="antennarr-$PREVIOUS_ALPHA-linux-arm64.docker.tar.gz"
           gh release download "$PREVIOUS_ALPHA" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -p "$archive"
@@ -93,10 +94,10 @@ jobs:
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision"
           cid=$(docker create "$image")
           trap 'docker rm "$cid" >/dev/null' EXIT
-          docker cp "$cid:/usr/local/bin/antennarr" "$RUNNER_TEMP/alpha-one-server"
+          docker cp "$cid:/usr/local/bin/antennarr" "$RUNNER_TEMP/previous-alpha-server"
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/alpha12/upgrade.py --previous-alpha-source "$RUNNER_TEMP/alpha-one" \
-            "$RUNNER_TEMP/alpha-one-server" "$RUNNER_TEMP/alpha-server"
+          python3 scripts/alpha12/upgrade.py --previous-alpha-source "$RUNNER_TEMP/previous-alpha" \
+            "$RUNNER_TEMP/previous-alpha-server" "$RUNNER_TEMP/alpha-server"
   candidate:
     if: github.event.deleted == false && github.ref == 'refs/heads/testing/v1.2'
     runs-on: ubuntu-24.04-arm
@@ -227,7 +228,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   publish:
-    if: github.event.deleted == false && github.ref == 'refs/heads/release-candidate/v1.2.0-alpha.2'
+    if: github.event.deleted == false && github.ref == 'refs/heads/release-candidate/v1.2.0-alpha.2.1'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     permissions:
