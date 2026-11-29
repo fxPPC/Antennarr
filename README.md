@@ -4,12 +4,12 @@
 
 Bring your authorised IPTV streams into Plex Live TV & DVR. Pick a city, import your Xtream account list, and let Antennarr find and test feeds for each channel. Plex sees each lineup as an HDHomeRun-compatible tuner and supplies its programme guide and recordings.
 
-## Get Antennarr 1.1.0
+## Get Antennarr 1.1.1
 
-Docker on Linux is the best-supported installation, on both amd64 and ARM64. The stable release is available as `latest`, `1.1`, or the exact version below.
+Docker on Linux is the best-supported installation, on both amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.1` to pin this release.
 
 ```sh
-docker pull antennarr/antennarr:v1.1.0
+docker pull antennarr/antennarr:latest
 ```
 
 1. [Start the Docker container](docs/INSTALL.md#start-a-fresh-installation), or install the [macOS or Windows app](docs/NATIVE.md). Desktop downloads include FFmpeg and FFprobe for ARM64 and Intel/AMD processors.

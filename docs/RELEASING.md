@@ -2,7 +2,7 @@
 
 The [build guide](BUILD.md) gives the same Docker, Mac disk image, and Windows installer commands used in CI. Stable 1.1 releases and 1.1 betas include the tested desktop installers, SHA-256 checksums, and locked Docker runtime inputs.
 
-Releases follow [the versioning and compatibility policy](VERSIONING.md). Stable releases use `vMAJOR.MINOR.PATCH`; opt-in test releases append `-alpha.N`, `-beta.N`, or `-rc.N`. Exact Git and Docker tags are immutable. Stable releases advance their minor Docker tag (`1.0`, `1.1`, etc.); only explicit promotion advances `latest` and GitHub's recommended release. Historical release source is available on GitHub. Check Docker Hub for available image tags.
+Releases follow [the versioning and compatibility policy](VERSIONING.md). Stable releases use `vMAJOR.MINOR.PATCH`; opt-in test releases append `-alpha.N`, `-beta.N`, or `-rc.N`. Exact Git and Docker tags are immutable. Stable releases advance their minor Docker tag (`1.0`, `1.1`, etc.). The highest published stable version also advances Docker `latest` and GitHub Latest. Historical release source is available on GitHub. Check Docker Hub for available image tags.
 
 ## GitHub-only source previews
 
@@ -18,7 +18,7 @@ Before starting a new version, update the startup version in `cmd/antennarr/main
 
 Source checks run on pushes and pull requests using GitHub-hosted runners. Controlled media fixtures and disposable upgrade data never use live provider accounts. Fork checks receive no publication secrets.
 
-Run **Actions → Approved release** from `main` or the matching `release/MAJOR.MINOR` maintenance branch, entering a new version. Prereleases come from `main`. Enable **promote_latest** only for the recommended stable release; leave it off for test builds and older maintenance lines. A later 1.0 patch cannot replace stable 1.1 as latest. The workflow runs the full source/media/upgrade checks, then builds native Linux amd64 and ARM64 candidates. It tests image permissions and fresh defaults, generates SPDX inventories, and records candidate manifest digests. Candidates are uploaded as short-lived workflow artifacts; they are not public Docker tags yet.
+Run **Actions → Approved release** from `main` or the matching `release/MAJOR.MINOR` maintenance branch, entering a new version. Prereleases come from `main`. The workflow automatically promotes the highest stable version. Prereleases and older maintenance lines keep their own tags. Select **promote_latest** only when the run should fail if the requested version is ineligible for Latest. The workflow runs the full source/media/upgrade checks, then builds native Linux amd64 and ARM64 candidates. It tests image permissions and fresh defaults, generates SPDX inventories, and records candidate manifest digests. Candidates are uploaded as short-lived workflow artifacts; they are not public Docker tags yet.
 
 ## Required approval
 
@@ -36,4 +36,4 @@ After publication, verify both platform manifests and matching digests for every
 
 Changing runtime appdata is separate from publishing. Backups remain manual. Never include runtime data, host operations, Docker credentials, test executables, or private development history in the public repository or final image.
 
-After a promotion to `latest`, the workflow syncs the Docker Hub description and overview from the release checkout. To publish a documentation correction separately, merge it into `main` and run **Update Docker Hub description** there. Both paths use the protected release credentials and verify Docker Hub’s public readback. If Docker Hub rejects the update, use the repository owner’s account to save the overview from `docs/DOCKER-HUB.md` and the short description from `scripts/update-hub-description.py`. Verify the public repository page. Documentation changes leave image tags in place.
+After a promotion to `latest`, the workflow syncs the Docker Hub description and overview from the release checkout. To publish a documentation correction separately, merge it into `main` and run **Sync Docker Hub** there. Both paths use the protected release credentials and verify Docker Hub’s public readback. If Docker Hub rejects the update, use the repository owner’s account to save the overview from `docs/DOCKER-HUB.md` and the short description from `scripts/update-hub-description.py`. Verify the public repository page. The default sync updates the overview only. To correct Docker `latest` after publication, select **sync_latest**. It checks GitHub Latest against published stable versions, verifies the versioned Docker tag against the release digest, and points `latest` at that same image.
