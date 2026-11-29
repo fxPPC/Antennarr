@@ -5,6 +5,7 @@ import (
 	"antennarr/internal/config"
 	"bytes"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -48,9 +49,34 @@ func TestBackupDownloadRestoreAndGating(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	download := request("GET", result["download"], nil, "")
-	if download.Code != 200 || !bytes.Equal(download.Body.Bytes(), raw) {
-		t.Fatal("download mismatch")
+	// A ResponseRecorder cannot exercise file-to-socket transfers or report a
+	// truncated response. Download the whole archive and resume from an offset.
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	for _, tc := range []struct {
+		byteRange string
+		status    int
+		want      []byte
+	}{
+		{"", http.StatusOK, raw},
+		{"bytes=127-", http.StatusPartialContent, raw[127:]},
+	} {
+		req, err := http.NewRequest(http.MethodGet, server.URL+result["download"], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.byteRange != "" {
+			req.Header.Set("Range", tc.byteRange)
+		}
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != tc.status || !bytes.Equal(got, tc.want) {
+			t.Fatalf("download range %q: status %d, got %d of %d bytes: %v", tc.byteRange, resp.StatusCode, len(got), len(tc.want), err)
+		}
 	}
 	upload := func() *httptest.ResponseRecorder {
 		var b bytes.Buffer

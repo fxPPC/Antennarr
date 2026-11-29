@@ -62,9 +62,22 @@ func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "Backup not found")
 		return
 	}
+	file, err := os.Open(path)
+	if err != nil {
+		failure(w, 404, "Backup not found")
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !os.SameFile(st, info) {
+		failure(w, 404, "Backup not found")
+		return
+	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	http.ServeFile(w, r, path)
+	// Stream from the opened file even on hosts that disallow file-to-socket
+	// transfers. ServeContent retains byte ranges and conditional requests.
+	http.ServeContent(w, r, name, info.ModTime(), io.NewSectionReader(file, 0, info.Size()))
 }
 func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if a.DataRoot == "" || a.Restart == nil || a.Idle == nil {

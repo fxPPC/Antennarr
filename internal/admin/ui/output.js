@@ -19,7 +19,7 @@ import {
 let ready = false, profiles = [], presets = [], channels = [], selectedProfile = '';
 const channelCards = new Map(), profileCards = new Map();
 let listeners, loadingProfiles, viewKey = '', editReturn = '';
-let rosterByChannel = new Map();
+let rosterByChannel = new Map(), refreshGeneration = 0;
 export function invalidateProfiles() {
   viewKey = '';
 }
@@ -46,6 +46,15 @@ const preference = [
 ];
 export async function init() {
   if (ready) return;
+  const status = $('#tuner-load-state');
+  status.textContent = 'Loading tuners…';
+  let s;
+  try {
+    s = await api('/api/settings');
+  } catch (error) {
+    status.textContent = 'Unable to load tuner settings. Retrying shortly.';
+    throw error;
+  }
   $('#export-lineup').onclick = async () => {
     const trigger = $('#export-lineup');
     trigger.disabled = true;
@@ -82,7 +91,6 @@ export async function init() {
   };
   help($('#channel-form').elements.station.parentElement, 'Optional exact station ID, such as WNBC. Both primary and backup sources must identify it in their name or guide ID. Generic network labels are insufficient; fewer feeds may qualify. Match the station to the guide selected in Plex.', 'Required station ID');
   $('#output-profile').onchange = event => selectProfile(event.target.value, true);
-  const s = await api('/api/settings');
   const f = $('#output-settings');
   f.before(el('p','Roster checks run continuously in passes. Once each eligible stream has had a turn, the next pass begins. Provider pacing and playback priority still apply.'));
   f.replaceChildren();
@@ -139,7 +147,6 @@ export async function init() {
     selectProfile(operationProfile(), true)
   };
   $('#output-search').onsubmit=e=>{e.preventDefault();location.hash=channelURL(view().tuner,{q:e.currentTarget.elements.q.value.trim()})};
-  await loadChannels();
   for (const [id, reset] of [['clear-all-channels', false], ['reset-preset-channels', true]]) {
     $('#' + id).onclick = async () => {
       try {
@@ -159,24 +166,62 @@ export async function init() {
 }
 // Rebuilding after a mutation retains open tuner/channel sections. Periodic
 // refreshes update counters in place and do not reset edits or keyboard focus.
-function loadChannels() {
-  if (loadingProfiles) return loadingProfiles;
-  loadingProfiles = renderProfiles().finally(() => { loadingProfiles = null; });
-  return loadingProfiles;
+function tunerViewKey(scope = view()) {
+  return JSON.stringify([scope.tuner, scope.coverage, scope.searching]);
 }
-async function renderProfiles() {
+
+function loadChannels() {
+  const scope = view(), key = tunerViewKey(scope);
+  if (loadingProfiles?.key === key) return loadingProfiles.promise;
+  const request = {key};
+  loadingProfiles = request;
+  const current = () => loadingProfiles === request && tunerViewKey() === key;
+  const switched = viewKey !== key;
+  const content = $('#tuner-view'), status = $('#tuner-load-state');
+  if (switched) {
+    viewKey = '';
+    searchGeneration++;
+    content.hidden = true;
+    $('#tuners-title').textContent = 'Tuners';
+    $('#tuners-back').hidden = !scope.tuner && !scope.coverage;
+    status.textContent = scope.tuner ? 'Loading tuner lineup…' : 'Loading tuners…';
+    status.hidden = false;
+  }
+  request.promise = renderProfiles(scope,current).then(() => {
+    if (!current()) return;
+    viewKey = key;
+    content.hidden = false;
+    status.hidden = true;
+    status.textContent = '';
+  }).catch(error => {
+    if (!current()) return;
+    if (switched) {
+      status.textContent = scope.tuner
+        ? 'Unable to load this lineup. Retrying shortly.'
+        : 'Unable to load tuners. Retrying shortly.';
+    }
+    throw error;
+  }).finally(() => {
+    if (loadingProfiles === request) loadingProfiles = null;
+  });
+  return request.promise;
+}
+
+async function renderProfiles(scope,current) {
+  refreshGeneration++;
   const openChannels = new Set([...channelCards].filter(([, value]) => value.card.open).map(([id]) => id));
   const [loadedProfiles, loadedPresets, loadedListeners] = await Promise.all([
     api('/api/profiles'), api('/api/presets'), api('/api/listeners')
   ]);
-  const {tuner: requested, coverage, searching} = view();
+  if (!current()) return;
+  const {tuner: requested, coverage, searching} = scope;
   const scoped = requested ? loadedProfiles.filter(p => p.id === requested) :
     coverage ? loadedProfiles.filter(p => p.enabled) : searching ? loadedProfiles : [];
-  viewKey = JSON.stringify([requested, coverage, searching]);
   const [channelLists, savedRosters] = await Promise.all([
     Promise.all(scoped.map(profile => api(profilePath('/api/channels', profile.id)))),
     Promise.all(scoped.map(profile => api(profilePath('/api/roster', profile.id))))
   ]);
+  if (!current()) return;
   // Disabled tuners still show saved counts and policy overrides. The default
   // roster summary remains restricted to work eligible for background checks.
   rosterByChannel = new Map(savedRosters.flatMap(r => r.channels).map(r => [r.channel_id,r]));
@@ -551,12 +596,18 @@ async function renderEntries(ch, root) {
   }
 }
 export async function refresh() {
+  if (viewKey !== tunerViewKey() || loadingProfiles) {
+    await loadChannels();
+    return;
+  }
+  const ticket = ++refreshGeneration;
   const {tuner, coverage} = view();
   if (listeners && !tuner && !coverage) {
     const current = await api('/api/listeners');
     if (current.available_slots !== listeners.available_slots) await loadChannels();
   }
   const saved = await Promise.all(profiles.filter(p => profileCards.has(p.id)).map(profile => api(profilePath('/api/roster', profile.id))));
+  if (ticket !== refreshGeneration) return;
   const counts = new Map([...document.querySelectorAll('[data-channel-count]')].map(node => [node.dataset.channelCount, node]));
   for (const r of saved.flatMap(roster => roster.channels)) {
     const n = counts.get(r.channel_id);
@@ -582,11 +633,9 @@ function paintRoster(node, r) {
 
 // Search only saved metadata; displaying results never opens an upstream feed.
 export async function route() {
-  const {tuner, coverage, searching} = view();
-  const key=JSON.stringify([tuner,coverage,searching]);
-  if (loadingProfiles) await loadingProfiles;
-  if (key !== JSON.stringify(Object.values(view()))) return;
-  if (viewKey !== key) await loadChannels();
+  const scope = view(), key = tunerViewKey(scope), tuner = scope.tuner;
+  if (viewKey !== key || loadingProfiles) await loadChannels();
+  if (tunerViewKey() !== key) return;
   await filterChannels();
   if(routeParams().has('add')) { $('#add-tuners').open=true; $('#add-tuners').scrollIntoView(); }
   if(routeParams().has('connect')) document.querySelector('.plex-connect')?.setAttribute('open','');
