@@ -3,9 +3,15 @@
 set -euo pipefail
 cd "$RUNNER_TEMP/candidate"
 api="repos/$GITHUB_REPOSITORY"
+latest_stable() {
+  gh api "$api/releases/latest" | jq -er '
+    select(.draft == false and .prerelease == false) | .tag_name |
+    select(test("^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"))
+  '
+}
 test "$GITHUB_REF" = "refs/heads/release-candidate/$VERSION"
 test "$(gh api "$api/git/ref/heads/testing/v1.2" --jq .object.sha)" = "$GITHUB_SHA"
-test "$(gh api "$api/releases/latest" --jq .tag_name)" = "$BASELINE"
+stable_before=$(latest_stable)
 test -s "$GITHUB_WORKSPACE/docs/V1.2-ALPHA.3.md"
 
 # Resume a draft from an interrupted upload only for this exact version and commit.
@@ -22,7 +28,9 @@ if [[ $(jq -r '.draft // false' <<< "$view") == true || "$view" == '{}' ]]; then
   gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber ./*
   gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
 fi
-test "$(gh api "$api/releases/latest" --jq .tag_name)" = "$BASELINE"
+stable_after=$(latest_stable)
+# A concurrent stable publication can advance Latest while the alpha uploads.
+printf '%s\n' "$stable_before" "$stable_after" | sort -V -c
 gh api "$api/releases/tags/$VERSION" | jq -e '.prerelease and (.draft|not)' >/dev/null
 test "$(gh api "$api/commits/$VERSION" --jq .sha)" = "$GITHUB_SHA"
 download=$(mktemp -d)
