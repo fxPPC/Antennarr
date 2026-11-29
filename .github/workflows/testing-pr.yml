@@ -37,6 +37,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.55.1
           "$RUNNER_TEMP/ui-deps/node_modules/.bin/playwright" install --with-deps chromium
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" node scripts/test-alpha-ui.mjs
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" python3 scripts/test-tuner-loading.py
       - name: Check whether the tuner or DVR fixture changed
         id: changes
         run: |

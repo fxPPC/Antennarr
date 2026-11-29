@@ -104,8 +104,6 @@ def exercise_previous_alpha(root, old, new, source):
         query = urlencode({"profile_id": profile, "q": "NYFIX"})
         station, = app.request("/api/guide/stations?" + query)["candidates"]
         channel = "test-1"
-        app.request("/api/guide/pin", {"profile_id": profile, "channel_id": channel,
-                                       "candidate_id": station["id"]})
         before = previous_alpha_snapshot(app, profile, channel)
         compat.check(before["title"], "New York Fixture on Air", "previous-alpha listing")
         compat.check(before["pin"], station["id"], "previous-alpha station pin")
@@ -123,7 +121,7 @@ def exercise_previous_alpha(root, old, new, source):
         app.restore(backup["backup"], archive)
     with app.running(new):
         compat.check(previous_alpha_snapshot(app, profile, channel), before, "previous-alpha backup restore")
-    print("Passed alpha 1 upgrade and backup restore with a saved guide pin, programme, subscription, and tuner IDs.")
+    print("Passed previous-alpha upgrade and backup restore with a saved guide pin, programme, subscription, and tuner IDs.")
 
 
 if __name__ == "__main__":
