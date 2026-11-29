@@ -2526,28 +2526,17 @@
       }
     ]
   },
-  "v1.2.0-alpha.2.1": {
+  "v1.2.0-alpha.3": {
     "reviewed_on": "2026-11-29",
-    "decision": "This UI patch retains the pinned runtime from v1.2.0-alpha.2. Reviewed the signed Wolfi package lock, the advisory record, and the checksummed published scan for Linux ARM64. Publish only if each fresh candidate scan exactly matches the five listed glibc 2.44-r29 findings and reports no available fix. Check the installed libc and absence of converter modules in the tested ARM64 archive.",
+    "decision": "Reviewed fresh Grype scans using the 29 November database against the locked Wolfi glibc 2.44-r29 runtime. Compared with the prior release, the scanner now omits CVE-2026-100290 and CVE-2026-115819, which Wolfi records as fixed in r25. Require the complete release scan to match the three listed findings exactly and report no available package fix. Verify the installed ARM64 libc against the signed APK and check the image for converter modules before publication.",
     "references": [
       "https://packages.wolfi.dev/os/security.json",
       "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.2/alpha12-vulnerabilities.json",
-      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.2/runtime-review.json"
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.2/runtime-review.json",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46299167634"
     ],
     "require_exact": true,
     "findings": [
-      {
-        "id": "CVE-2026-100290",
-        "package": "glibc-2.44",
-        "version": "2.44-r29",
-        "severity": "Low"
-      },
-      {
-        "id": "CVE-2026-115819",
-        "package": "glibc-2.44",
-        "version": "2.44-r29",
-        "severity": "Medium"
-      },
       {
         "id": "CVE-2026-121758",
         "package": "glibc-2.44",
