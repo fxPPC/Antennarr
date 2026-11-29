@@ -8,7 +8,7 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'publish-github-alpha.sh'
 SHA = 'a' * 40
-VERSION = 'v1.2.0-alpha.2.1'
+VERSION = 'v1.2.0-alpha.3'
 
 
 class PublicationTests(unittest.TestCase):
