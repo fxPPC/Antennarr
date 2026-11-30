@@ -16,6 +16,23 @@ type Entry struct{ Kind, Endpoint, Username, Password, URL, Name, TVGID, Region 
 
 var attr = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
 
+// The first comma outside a quoted EXTINF attribute starts the display name.
+// Some exports omit the delimiter and supply only a tvg-name attribute.
+func playlistDescription(line string) (attributes, name string) {
+	quoted := false
+	for i, c := range line {
+		switch c {
+		case '"':
+			quoted = !quoted
+		case ',':
+			if !quoted {
+				return line[:i], strings.TrimSpace(line[i+1:])
+			}
+		}
+	}
+	return line, ""
+}
+
 func Canonical(raw string) (string, error) {
 	u, e := url.Parse(strings.TrimSpace(raw))
 	if e != nil || u.Host == "" || (strings.ToLower(u.Scheme) != "http" && strings.ToLower(u.Scheme) != "https") || u.Opaque != "" {
@@ -172,10 +189,9 @@ func parse(data []byte, depth int) ([]Entry, error) {
 	for scan.Scan() {
 		line := strings.TrimSpace(scan.Text())
 		if strings.HasPrefix(line, "#EXTINF:") {
-			if i := strings.LastIndex(line, ","); i >= 0 {
-				name = strings.TrimSpace(line[i+1:])
-			}
-			for _, m := range attr.FindAllStringSubmatch(line, -1) {
+			attributes, label := playlistDescription(line)
+			name, tvg = label, ""
+			for _, m := range attr.FindAllStringSubmatch(attributes, -1) {
 				if m[1] == "tvg-id" {
 					tvg = m[2]
 				}
