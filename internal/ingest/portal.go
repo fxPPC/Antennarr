@@ -194,22 +194,6 @@ func (a PortalAccount) subscribedStations(ctx context.Context, client *http.Clie
 	return labels, nil
 }
 
-// A display name starts at the first comma outside an attribute value.
-func portalDescription(line string) (attrs, name string) {
-	quoted := false
-	for i, c := range line {
-		switch c {
-		case '"':
-			quoted = !quoted
-		case ',':
-			if !quoted {
-				return line[:i], strings.TrimSpace(line[i+1:])
-			}
-		}
-	}
-	return "", ""
-}
-
 // Relative links in an operator export use the final playlist location.
 // ResolveReference discards its signed query when a new path is supplied.
 func exportReference(base *url.URL, raw string) (*url.URL, error) {
@@ -285,7 +269,7 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 				return nil, errors.New("portal export contains a channel without a playback URL")
 			}
 			described = true
-			attrs, label := portalDescription(s)
+			attrs, label := playlistDescription(s)
 			name, tvg = label, ""
 			if name == "" || len(name) > 512 {
 				return nil, errors.New("invalid channel description in portal export")
