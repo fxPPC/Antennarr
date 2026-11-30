@@ -35,6 +35,8 @@ Guide locations are starting points for Plex setup. Check the station and local 
 
 Open the first port in your range (39192 by default), sign in with `admin/admin`, and change the login. The setup wizard opens in **Status** on a fresh installation. Choose a city, enable its tuner, and import an authorised source list. Use the tuner address shown in the last step to add it in Plex. You can skip the wizard and reopen it from **Admin**. Add further cities under **Tuners**. An upgrade preserves saved tuners, their enabled state, and their channels.
 
+After **Finish setup**, Antennarr explains that finding working streams for every channel can take more than 24 hours. Choose **Open Sources** to add more accounts to the input queue and give channels more backup options.
+
 Removing a tuner frees its port immediately. The next tuner takes the lowest available slot and receives a new Plex device ID. Disabled tuners keep their slots.
 
 ## Web and tuner ports

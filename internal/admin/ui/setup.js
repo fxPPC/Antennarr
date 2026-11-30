@@ -157,7 +157,11 @@ export function visit(page) {
     // A new visit needs its own successful read before polling can stay idle.
     saved = undefined;
     void refresh();
-  } else { hide(); }
+  } else {
+    const notice = $('#setup-complete');
+    if (notice.open) notice.close();
+    hide();
+  }
 }
 
 let polling = false;
@@ -211,6 +215,7 @@ async function close(state) {
   if (visiting) {
     $('#setup-outcome').textContent = state === 'complete' ? 'Setup finished.' : 'Setup saved. Reopen it from Admin.';
     $('#status-heading').focus();
+    if (state === 'complete') $('#setup-complete').showModal();
   }
 }
 

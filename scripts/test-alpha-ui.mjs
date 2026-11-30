@@ -74,7 +74,33 @@ async function run(viewport) {
   assert.equal(await wizard.getByRole('textbox',{name:'XMLTV guide URL'}).inputValue(),'http://tv.test:39193/guide.xml');
   await wizard.getByRole('button',{name:'Connect to Plex'}).click();
   assert.equal(await wizard.getByRole('textbox',{name:'Tuner address',exact:true}).inputValue(),profile.tuner_url);
-  await wizard.getByRole('button',{name:'Finish setup'}).click();
+  const finish = wizard.getByRole('button',{name:'Finish setup'});
+  const completion = page.getByRole('dialog',{name:'Setup complete'});
+  const failSave = route => route.request().method() === 'POST'
+    ? route.fulfill({status:503,body:'Could not save setup progress'}) : route.fallback();
+  await page.route('**/api/setup',failSave);
+  await finish.click();
+  await wizard.getByText('Could not save setup progress',{exact:true}).waitFor();
+  assert.equal(await completion.isVisible(),false);
+  await page.unroute('**/api/setup',failSave);
+  await finish.click();
+  await completion.getByText(/more than 24 hours/).waitFor();
+  await completion.getByText(/more reliable playback, add more accounts to the input queue on the Sources page/).waitFor();
+  assert.equal(setup.state,'complete');
+  const dismiss = completion.getByRole('button',{name:'Got it'});
+  assert.equal(await dismiss.evaluate(e=>document.activeElement===e),true);
+  if (process.env.ANTENNARR_UI_SCREENSHOTS) {
+    await mkdir(process.env.ANTENNARR_UI_SCREENSHOTS,{recursive:true});
+    await completion.screenshot({path:join(process.env.ANTENNARR_UI_SCREENSHOTS,'setup-complete-'+viewport.width+'.png')});
+  }
+  await completion.getByRole('link',{name:'Open Sources'}).click();
+  await page.locator('#source-import textarea').waitFor();
+  assert.equal(new URL(page.url()).hash,'#input');
+  assert.equal(await completion.isVisible(),false);
+  await Promise.all([page.waitForResponse('**/api/setup'),page.getByRole('link',{name:'Status',exact:true}).click()]);
+  await Promise.all([page.waitForResponse('**/api/setup'),page.reload()]);
+  assert.equal(await completion.isVisible(),false);
+  assert.equal(await wizard.isVisible(),false);
   await page.getByRole('link',{name:'Tuners',exact:true}).click();
   await page.locator('#tuner-directory a').filter({hasText:'London'}).click();
   const output=page.locator('#output');
@@ -146,6 +172,12 @@ async function run(viewport) {
   await connect.focus();
   await page.keyboard.press('Space');
   assert.equal(await wizard.getByRole('textbox',{name:'XMLTV guide URL'}).inputValue(),profile.tuner_url+'/guide.xml');
+  await finish.click();
+  await completion.waitFor();
+  if (viewport.width === viewportSizes[0].width) await page.keyboard.press('Escape');
+  else await dismiss.click();
+  await completion.waitFor({state:'hidden'});
+  assert.equal(await page.locator('#status-heading').evaluate(e=>document.activeElement===e),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
   await page.close();
@@ -216,6 +248,8 @@ async function runReal(admin) {
     // The unpopulated tuner is deliberate. A fresh installation should expose
     // its lineup and XMLTV channel IDs before an operator connects a provider.
     await wizard.getByRole('button',{name:'Skip for now'}).click();
+    await page.getByText('Setup saved. Reopen it from Admin.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('dialog',{name:'Setup complete'}).isVisible(),false);
     await page.getByRole('link',{name:'Tuners',exact:true}).click();
     await page.locator('#tuner-directory a').filter({hasText:'London'}).click();
     const tuner=page.locator('#output');
