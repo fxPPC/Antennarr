@@ -5,6 +5,8 @@ This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github
 - **Plex tuner discovery.** Antennarr now serves valid UPnP device descriptions, including for tuner names such as `News & Sport`. In v1.1.1 and v1.2.0-alpha.3, strict XML readers could reject the description even though the tuner responded. [PR #110](https://github.com/fxPPC/Antennarr/pull/110)
 - **M3U imports.** Channel names containing commas, such as `News, Los Angeles`, are preserved. Each channel keeps its own guide ID, even when the previous entry is incomplete or a channel name contains text resembling a playlist attribute. The fix covers plain and Base64-encoded playlists. [PR #111](https://github.com/fxPPC/Antennarr/pull/111)
 
+The Linux images update glibc to 2.44-r31, which includes the upstream fix for CVE-2026-124024. [Upstream fix](https://gitlab.com/gnutools/glibc/-/commit/18d998ebe1af122188e5b08f6904f38a0d2ec217)
+
 To upgrade on Docker, pull `antennarr/antennarr:v1.1.2` and recreate the container with its existing data volume, network, and ports. This patch uses the same data format as v1.1.0 and v1.1.1. [macOS and Windows installers](https://github.com/fxPPC/Antennarr/blob/v1.1.2/docs/NATIVE.md)
 
 # v1.1.1
