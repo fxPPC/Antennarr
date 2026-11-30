@@ -112,7 +112,7 @@ h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-
 .channel-identity,.programme-cell,.feed-cell {display:grid;gap:3px}
 .channel-identity small,.feed-cell small,.programme-cell small,.guide-cell {font-size:.82rem}
 .channel-identity small {font-variant-numeric:tabular-nums;letter-spacing:.04em;color:var(--accent)}
-.guide-cell[data-state=conflict],.guide-cell[data-state=missing] {color:#f4ca94}
+.guide-cell[data-state=conflict],.guide-cell[data-state=gap],.guide-cell[data-state=missing] {color:#f4ca94}
 .guide-cell[data-state=confirmed],.guide-cell[data-state=pinned] {color:var(--accent)}
 .guide-candidates {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
 .candidate {padding:14px;border:1px solid var(--line);border-radius:8px}

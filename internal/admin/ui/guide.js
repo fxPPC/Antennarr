@@ -1,12 +1,12 @@
 import {api, button, el} from './core.js';
 
 export const guideStates = {
-  missing: 'Missing guide', single: 'Single source', confirmed: 'Confirmed',
+  gap: 'Gap in guide', missing: 'Missing guide', single: 'Single source', confirmed: 'Confirmed',
   conflict: 'Conflicting listings', pinned: 'Pinned station', cached: 'Cached listings',
 };
 
 export function matchesChannelFilter(filter, guide, roster, live) {
-  if (filter === 'missing') return !guide || guide.state === 'missing';
+  if (filter === 'missing') return !guide || guide.state === 'missing' || guide.state === 'gap';
   if (filter === 'conflict') return guide?.state === 'conflict';
   if (filter === 'backup') return live ? live.standby !== 'receiving' : (roster?.count || 0) < 2;
   return true;
@@ -34,7 +34,7 @@ function statusText(data) {
 
 // Keep each row mounted during polling so disclosure state and focus stay put.
 export function paintChannelGuide(cells,data) {
-  cells.now.textContent = data?.now?.title || '—';
+  cells.now.textContent = data?.now?.title || (data?.state === 'gap' ? 'No listing now' : '—');
   cells.next.textContent = listing(data?.next);
   cells.guide.textContent = statusText(data);
   cells.guide.dataset.state = data?.state || 'missing';
@@ -54,7 +54,7 @@ export function guideInspector(channel, onChange) {
   label.append(term); search.append(label,find);
   const matches = el('div',undefined,'guide-candidates');
   root.append(search,matches);
-  let busy = false, sequence = 0, searchSequence = 0;
+  let busy = false, sequence = 0, searchSequence = 0, selectedId = '', searchResults = [];
   function candidateCard(c, selected) {
     const item = el('article',undefined,'candidate');
     item.append(el('strong',c.name || c.station || 'Unnamed station'),el('small',[c.station,c.source].filter(Boolean).join(' · ')),
@@ -65,15 +65,21 @@ export function guideInspector(channel, onChange) {
     item.append(pin);
     return item;
   }
+  function paintMatches() {
+    matches.replaceChildren(...searchResults.map(c=>candidateCard(c,selectedId === c.id)));
+  }
   search.onsubmit = async event => {
     event.preventDefault();
     const ticket = ++searchSequence;
+    searchResults = [];
+    matches.replaceChildren();
     if (!term.value.trim()) return;
     const q = new URLSearchParams({profile_id:channel.profile_id,q:term.value.trim()});
     try {
       const data = await api('/api/guide/stations?' + q);
       if(ticket !== searchSequence || !root.open) return;
-      matches.replaceChildren(...(data.candidates || []).map(c=>candidateCard(c,false)));
+      searchResults = data.candidates || [];
+      paintMatches();
       if (!matches.childElementCount) matches.append(el('p','No matching guide stations.'));
     } catch(e) { if(ticket===searchSequence)status.textContent=e.message; }
   };
@@ -81,7 +87,10 @@ export function guideInspector(channel, onChange) {
     const ticket = ++sequence;
     const data = await api('/api/guide/channel?' + query);
     if (ticket !== sequence || !root.open) return;
+    selectedId = data.pin || '';
+    if (searchResults.length) paintMatches();
     const reason = {
+      gap: 'No listing covers the current time. The next known programme is shown in the channel row.',
       confirmed: (data.origins || 0) + ' independent sources agree on the published programme.',
       conflict: 'Sources disagree on one or more slots. A tie retains an existing listing.',
       single: 'One independent guide supplies the published programme.',
@@ -107,14 +116,14 @@ export function guideInspector(channel, onChange) {
       await api('/api/guide/pin','POST',{profile_id:channel.profile_id,channel_id:channel.id,candidate_id:id});
       status.textContent = id ? 'Guide station pinned.' : 'Automatic selection restored.';
       busy = false;
-      searchSequence++; matches.replaceChildren(); term.value = '';
+      searchSequence++; searchResults = []; matches.replaceChildren(); term.value = '';
       await Promise.all([render(),onChange()]);
       if (root.open) summary.focus({preventScroll:true});
     } catch (e) { status.textContent = e.message; }
     finally { busy = false; }
   }
   root.addEventListener('toggle',async()=>{
-    if (!root.open) { sequence++; searchSequence++; return; }
+    if (!root.open) { sequence++; searchSequence++; searchResults = []; matches.replaceChildren(); return; }
     try { await render(); } catch (e) { status.textContent = e.message; }
   });
   return root;

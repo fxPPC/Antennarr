@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify upgrades from 1.1.0 and the previous alpha on disposable data copies."""
+"""Verify upgrades from stable 1.1 releases and the previous alpha on disposable data copies."""
 from pathlib import Path
 import argparse
 import importlib.util
@@ -61,7 +61,12 @@ def exercise(root, old, new):
         app.restore(info["backup"], archive)
     with app.running(old):
         check_saved(app.snapshot(), expected)
-    print("Passed 1.1.0 upgrade, newer-schema refusal, and recovery from the original archive.")
+    live.rename(root / "restored-stable")
+    with app.running(new):
+        app.restore(info["backup"], archive)
+    with app.running(new):
+        check_saved(app.snapshot(), expected)
+    print("Passed stable upgrade, newer-schema refusal, and backup recovery on stable and alpha.")
 
 
 def previous_alpha_snapshot(app, profile, channel):

@@ -9,7 +9,7 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'publish-github-alpha.sh'
 SHA = 'a' * 40
-VERSION = 'v1.2.0-alpha.3'
+VERSION = 'v1.2.0-alpha.4'
 
 
 class PublicationTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class PublicationTests(unittest.TestCase):
             root = Path(temp)
             (root / 'candidate').mkdir()
             (root / 'docs').mkdir()
-            (root / 'docs/V1.2-ALPHA.3.md').write_text('Fixture release notes')
+            (root / 'docs/V1.2-ALPHA.4.md').write_text('Fixture release notes')
             command = root / 'gh'
             command.write_text("""#!/bin/sh
 echo "$*" >> "$RUNNER_TEMP/calls"
@@ -49,7 +49,7 @@ esac
         self.assertEqual(self.rejected('refs/heads/testing/v1.2', SHA, 'v1.1.0'), [])
 
     def test_previous_alpha_marker_does_not_publish_this_candidate(self):
-        self.assertEqual(self.rejected('refs/heads/release-candidate/v1.2.0-alpha.2', SHA, 'v1.1.0'), [])
+        self.assertEqual(self.rejected('refs/heads/release-candidate/v1.2.0-alpha.3', SHA, 'v1.1.0'), [])
 
     def test_outdated_candidate_stops_before_release_requests(self):
         calls = self.rejected('refs/heads/release-candidate/' + VERSION, 'b' * 40, 'v1.1.0')

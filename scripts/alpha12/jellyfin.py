@@ -15,7 +15,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from uuid import UUID
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 JELLYFIN = ("ghcr.io/jellyfin/jellyfin:12.4@"
@@ -170,17 +172,46 @@ def exercise(stack, work, image):
         return request(admin, path, data, auth)
     profiles = wait("Antennarr ready", lambda: an("/api/profiles"))
     hosts = {}
+    def plex_channel(p, port, number):
+        # The runner reaches the same bridge interface by IP. Validate everything
+        # the server advertises before translating only Docker's network alias.
+        public = f"http://antennarr:{port}"
+        bridge = f"http://{ant_ip}:{port}"
+        discovery = request(bridge, "/discover.json")
+        if (p["tuner_url"] != public or discovery["BaseURL"] != public or
+                discovery["DeviceID"] != p["device_id"].upper() or
+                discovery["FriendlyName"] != p["name"] or discovery["TunerCount"] < 1 or
+                discovery["LineupURL"] != public + "/lineup.json"):
+            raise RuntimeError(f"Incorrect HDHomeRun discovery for {p['name']}")
+        with http.open(bridge + "/device.xml", timeout=10) as response:
+            device = ElementTree.parse(response)
+        if (device.findtext(".//{*}serialNumber", "").upper() != discovery["DeviceID"] or
+                device.findtext(".//{*}friendlyName") != p["name"] or
+                device.findtext(".//{*}URLBase") != public + "/"):
+            raise RuntimeError("UPnP device and JSON discovery disagree")
+        status = request(bridge, "/lineup_status.json")
+        if status["ScanInProgress"] or status["Source"] not in status["SourceList"]:
+            raise RuntimeError("HDHomeRun lineup is unavailable")
+        lineup = request(bridge, urlsplit(discovery["LineupURL"]).path)
+        if len(lineup) != 1 or lineup[0]["GuideNumber"] != number or lineup[0]["URL"] != public + "/auto/v" + number:
+            raise RuntimeError(f"Incorrect HDHomeRun lineup on {port}: {lineup}")
+        playback = bridge + urlsplit(lineup[0]["URL"]).path
+        with http.open(urllib.request.Request(playback, method="HEAD"), timeout=10) as response:
+            if response.status != 200 or response.headers.get_content_type() != "video/mpeg":
+                raise RuntimeError("HDHomeRun playback probe failed")
+        return lineup[0]["GuideName"], playback
+
+    if len({p["device_id"].upper() for p in profiles}) != 2:
+        raise RuntimeError("Expected two distinct HDHomeRun devices")
     for p in profiles:
         port = 39193 + p["port_offset"]
         lan = p["tuner_url"]
-        plex = request(f"http://{ant_ip}:{port}", "/lineup.json")
-        if len(plex) != 1 or plex[0]["GuideNumber"] != "7":
-            raise RuntimeError(f"Unexpected Plex lineup on {port}")
+        name, _ = plex_channel(p, port, "7")
         host = jf("/LiveTv/TunerHosts", {"Type": "m3u", "Url": lan + "/playlist.m3u",
                   "FriendlyName": p["name"], "TunerCount": 3})
         jf("/LiveTv/ListingProviders", {"Type": "xmltv", "Path": lan + "/guide.xml",
            "EnableAllTuners": False, "EnabledTuners": [host["Id"]]})
-        hosts[plex[0]["GuideName"]] = (p, port)
+        hosts[name] = (p, port)
     def programmes():
         items = jf("/LiveTv/Programs?limit=100")["Items"]
         found = {v["Name"]: v for v in items}
@@ -269,7 +300,10 @@ def exercise(stack, work, image):
     active = wait("Jellyfin timer to enter recording", lambda: single_timer("isActive"), 10)
     if timer_identity(active) != timer_identity(booked):
         raise RuntimeError("Active recording differs from the timer booked before the edit")
-    with http.open(f"http://{ant_ip}:{port}/auto/v17", timeout=15) as plex:
+    edited_plex_name, playback = plex_channel(ny, port, "17")
+    if edited_plex_name != edited_name:
+        raise RuntimeError("Plex-compatible lineup retained the previous channel name")
+    with http.open(playback, timeout=15) as plex:
         if not plex.read(188):
             raise RuntimeError("Empty Plex-compatible stream")
         snap = an("/api/monitor")
@@ -287,7 +321,7 @@ def exercise(stack, work, image):
             "jellyfin_image_id": docker("image", "inspect", "--format={{.Id}}", JELLYFIN),
             "candidate_image_id": docker("image", "inspect", "--format={{.Id}}", image),
             "profiles": sorted(hosts), "shared_controller": True, "failovers": switched["failovers"],
-            "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
+            "hdhomerun_discovery_and_lineup_verified": True, "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
             "scheduled_timer_survived_channel_edit": True, "other_tuner_preserved": True,
             "recording_decoded": True}
 

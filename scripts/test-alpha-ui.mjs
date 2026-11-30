@@ -38,7 +38,7 @@ async function run(viewport) {
   const read = path=>{
     switch(path) {
       case 'guide': return {feed_configured:!!externalURL,feed_host:externalURL?'epg.example':'',channels:{
-        [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'missing'}}};
+        [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',next:programmes.next}}};
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
       case 'profiles': return [profile];
@@ -83,6 +83,10 @@ async function run(viewport) {
   const health=output.getByRole('combobox',{name:'Show channels'});
   await health.selectOption('missing');
   assert.deepEqual(await output.locator('.tuner-channels > details:visible strong').allTextContents(),['BBC Two']);
+  const gap = output.locator('[data-channel-id="channel-1"]');
+  await gap.getByText('No listing now',{exact:true}).waitFor();
+  await gap.getByText('Gap in guide',{exact:true}).waitFor();
+  await gap.getByText(/Sports desk/).first().waitFor();
   await health.selectOption('conflict');
   const row = output.locator('[data-channel-id="channel-0"]');
   await row.locator(':scope > summary').focus();
@@ -90,6 +94,12 @@ async function run(viewport) {
   await row.getByText('Compare guide sources',{exact:true}).click();
   await row.getByRole('button',{name:/^Pin BBC One London/}).click();
   await health.selectOption('');
+  await row.getByText('Guide station pinned.',{exact:true}).waitFor();
+  await row.getByRole('searchbox').fill('BBC');
+  await row.getByRole('button',{name:'Find station',exact:true}).click();
+  const foundPin = row.locator('.guide-candidates').last().getByRole('button',{name:'Pinned BBC One London from provider.example'});
+  await foundPin.waitFor();
+  assert.equal(await foundPin.isDisabled(),true);
   await row.getByRole('button',{name:'Use automatic selection'}).click();
   await row.getByText('Automatic selection restored.').waitFor();
   const term=row.getByRole('searchbox',{name:'Find another guide station'});
