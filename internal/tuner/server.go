@@ -8,8 +8,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
-	"html/template"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -235,12 +236,35 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-func (s *Server) device(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/xml")
-	_ = deviceTemplate.Execute(w, struct{ BaseURL, DeviceID, Name string }{s.BaseURL, s.Config.DeviceID, s.name()})
+
+type deviceDescription struct {
+	XMLName      xml.Name `xml:"urn:schemas-upnp-org:device-1-0 root"`
+	Major        int      `xml:"specVersion>major"`
+	Minor        int      `xml:"specVersion>minor"`
+	BaseURL      string   `xml:"URLBase"`
+	DeviceType   string   `xml:"device>deviceType"`
+	Name         string   `xml:"device>friendlyName"`
+	Manufacturer string   `xml:"device>manufacturer"`
+	ModelName    string   `xml:"device>modelName"`
+	ModelNumber  string   `xml:"device>modelNumber"`
+	Serial       string   `xml:"device>serialNumber"`
+	UDN          string   `xml:"device>UDN"`
 }
 
-var deviceTemplate = template.Must(template.New("device").Parse(`<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><URLBase>{{.BaseURL}}/</URLBase><device><deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType><friendlyName>{{.Name}}</friendlyName><manufacturer>Antennarr</manufacturer><modelName>HDHomeRun</modelName><modelNumber>HDHR3-US</modelNumber><serialNumber>{{.DeviceID}}</serialNumber><UDN>uuid:{{.DeviceID}}</UDN></device></root>`))
+func (s *Server) device(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/xml")
+	if r.Method == http.MethodHead {
+		return
+	}
+	if _, err := io.WriteString(w, xml.Header); err != nil {
+		return
+	}
+	_ = xml.NewEncoder(w).Encode(deviceDescription{
+		Major: 1, Minor: 0, BaseURL: s.BaseURL + "/",
+		DeviceType: "urn:schemas-upnp-org:device:MediaServer:1", Name: s.name(), Manufacturer: "Antennarr",
+		ModelName: "HDHomeRun", ModelNumber: "HDHR3-US", Serial: s.Config.DeviceID, UDN: "uuid:" + s.Config.DeviceID,
+	})
+}
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	if s.Admin != nil {

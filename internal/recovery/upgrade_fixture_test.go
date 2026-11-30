@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"encoding/xml"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -49,6 +50,11 @@ func testPublishedUpgradeAndManualRestore(t *testing.T, source, baseline string)
 	}
 	if expected["baseline"] != baseline || (baseline != "v1.0.0" && expected["lineup_export"] == "") {
 		t.Fatal("invalid published fixture for", baseline)
+	}
+	// Published 1.0 images escaped the XML declaration. Correct that specific
+	// prefix in the historical expectation and still compare the full body.
+	if body, ok := strings.CutPrefix(expected["/device.xml"], `&lt;?xml version="1.0"?>`); ok {
+		expected["/device.xml"] = xml.Header + body
 	}
 	channelCount, e := strconv.Atoi(expected["channel_count"])
 	if e != nil || channelCount < 1 {
