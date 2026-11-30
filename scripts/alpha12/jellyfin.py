@@ -303,12 +303,20 @@ def exercise(stack, work, image):
     edited_plex_name, playback = plex_channel(ny, port, "17")
     if edited_plex_name != edited_name:
         raise RuntimeError("Plex-compatible lineup retained the previous channel name")
+    sample = work / "hdhomerun.ts"
     with http.open(playback, timeout=15) as plex:
-        if not plex.read(188):
-            raise RuntimeError("Empty Plex-compatible stream")
+        sample.write_bytes(plex.read(2048 * 188))
         snap = an("/api/monitor")
         if snap["playback"]["viewers"] < 2 or len(live()) != 1:
             raise RuntimeError("Jellyfin and Plex-compatible reader did not share one controller")
+    probe = run("ffprobe", "-v", "quiet", "-count_frames", "-show_entries",
+                "stream=codec_type,nb_read_frames", "-of", "json", str(sample),
+                stdout=subprocess.PIPE, timeout=20)
+    streams = json.loads(probe.stdout)["streams"]
+    decoded = {s["codec_type"] for s in streams if str(s.get("nb_read_frames", "")).isdigit()
+               and int(s["nb_read_frames"]) > 0}
+    if not {"audio", "video"} <= decoded:
+        raise RuntimeError("The advertised HDHomeRun URL did not deliver decodable audio and video")
     switched = wait("forced failover during DVR",
                     lambda: next((v for v in live() if v["failovers"] and v["primary"] == -2), None))
     def completed():
@@ -321,7 +329,8 @@ def exercise(stack, work, image):
             "jellyfin_image_id": docker("image", "inspect", "--format={{.Id}}", JELLYFIN),
             "candidate_image_id": docker("image", "inspect", "--format={{.Id}}", image),
             "profiles": sorted(hosts), "shared_controller": True, "failovers": switched["failovers"],
-            "hdhomerun_discovery_and_lineup_verified": True, "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
+            "hdhomerun_discovery_and_lineup_verified": True, "hdhomerun_audio_video_decoded": True,
+            "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
             "scheduled_timer_survived_channel_edit": True, "other_tuner_preserved": True,
             "recording_decoded": True}
 

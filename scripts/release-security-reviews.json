@@ -2556,5 +2556,36 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.0-alpha.4": {
+    "reviewed_on": "2026-11-30",
+    "decision": "The 30 November Grype database reports these three findings against the released ARM64 runtime. The installed libc and the signed glibc 2.44-r29 APK match the previous review byte for byte. The source revision contains the reviewed fixes for CVE-2026-121758 and CVE-2026-126765. The IBM1390 and IBM1399 converters relevant to CVE-2026-124024 are absent. Require the candidate to pass the same runtime inventory check and reproduce this exact scan with no reported package fix before publication.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/46486788066",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.3/runtime-review.json",
+      "https://github.com/fxPPC/Antennarr/blob/v1.2.0-alpha.2/scripts/release-security-reviews.json",
+      "https://packages.wolfi.dev/os/security.json"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
   }
 }
