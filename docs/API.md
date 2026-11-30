@@ -8,7 +8,8 @@ Administration uses HTTP Basic authentication. The health check and branding ima
 
 | Method / path | Purpose |
 |---|---|
-| GET `/discover.json`, `/device.xml` | Stable tuner identity and configured viewer limit |
+| GET `/discover.json` | Tuner identity, lineup URL, and configured viewer limit |
+| GET `/device.xml` | UPnP device description with tuner name, model, serial number, and base URL |
 | GET `/lineup.json`, `/lineup_status.json` | Enabled channels, stable stream URLs, and scan state |
 | POST `/lineup.post` | Plex-compatible scan acknowledgement |
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
