@@ -2468,5 +2468,37 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.1.2": {
+    "reviewed_on": "2026-11-30",
+    "decision": "The maintainer approved these three findings for v1.1.2 on Linux amd64 and ARM64. Wolfi glibc 2.44-r31 includes the upstream fixes for all three. Grype still reports them with no listed fix versions. Both complete final scans must match this set exactly. Publish both reports.",
+    "references": [
+      "https://github.com/wolfi-dev/os/blob/87a9d47d6f/glibc-2.44.yaml",
+      "https://gitlab.com/gnutools/glibc/-/commit/625054f30f0e7a961519f045f2364aa3ca6c1c6b",
+      "https://gitlab.com/gnutools/glibc/-/commit/18d998ebe1af122188e5b08f6904f38a0d2ec217",
+      "https://gitlab.com/gnutools/glibc/-/commit/809fd7179d4391debd553459e58c414ef59a32c8",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46514127064"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Low"
+      }
+    ]
   }
 }
