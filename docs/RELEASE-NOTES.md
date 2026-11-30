@@ -1,3 +1,12 @@
+# v1.1.2
+
+This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-alpha.4).
+
+- **Plex tuner discovery.** Antennarr now serves valid UPnP device descriptions, including for tuner names such as `News & Sport`. In v1.1.1 and v1.2.0-alpha.3, strict XML readers could reject the description even though the tuner responded. [PR #110](https://github.com/fxPPC/Antennarr/pull/110)
+- **M3U imports.** Channel names containing commas, such as `News, Los Angeles`, are preserved. Each channel keeps its own guide ID, even when the previous entry is incomplete or a channel name contains text resembling a playlist attribute. The fix covers plain and Base64-encoded playlists. [PR #111](https://github.com/fxPPC/Antennarr/pull/111)
+
+To upgrade on Docker, pull `antennarr/antennarr:v1.1.2` and recreate the container with its existing data volume, network, and ports. This patch uses the same data format as v1.1.0 and v1.1.1. [macOS and Windows installers](https://github.com/fxPPC/Antennarr/blob/v1.1.2/docs/NATIVE.md)
+
 # v1.1.1
 
 - The Tuners tab clears its loading message when the directory is ready. Choose a tuner name to open its lineup. Fresh installations and links to removed tuners each show their own message.
