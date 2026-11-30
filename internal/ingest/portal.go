@@ -87,47 +87,49 @@ func (a *PortalAccount) Normalise() error {
 	return nil
 }
 
-func (a PortalAccount) read(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
+func (a PortalAccount) read(ctx context.Context, client *http.Client, endpoint string) ([]byte, *url.URL, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || netguard.URL(u) != nil {
-		return nil, errors.New("invalid portal destination")
+		return nil, nil, errors.New("invalid portal destination")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, errors.New("invalid portal request")
+		return nil, nil, errors.New("invalid portal request")
 	}
 	if a.Username != "" {
 		req.SetBasicAuth(a.Username, a.Password)
 	}
 	req.Header.Set("User-Agent", "Antennarr (subscriber playlist client)")
 	// Credentials and signed URLs are scoped to the explicitly configured origin.
+	finalURL := u
 	httpClient := *client
 	httpClient.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		if len(via) >= 3 || r.URL.Scheme != "https" || !strings.EqualFold(r.URL.Host, u.Host) || r.URL.User != nil || netguard.URL(r.URL) != nil {
 			return errors.New("portal redirected outside its configured origin")
 		}
+		finalURL = r.URL
 		return nil
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
-		return nil, errors.New("portal request failed")
+		return nil, nil, errors.New("portal request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return nil, errors.New("portal denied access to this subscription")
+		return nil, nil, errors.New("portal denied access to this subscription")
 	}
 	if resp.StatusCode != 200 {
-		return nil, errors.New("portal did not return the requested subscriber data")
+		return nil, nil, errors.New("portal did not return the requested subscriber data")
 	}
 	const limit = 2 << 20
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(b) > limit {
-		return nil, errors.New("portal response incomplete or larger than 2 MiB")
+		return nil, nil, errors.New("portal response incomplete or larger than 2 MiB")
 	}
-	return b, nil
+	return b, finalURL, nil
 }
 
 type portalDevice struct {
@@ -142,7 +144,7 @@ type portalStation struct {
 }
 
 func portalRows[T any](ctx context.Context, client *http.Client, a PortalAccount, resource string) ([]T, error) {
-	b, err := a.read(ctx, client, a.PortalURL+"/api/"+resource)
+	b, _, err := a.read(ctx, client, a.PortalURL+"/api/"+resource)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +195,7 @@ func (a PortalAccount) subscribedStations(ctx context.Context, client *http.Clie
 }
 
 // A display name starts at the first comma outside an attribute value.
-func portalName(line string) string {
+func portalDescription(line string) (attrs, name string) {
 	quoted := false
 	for i, c := range line {
 		switch c {
@@ -201,11 +203,30 @@ func portalName(line string) string {
 			quoted = !quoted
 		case ',':
 			if !quoted {
-				return strings.TrimSpace(line[i+1:])
+				return line[:i], strings.TrimSpace(line[i+1:])
 			}
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// Relative links in an operator export use the final playlist location.
+// ResolveReference discards its signed query when a new path is supplied.
+func exportReference(base *url.URL, raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 8192 {
+		return nil, errors.New("invalid export URL")
+	}
+	if !u.IsAbs() {
+		if (u.Path == "" && u.Host == "") || strings.ContainsAny(raw, " \t") {
+			return nil, errors.New("invalid relative URL in portal export")
+		}
+		u = base.ResolveReference(u)
+	}
+	if (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() == "" {
+		return nil, errors.New("missing host in portal export")
+	}
+	return u, nil
 }
 
 func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]PortalChannel, error) {
@@ -227,7 +248,7 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 		}
 		export = a.PortalURL + "/server/tools/m3u.php"
 	}
-	b, err := a.read(ctx, client, export)
+	b, base, err := a.read(ctx, client, export)
 	if err != nil {
 		return nil, err
 	}
@@ -239,8 +260,8 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 	for _, m := range attr.FindAllStringSubmatch(lines[0], -1) {
 		if m[1] == "x-tvg-url" || m[1] == "url-tvg" {
 			for _, candidate := range strings.Split(m[2], ",") {
-				if candidate = strings.TrimSpace(candidate); validGuide(candidate) {
-					advertisedGuide = candidate
+				if u, err := exportReference(base, strings.TrimSpace(candidate)); err == nil && validGuide(u.String()) {
+					advertisedGuide = u.String()
 					break
 				}
 			}
@@ -264,11 +285,12 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 				return nil, errors.New("portal export contains a channel without a playback URL")
 			}
 			described = true
-			name, tvg = portalName(s), ""
+			attrs, label := portalDescription(s)
+			name, tvg = label, ""
 			if name == "" || len(name) > 512 {
 				return nil, errors.New("invalid channel description in portal export")
 			}
-			for _, m := range attr.FindAllStringSubmatch(s, -1) {
+			for _, m := range attr.FindAllStringSubmatch(attrs, -1) {
 				if m[1] == "tvg-id" {
 					tvg = m[2]
 				}
@@ -284,8 +306,8 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 		if station == "" || len(id) > 256 {
 			return nil, errors.New("incomplete channel description in portal export")
 		}
-		u, err := url.Parse(s)
-		if err != nil || len(s) > 8192 || u.Scheme == "" || (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() == "" {
+		u, err := exportReference(base, s)
+		if err != nil {
 			return nil, errors.New("invalid playback URL in portal export")
 		}
 		if u.User != nil || netguard.URL(u) != nil {

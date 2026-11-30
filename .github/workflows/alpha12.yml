@@ -2,17 +2,17 @@ name: GitHub ARM64 alpha
 run-name: ARM64 alpha at ${{ github.sha }}
 on:
   push:
-    branches: [testing/v1.2, release-candidate/v1.2.0-alpha.3]
+    branches: [testing/v1.2, release-candidate/v1.2.0-alpha.4]
 permissions:
   contents: read
 concurrency:
   group: native-arm64-${{ github.ref }}
   cancel-in-progress: ${{ github.ref == 'refs/heads/testing/v1.2' }}
 env:
-  VERSION: v1.2.0-alpha.3
+  VERSION: v1.2.0-alpha.4
   BASELINE: v1.1.0
-  PREVIOUS_ALPHA: v1.2.0-alpha.2
-  ANTENNARR_TEST_IMAGE: antennarr:v1.2.0-alpha.3
+  PREVIOUS_ALPHA: v1.2.0-alpha.3
+  ANTENNARR_TEST_IMAGE: antennarr:v1.2.0-alpha.4
   ANTENNARR_TEST_FIXTURES: /tmp/alpha12-media
 jobs:
   checks:
@@ -70,14 +70,16 @@ jobs:
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 3
-      - name: Verify upgrade and recovery using the original 1.1 release
+      - name: Verify upgrade and backup recovery from both stable 1.1 releases
         run: |
-          mkdir "$RUNNER_TEMP/baseline"
-          git archive "$BASELINE" | tar -x -C "$RUNNER_TEMP/baseline"
-          go -C "$RUNNER_TEMP/baseline" build -o "$RUNNER_TEMP/stable-server" ./cmd/antennarr
           go build -o "$RUNNER_TEMP/alpha-server" ./cmd/antennarr
-          python3 scripts/alpha12/upgrade.py "$RUNNER_TEMP/stable-server" "$RUNNER_TEMP/alpha-server"
-      - name: Upgrade a catalogue created by the published alpha 2 image
+          for stable in "$BASELINE" v1.1.1; do
+            mkdir "$RUNNER_TEMP/$stable"
+            git archive "$stable" | tar -x -C "$RUNNER_TEMP/$stable"
+            go -C "$RUNNER_TEMP/$stable" build -o "$RUNNER_TEMP/stable-server" ./cmd/antennarr
+            python3 scripts/alpha12/upgrade.py "$RUNNER_TEMP/stable-server" "$RUNNER_TEMP/alpha-server"
+          done
+      - name: Upgrade a catalogue created by the published alpha 3 image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -212,7 +214,7 @@ jobs:
       - name: Repeat the guide, portal, and playback race regressions
         run: |
           go test -race -shuffle=on -count=5 -timeout=8m \
-            -run 'Test(StationReassignmentDuringGuideFetch|DividedOriginAbstainsFromEntireBallot|EpisodeNamespaceTurnoverKeepsMetadataTogether|CorroboratedProgrammeTimesSurviveSkewAndTurnover|AdjacentConfirmedProgrammesCanDisagreeOnTheirSeam|PortalIncompleteSnapshot|PortalProviderReusesStationID|PortalReinstatementAfterLateValidation|MixedPlaybackCancellationsReleaseExactlyTheirOwnViewer)$' \
+            -run 'Test(StationReassignmentDuringGuideFetch|DividedOriginAbstainsFromEntireBallot|EpisodeNamespaceTurnoverKeepsMetadataTogether|CorroboratedProgrammeTimesSurviveSkewAndTurnover|AdjacentConfirmedProgrammesCanDisagreeOnTheirSeam|PortalIncompleteSnapshot|PortalProviderReusesStationID|PortalReinstatementAfterLateValidation|MixedPlaybackCancellationsReleaseExactlyTheirOwnViewer|XMLTVDuplicatesCannotCastAFalseVote|XMLTVOptionalStopAtHorizon|GuideCoverageStopsAtFirstGap|ResavingGuideDuringOutagePreservesStationSearch|PortalResolvesOperatorExportReferences|PortalOnlyReadsAttributesBeforeDisplayName|HDHomeRunDeviceIsValidXML)$' \
             ./internal/guide ./internal/ingest ./internal/catalog ./internal/tuner
       - name: Record through a source failure with a fresh Jellyfin server
         run: |
@@ -220,7 +222,7 @@ jobs:
           sudo apt-get install -y ffmpeg
           report="$RUNNER_TEMP/jellyfin-stress.json"
           python3 scripts/alpha12/jellyfin.py --image "$TESTED_IMAGE_ID" --report "$report"
-          jq -e --arg image "$TESTED_IMAGE_ID" '.candidate_image_id == $image and .recording_decoded and .failovers > 0' "$report"
+          jq -e --arg image "$TESTED_IMAGE_ID" '.candidate_image_id == $image and .recording_decoded and .hdhomerun_discovery_and_lineup_verified and .hdhomerun_audio_video_decoded and .failovers > 0' "$report"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: alpha12-dvr-trial-${{ matrix.trial }}
@@ -228,7 +230,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   publish:
-    if: github.event.deleted == false && github.ref == 'refs/heads/release-candidate/v1.2.0-alpha.3'
+    if: github.event.deleted == false && github.ref == 'refs/heads/release-candidate/v1.2.0-alpha.4'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     permissions:

@@ -20,6 +20,7 @@ type station struct {
 	id         string
 	names      []string
 	programmes []Programme
+	nextStart  int64 // First valid listing beyond the published window.
 }
 
 func (s *station) displayName() string {
@@ -131,6 +132,7 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 	depth := 0
 	root := false
 	count := 0
+	end := now + int64(horizon.Seconds())
 	for {
 		t, e := d.Token()
 		if e == io.EOF {
@@ -191,6 +193,9 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 				}
 			case "programme":
 				count++
+				if count > 300000 {
+					return nil, errors.New("XMLTV record limit exceeded")
+				}
 				var x struct {
 					Station      string    `xml:"channel,attr"`
 					Start        string    `xml:"start,attr"`
@@ -204,7 +209,7 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 					return nil, e
 				}
 				start, ok := xmlTime(x.Start)
-				if !ok || start < now-2*86400 || start > now+int64(horizon.Seconds()) {
+				if !ok || start < now-2*86400 || start > end+2*86400 {
 					continue
 				}
 				stop, hasStop := xmlTime(x.Stop)
@@ -222,14 +227,18 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 					}
 				}
 				if st := get(x.Station); st != nil {
-					st.programmes = append(st.programmes, p)
+					if start <= end {
+						st.programmes = append(st.programmes, p)
+					} else if st.nextStart == 0 || start < st.nextStart {
+						st.nextStart = start
+					}
 				}
 			default:
 				if e = d.Skip(); e != nil {
 					return nil, e
 				}
 			}
-			if len(out) > 25000 || count > 300000 {
+			if len(out) > 25000 {
 				return nil, errors.New("XMLTV record limit exceeded")
 			}
 		case xml.EndElement:
@@ -239,14 +248,25 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 	if !root || depth != 0 || raw.N == 0 || boundedStream.N == 0 {
 		return nil, errors.New("incomplete or oversized XMLTV")
 	}
-	for _, s := range out {
+	for id, s := range out {
+		if s.nextStart != 0 && len(s.names) == 0 && len(s.programmes) == 0 {
+			delete(out, id)
+			continue
+		}
 		sort.SliceStable(s.programmes, func(i, j int) bool { return programmeOrder(s.programmes[i], s.programmes[j]) })
 		fixed := s.programmes[:0]
-		for i, p := range s.programmes {
-			if p.Stop == 0 && i+1 < len(s.programmes) {
-				p.Stop = s.programmes[i+1].Start
+		for i := 0; i < len(s.programmes); {
+			j := i + 1
+			for j < len(s.programmes) && s.programmes[j].Start == s.programmes[i].Start {
+				j++
 			}
-			if p.Stop <= now || p.Stop <= p.Start || p.Stop-p.Start > 2*86400 {
+			next := s.nextStart
+			if j < len(s.programmes) {
+				next = s.programmes[j].Start
+			}
+			p, ok := stationProgramme(s.programmes[i:j], next)
+			i = j
+			if !ok || p.Stop <= now || p.Stop <= p.Start || p.Stop-p.Start > 2*86400 {
 				continue
 			}
 			if len(fixed) > 0 && fixed[len(fixed)-1].Stop > p.Start {
@@ -260,4 +280,51 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 		s.programmes = fixed
 	}
 	return out, nil
+}
+
+// Repeated XMLTV rows describe a single station's ballot. Keep compatible
+// detail, prefer an explicit stop, and abstain when the copies contradict.
+func stationProgramme(rows []Programme, next int64) (Programme, bool) {
+	p := rows[0]
+	if len(rows) > 1 {
+		title := norm(p.Title)
+		episodes := make(map[string]string)
+		for _, row := range rows {
+			if norm(row.Title) != title {
+				return Programme{}, false
+			}
+			if row.Stop != 0 {
+				if p.Stop != 0 && row.Stop-p.Stop > broadcastTolerance {
+					return Programme{}, false
+				}
+				if p.Stop == 0 {
+					p.Stop = row.Stop
+				}
+			}
+			if row.Subtitle != "" {
+				if p.Subtitle != "" && norm(p.Subtitle) != norm(row.Subtitle) {
+					return Programme{}, false
+				}
+				if p.Subtitle == "" || row.Subtitle < p.Subtitle {
+					p.Subtitle = row.Subtitle
+				}
+			}
+			if row.Episode != "" {
+				if old := episodes[row.EpisodeSystem]; old != "" && old != row.Episode {
+					return Programme{}, false
+				}
+				episodes[row.EpisodeSystem] = row.Episode
+				if p.Episode == "" || preferredScheme(row.EpisodeSystem, p.EpisodeSystem) {
+					p.Episode, p.EpisodeSystem = row.Episode, row.EpisodeSystem
+				}
+			}
+			if len(row.Description) > len(p.Description) || (len(row.Description) == len(p.Description) && row.Description < p.Description) {
+				p.Description = row.Description
+			}
+		}
+	}
+	if p.Stop == 0 {
+		p.Stop = next
+	}
+	return p, true
 }

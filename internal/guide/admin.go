@@ -30,12 +30,14 @@ func (s *Service) SetFeed(ctx context.Context, profile, raw string) error {
 		return e
 	}
 	defer tx.Rollback()
-	var exists int
-	if e = tx.QueryRowContext(ctx, "SELECT 1 FROM output_profiles WHERE id=?", profile).Scan(&exists); e != nil {
+	var previous string
+	if e = tx.QueryRowContext(ctx, `SELECT coalesce(f.url,'') FROM output_profiles p LEFT JOIN guide_feeds f ON f.profile_id=p.id WHERE p.id=?`, profile).Scan(&previous); e != nil {
 		return e
 	}
-	if _, e = tx.ExecContext(ctx, "DELETE FROM guide_stations WHERE profile_id=?", profile); e != nil {
-		return e
+	if previous != raw {
+		if _, e = tx.ExecContext(ctx, "DELETE FROM guide_stations WHERE profile_id=?", profile); e != nil {
+			return e
+		}
 	}
 	if raw == "" {
 		_, e = tx.ExecContext(ctx, "DELETE FROM guide_feeds WHERE profile_id=?", profile)
@@ -115,16 +117,22 @@ type summary struct {
 func (snap snapshot) info(pin string, now int64) summary {
 	v := summary{Pin: pin, State: "missing", Checked: snap.Checked}
 	v.Now, v.Next = nowNext(snap.Schedule, now)
-	first := v.Now
-	if first == nil {
-		first = v.Next
+	if v.Now != nil {
+		v.State = v.Now.State
+		v.Origins = v.Now.Origins
+		v.Until = v.Now.Stop
+		for _, p := range snap.Schedule {
+			if p.Start > v.Until {
+				break
+			}
+			if p.Start == v.Until {
+				v.Until = p.Stop
+			}
+		}
+	} else if v.Next != nil {
+		v.State = "gap"
 	}
-	if first != nil {
-		v.State = first.State
-		v.Origins = first.Origins
-		v.Until = snap.Schedule[len(snap.Schedule)-1].Stop
-	}
-	if snap.Conflict && pin == "" && v.Until >= now {
+	if snap.Conflict && pin == "" && v.Now != nil {
 		v.State = "conflict"
 	}
 	if snap.Conflict && len(snap.Schedule) == 0 && snap.Checked >= now-3600 {
