@@ -70,6 +70,10 @@ jobs:
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 3
+      - name: Verify the original Plex identity when upgrading and restoring 1.0.9
+        run: |
+          python3 scripts/make-upgrade-fixture.py --baseline v1.0.9 "$RUNNER_TEMP/v109-fixture"
+          ANTENNARR_V109_UPGRADE_FIXTURE="$RUNNER_TEMP/v109-fixture" go test -count=1 -run '^TestPublishedV109UpgradeAndManualRestore$' ./internal/recovery
       - name: Verify upgrade and backup recovery from both stable 1.1 releases
         run: |
           go build -o "$RUNNER_TEMP/alpha-server" ./cmd/antennarr
