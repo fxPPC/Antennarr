@@ -6,7 +6,7 @@ on:
       version:
         description: New version (vMAJOR.MINOR.PATCH, optionally -alpha.N, -beta.N, or -rc.N)
         required: true
-        default: v1.1.1
+        default: v1.1.2
       promote_latest:
         description: Require this version to become latest (the highest stable release is always promoted)
         type: boolean
