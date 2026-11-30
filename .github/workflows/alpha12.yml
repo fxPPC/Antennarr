@@ -214,7 +214,7 @@ jobs:
       - name: Repeat the guide, portal, and playback race regressions
         run: |
           go test -race -shuffle=on -count=5 -timeout=8m \
-            -run 'Test(StationReassignmentDuringGuideFetch|DividedOriginAbstainsFromEntireBallot|EpisodeNamespaceTurnoverKeepsMetadataTogether|CorroboratedProgrammeTimesSurviveSkewAndTurnover|AdjacentConfirmedProgrammesCanDisagreeOnTheirSeam|PortalIncompleteSnapshot|PortalProviderReusesStationID|PortalReinstatementAfterLateValidation|MixedPlaybackCancellationsReleaseExactlyTheirOwnViewer|XMLTVDuplicatesCannotCastAFalseVote|XMLTVOptionalStopAtHorizon|GuideCoverageStopsAtFirstGap|ResavingGuideDuringOutagePreservesStationSearch|PortalResolvesOperatorExportReferences|PortalOnlyReadsAttributesBeforeDisplayName|HDHomeRunDeviceIsValidXML)$' \
+            -run 'Test(StationReassignmentDuringGuideFetch|DividedOriginAbstainsFromEntireBallot|EpisodeNamespaceTurnoverKeepsMetadataTogether|CorroboratedProgrammeTimesSurviveSkewAndTurnover|AdjacentConfirmedProgrammesCanDisagreeOnTheirSeam|PortalIncompleteSnapshot|PortalProviderReusesStationID|PortalReinstatementAfterLateValidation|MixedPlaybackCancellationsReleaseExactlyTheirOwnViewer|XMLTVDuplicatesCannotCastAFalseVote|XMLTVOptionalStopAtHorizon|GuideCoverageStopsAtFirstGap|ResavingGuideDuringOutagePreservesStationSearch|PortalResolvesOperatorExportReferences|PortalOnlyReadsAttributesBeforeDisplayName|HDHomeRunDeviceIsValidXML|PlaylistDisplayNameAndGuideAttributes)$' \
             ./internal/guide ./internal/ingest ./internal/catalog ./internal/tuner
       - name: Record through a source failure with a fresh Jellyfin server
         run: |
