@@ -1,3 +1,11 @@
+# v1.2.0-beta.1
+
+The first 1.2 beta adds account-sourced programme listings, shared Plex and Jellyfin playback, and MAC-based subscriber list imports. Test the beta on a copy of your data. To return to stable 1.1, restore the backup made before upgrading.
+
+- Install the beta on Linux amd64 or ARM64 with `docker pull antennarr/antennarr:v1.2.0-beta.1`. Desktop downloads cover Apple silicon, Intel Macs, Windows x64, and Windows ARM64. Each download has a checksum in `SHA256SUMS`.
+- The tuner now starts shared viewers at a decodable picture boundary. Legacy tuners report the device ID already used by Plex.
+- Programme listings depend on the schedules supplied by your subscriptions or a configured XMLTV feed. Channels keep their established lineup IDs across an upgrade.
+
 # v1.1.2
 
 This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-alpha.4).

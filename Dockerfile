@@ -12,7 +12,7 @@ RUN --mount=type=bind,source=packaging/runtime,target=/cache \
 # Apply the original package-installation layer to its original Wolfi base.
 # The layer contains ordinary filesystem entries and retains the APK database.
 FROM cgr.dev/chainguard/wolfi-base@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS runtime-base
-ARG VERSION=v1.1.2
+ARG VERSION=v1.2.0-beta.1
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Antennarr" org.opencontainers.image.version="${VERSION}" org.opencontainers.image.licenses="GPL-3.0-or-later" org.opencontainers.image.source="https://github.com/fxPPC/Antennarr" org.opencontainers.image.revision="${REVISION}"
 RUN --network=none --mount=type=bind,from=runtime-snapshot,source=/wolfi-runtime.tar.gz,target=/tmp/wolfi-runtime.tar.gz \
