@@ -94,34 +94,51 @@ func (a *API) refreshPortal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) importPortal(w http.ResponseWriter, r *http.Request, id int64, cfg ingest.PortalAccount) {
-	u, _ := url.Parse(cfg.PortalURL)
-	if a.PortalBudget == nil || a.Client == nil {
-		failure(w, 503, "Portal service unavailable")
+	result, failureReason := a.savePortal(r.Context(), id, cfg)
+	if failureReason != nil {
+		failure(w, failureReason.status, failureReason.message)
 		return
 	}
-	ctx, finish := a.PortalWork.start(r.Context())
+	response(w, result)
+}
+
+type portalResult struct {
+	AccountID int64 `json:"account_id"`
+	Channels  int   `json:"channels"`
+}
+
+type portalFailure struct {
+	status  int
+	message string
+}
+
+func (a *API) savePortal(parent context.Context, id int64, cfg ingest.PortalAccount) (portalResult, *portalFailure) {
+	if cfg.NeedsPlaylist() {
+		return portalResult{}, &portalFailure{400, "Supply a subscriber playlist or REST credentials in the source list."}
+	}
+	u, _ := url.Parse(cfg.PortalURL)
+	if a.PortalBudget == nil || a.Client == nil {
+		return portalResult{}, &portalFailure{503, "Portal service unavailable"}
+	}
+	ctx, finish := a.PortalWork.start(parent)
 	release, ok := a.PortalBudget(id, catalog.ProviderKey(u.Host), 1, false)
 	if !ok {
 		finish()
-		failure(w, 409, "Portal refresh deferred while connections are in use")
-		return
+		return portalResult{}, &portalFailure{409, "Portal refresh deferred while connections are in use"}
 	}
 	channels, err := cfg.Channels(ctx, a.Client)
 	release()
 	wasCancelled := ctx.Err() != nil
 	finish()
 	if wasCancelled {
-		failure(w, 409, "Portal refresh interrupted by playback or cancellation")
-		return
+		return portalResult{}, &portalFailure{409, "Portal refresh interrupted by playback or cancellation"}
 	}
 	if err != nil {
-		failure(w, 502, err.Error())
-		return
+		return portalResult{}, &portalFailure{502, err.Error()}
 	}
 	id, err = a.Store.SavePortalCatalogue(cfg, channels)
 	if err != nil {
-		failure(w, 500, "Could not save portal catalogue")
-		return
+		return portalResult{}, &portalFailure{500, "Could not save portal catalogue"}
 	}
-	response(w, map[string]any{"account_id": id, "channels": len(channels)})
+	return portalResult{id, len(channels)}, nil
 }

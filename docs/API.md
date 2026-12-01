@@ -99,10 +99,27 @@ Large imports commit in bounded batches, yielding to playback health writes. Mal
 - Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
 - Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
 
-## 1.2 alpha guide and portal endpoints
+## 1.2 guide and portal endpoints
 
 Each private tuner listener serves `GET /playlist.m3u` and `GET /guide.xml`. The absolute `/stream/{id}` links in the playlist use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of an output channel use the same controller and capacity limits.
 
 The authenticated administration API accepts `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, and `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` to configure an XMLTV URL, `POST /api/guide/pin` to select or clear a channel’s guide station, and `POST /api/guide/refresh` to queue a refresh. All changes require the existing administration request header.
 
 `POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
+
+### Import MAC-based accounts in beta 1
+
+Use **Sources → Import list** or the same form in setup. Enter a URL for your authorised list, in plain text or base64. Lists can mix ordinary stream URLs, Xtream accounts, and MAC-based subscriber records. An individual operator-issued HTTPS `get.php` or `.m3u` URL carrying a `mac` query parameter also works directly in the form, including as a base64-encoded URL.
+
+A labelled record in the fetched list can look like this. Use your operator’s actual values.
+
+```text
+Portal: https://operator.example/portal/c/
+MAC: 02:00:00:00:00:42
+Playlist URL: https://operator.example/subscriptions/example.m3u
+Guide URL: https://operator.example/guides/example.xml
+```
+
+The importer also accepts JSON objects with `portal_url`, `mac`, `playlist_url`, and `guide_url`, or a text row in the form `portal URL | MAC | playlist URL`. To use the operator’s subscriber-scoped Ministra REST service, supply `username` and `password` with the HTTPS portal URL and registered MAC. A subscriber playlist needs no separate password when the URL already grants access. The XMLTV URL is optional. The account uses the guide advertised by its playlist when available.
+
+A portal URL and MAC on their own create an account marked **Needs subscriber playlist**. Include the subscriber playlist or REST credentials for that device in the list and import it again to load its channels. A repeat import with only the MAC preserves an existing working configuration. MAC-only records never attempt a device login. Received channel URLs stay associated with the existing per-device account and connection limit.
