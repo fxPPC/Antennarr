@@ -4,6 +4,7 @@ from array import array
 import argparse
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
@@ -12,6 +13,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import time
 import urllib.error
 import urllib.request
@@ -77,14 +79,22 @@ def verify_recording(path):
     # Decode the entire actual recording. Verify independent audio AND video markers
     # on either side of the forced upstream loss, not just transport availability.
     common = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path)]
-    pixels = run(*common, "-map", "0:v:0", "-an", "-vf", "fps=2,crop=2:2:8:8,scale=1:1",
-                 "-pix_fmt", "rgb24", "-f", "rawvideo", "-", stdout=subprocess.PIPE).stdout
+    def decode(*args):
+        decoded = subprocess.run([*common, *args], capture_output=True)
+        # FFmpeg can return success after reporting missing parameter sets while
+        # probing the first pictures. Those still mean a reader started badly.
+        if decoded.returncode or decoded.stderr:
+            reason = decoded.stderr.decode(errors="replace")[-2000:]
+            raise RuntimeError(f"Unclean recording {path.name} (FFmpeg exit {decoded.returncode}): {reason}")
+        return decoded.stdout
+    pixels = decode("-map", "0:v:0", "-an", "-vf", "fps=2,crop=2:2:8:8,scale=1:1",
+                    "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
     colours = []
     for r, g, b in zip(pixels[::3], pixels[1::3], pixels[2::3]):
         colours.append("red" if r > 160 and g < 80 else "green" if g > 140 and r < 80 else "other")
     audio = array("h")
-    audio.frombytes(run(*common, "-vn", "-map", "0:a:0", "-ar", "8000", "-ac", "1",
-                        "-f", "s16le", "-", stdout=subprocess.PIPE).stdout)
+    audio.frombytes(decode("-vn", "-map", "0:a:0", "-ar", "8000", "-ac", "1",
+                           "-f", "s16le", "-"))
     if sys.byteorder == "big":
         audio.byteswap()
     tones = []
@@ -115,6 +125,19 @@ def verify_recording(path):
     return {"max_decoded_gap_seconds": gap,
             "video_samples": dict(Counter(colours)), "audio_seconds": dict(Counter(tones)),
             "bytes": path.stat().st_size}
+
+
+def capture_tuner(url, path, finished):
+    # read1 never crosses an HTTP chunk boundary. A TCP read can still return
+    # part of one chunk, so keep reading until that entire tuner write arrived.
+    with http.open(url, timeout=30) as response, path.open("wb") as output:
+        if not response.chunked:
+            raise RuntimeError("Expected HTTP/1.1 chunked tuner output")
+        while block := response.read1(65536):
+            output.write(block)
+            if response.chunk_left == 0 and finished(output.tell()):
+                return
+        raise RuntimeError("Tuner closed before the capture completed")
 
 
 def start(stack, name, image, network, *options):
@@ -303,29 +326,34 @@ def exercise(stack, work, image):
     edited_plex_name, playback = plex_channel(ny, port, "17")
     if edited_plex_name != edited_name:
         raise RuntimeError("Plex-compatible lineup retained the previous channel name")
-    sample = work / "hdhomerun.ts"
-    with http.open(playback, timeout=15) as plex:
-        sample.write_bytes(plex.read(2048 * 188))
-        snap = an("/api/monitor")
-        if snap["playback"]["viewers"] < 2 or len(live()) != 1:
-            raise RuntimeError("Jellyfin and Plex-compatible reader did not share one controller")
-    probe = run("ffprobe", "-v", "quiet", "-count_frames", "-show_entries",
-                "stream=codec_type,nb_read_frames", "-of", "json", str(sample),
-                stdout=subprocess.PIPE, timeout=20)
-    streams = json.loads(probe.stdout)["streams"]
-    decoded = {s["codec_type"] for s in streams if str(s.get("nb_read_frames", "")).isdigit()
-               and int(s["nb_read_frames"]) > 0}
-    if not {"audio", "video"} <= decoded:
-        raise RuntimeError("The advertised HDHomeRun URL did not deliver decodable audio and video")
-    switched = wait("forced failover during DVR",
-                    lambda: next((v for v in live() if v["failovers"] and v["primary"] == -2), None))
-    def completed():
-        files = [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
-        active = jf("/LiveTv/Timers?isActive=true")["Items"]
-        return files[0] if len(files) == 1 and not active and not live() else None
-    recording = wait("completed Jellyfin recording", completed, 245)
+    # Keep a second, independent recording of the tuner's HTTP output through
+    # timer expiry. This distinguishes damage upstream from damage introduced
+    # while Jellyfin opens or closes its own recording.
+    direct = work / "shared-tuner-output.ts"
+    stop = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        observer = pool.submit(capture_tuner, playback, direct, lambda _: stop.is_set())
+        try:
+            wait("shared HDHomeRun tuner observer",
+                 lambda: an("/api/monitor")["playback"]["viewers"] >= 2 and direct.exists()
+                 and direct.stat().st_size >= 2048 * 188, 30)
+            if len(live()) != 1:
+                raise RuntimeError("Jellyfin and HDHomeRun reader did not share one controller")
+            switched = wait("forced failover during DVR",
+                            lambda: next((v for v in live() if v["failovers"] and v["primary"] == -2), None))
+            def completed():
+                files = [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
+                active = jf("/LiveTv/Timers?isActive=true")["Items"]
+                viewers = an("/api/monitor")["playback"]["viewers"]
+                return files[0] if len(files) == 1 and not active and viewers == 1 else None
+            recording = wait("completed Jellyfin recording", completed, 245)
+        finally:
+            stop.set()
+        observer.result(timeout=30)
+    wait("release of both tuner readers", lambda: not live(), 30)
+    direct_result = verify_recording(direct)
     outcome = verify_recording(recording)
-    return {**outcome, "jellyfin": jf("/System/Info/Public")["Version"],
+    return {**outcome, "direct_tuner_output": direct_result, "jellyfin": jf("/System/Info/Public")["Version"],
             "jellyfin_image_id": docker("image", "inspect", "--format={{.Id}}", JELLYFIN),
             "candidate_image_id": docker("image", "inspect", "--format={{.Id}}", image),
             "profiles": sorted(hosts), "shared_controller": True, "failovers": switched["failovers"],
