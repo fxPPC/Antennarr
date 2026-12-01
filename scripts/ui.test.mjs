@@ -192,7 +192,7 @@ test('setup retries a failed return to Status and leaves completed setup idle', 
   });
   const settled = ()=>new Promise(resolve=>setImmediate(resolve));
   visit('status'); await settled();
-  assert.equal(node('#setup-source-hint').textContent,'Import an authorised list or add your portal account to continue.');
+  assert.equal(node('#setup-source-hint').textContent,'Import an authorised list with a playable source to continue.');
   visit('output'); visit('status'); await settled();
   assert.equal(node('#setup-guide').hidden,true);
   assert.match(node('#setup-outcome').textContent,/Temporarily unavailable/);

@@ -117,8 +117,6 @@ h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-
 .guide-candidates {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
 .candidate {padding:14px;border:1px solid var(--line);border-radius:8px}
 .candidate p {margin:7px 0;font-size:.9rem}
-#portal-source {margin:18px 0}
-#portal-form {margin:10px 0;padding:16px;border:1px solid var(--line);border-radius:10px}
 @media(max-width:680px) {
   .masthead {display:block}
   .masthead nav {margin:12px 0 0}

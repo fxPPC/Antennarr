@@ -32,8 +32,6 @@ export function currentStep(setup, profiles) {
 function moveImport(target) {
   const form = $('#import-form');
   if (form.parentNode !== target) target.prepend(form);
-  const portal = $('#portal-source');
-  if (portal.parentNode !== target) target.append(portal);
 }
 
 function hide() {
@@ -95,7 +93,7 @@ function render(focus = false) {
   } else if (step === 'sources') {
     $('#setup-source-hint').textContent = saved.has_sources
       ? 'Accounts are saved. Continue to connect a media server.'
-      : 'Import an authorised list or add your portal account to continue.';
+      : 'Import an authorised list with a playable source to continue.';
   } else {
     const key = JSON.stringify(selected);
     if (key !== connectionKey) {

@@ -61,7 +61,12 @@ func TestPortalExportValidationsAndCredentialScope(t *testing.T) {
 	base := PortalAccount{PortalURL: "https://tv.example/root", MAC: "02:01:02:03:04:05", PlaylistURL: "https://tv.example/subscriber/export?signature=private"}
 	for _, f := range []func(*PortalAccount){
 		func(a *PortalAccount) { a.MAC = "ff:ff:ff:ff:ff:ff" },
-		func(a *PortalAccount) { a.PortalURL = "http://tv.example/root" },
+		func(a *PortalAccount) {
+			a.PortalURL = "http://tv.example/root"
+			a.PlaylistURL = ""
+			a.Username = "subscriber"
+			a.Password = "fixture"
+		},
 		func(a *PortalAccount) { a.PlaylistURL = "https://127.0.0.1/sub" },
 		func(a *PortalAccount) { a.GuideURL = "https://user:pw@tv.example/guide" },
 		func(a *PortalAccount) { a.PlaylistURL = "https://tv.example/server/tools/m3u.php" },

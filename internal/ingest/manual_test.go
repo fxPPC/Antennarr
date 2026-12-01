@@ -172,20 +172,21 @@ func TestPortalReportDiagnosis(t *testing.T) {
 	const mac = "├─• Mac ➤ 02:00:00:00:00:01"
 	const portal = "Portal: https://device.example/c/\n" + mac
 	for _, tc := range []struct {
-		name, body           string
-		macWarning, imported bool
+		name, body       string
+		invalid          bool
+		portals, entries int
 	}{
-		{"report with bare portal", portal, true, false},
-		{"label only", mac, true, false},
-		{"unlabelled address", "device 02:00:00:00:00:01", false, false},
-		{"mixed page", portal + "\nhttps://media.example/live/sample.ts", false, true},
+		{"report with bare portal", portal, false, 1, 0},
+		{"label only", mac, true, 0, 0},
+		{"unlabelled address", "device 02:00:00:00:00:01", false, 0, 0},
+		{"mixed page", portal + "\nhttps://media.example/live/sample.ts", false, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}
 			report, err := (Resolver{Client: client}).ResolveLists(context.Background(), "https://example.org/list")
-			if (err == nil) != tc.imported || (len(report.Entries) > 0) != tc.imported || strings.Contains(strings.Join(report.Warnings, " "), "MAC-based portal entries") != tc.macWarning {
+			if (err == nil) != (tc.entries+tc.portals > 0) || len(report.Entries) != tc.entries || len(report.Portals) != tc.portals || strings.Contains(strings.Join(report.Warnings, " "), "invalid portal records") != tc.invalid {
 				t.Fatalf("entries=%d warnings=%v err=%v", len(report.Entries), report.Warnings, err)
 			}
 		})
