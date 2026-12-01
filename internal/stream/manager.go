@@ -28,6 +28,7 @@ type Manager struct {
 	active, limit   int
 	grace           time.Duration
 	runner          Runner
+	transport       bool
 	closing         bool
 	admissionPaused bool
 	wg              sync.WaitGroup
@@ -36,9 +37,38 @@ type channel struct {
 	id          string
 	done        chan struct{}
 	cancel      context.CancelFunc
-	subscribers map[chan []byte]bool
+	subscribers map[chan []byte]*viewer
+	replay      []byte
 	timer       *time.Timer
 }
+type viewer struct {
+	ready bool
+	sizes []int
+	bytes int
+}
+
+// A viewer must be bounded by bytes as well as slots. Some HD pictures are
+// larger than a hundred of the pipe reads that originally carried them.
+func (v *viewer) offer(sub chan []byte, data []byte) bool {
+	pending := len(sub)
+	if pending == 0 {
+		v.bytes = 0
+		v.sizes = v.sizes[:0]
+	} else {
+		for len(v.sizes) > pending {
+			v.bytes -= v.sizes[0]
+			v.sizes = v.sizes[1:]
+		}
+	}
+	if pending == cap(sub) || (pending > 0 && v.bytes+len(data) > 8<<20) {
+		return false
+	}
+	sub <- data // There is only one sender, and a reader can only free space.
+	v.sizes = append(v.sizes, len(data))
+	v.bytes += len(data)
+	return true
+}
+
 type Outgoing struct {
 	Channel string `json:"channel_id"`
 	Viewers int    `json:"viewers"`
@@ -52,6 +82,14 @@ type Status struct {
 
 func New(limit int, grace time.Duration, runner Runner) *Manager {
 	return &Manager{channels: map[string]*channel{}, runners: map[string]*channel{}, limit: limit, grace: grace, runner: runner}
+}
+
+// NewTransport shares frame-aligned MPEG-TS output and starts each viewer at a
+// random-access picture. New remains available for opaque chunk producers.
+func NewTransport(limit int, grace time.Duration, runner Runner) *Manager {
+	m := New(limit, grace, runner)
+	m.transport = true
+	return m
 }
 
 // SetLimit applies to new viewers; existing playback is never evicted.
@@ -94,7 +132,7 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		previous := m.runners[id]
-		c = &channel{id: id, done: make(chan struct{}), cancel: cancel, subscribers: map[chan []byte]bool{}}
+		c = &channel{id: id, done: make(chan struct{}), cancel: cancel, subscribers: map[chan []byte]*viewer{}}
 		m.channels[id] = c
 		m.runners[id] = c
 		m.wg.Add(1)
@@ -108,7 +146,14 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 			}
 			if ctx.Err() == nil {
 				started := time.Now()
-				err := m.runner(ctx, fixture, func(b []byte) { m.broadcast(c, b) })
+				emit := func(b []byte) { m.broadcast(c, b, nil) }
+				if m.transport {
+					var frames transportFrames
+					emit = func(b []byte) {
+						frames.push(b, func(frame, tables []byte) { m.broadcast(c, frame, tables) }, func() { m.resetViewers(c) })
+					}
+				}
+				err := m.runner(ctx, fixture, emit)
 				if ctx.Err() == nil {
 					slog.Warn("channel pipeline ended", "channel_id", id, "reason", pipelineReason(err), "duration_ms", time.Since(started).Milliseconds())
 				} else {
@@ -123,20 +168,54 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 		c.timer = nil
 	}
 	sub := make(chan []byte, subscriberSlots)
-	c.subscribers[sub] = true
+	v := &viewer{ready: !m.transport}
+	if len(c.replay) > 0 {
+		v.offer(sub, append([]byte(nil), c.replay...))
+		v.ready = true
+	}
+	c.subscribers[sub] = v
 	m.active++
 	var once sync.Once
 	return sub, func() { once.Do(func() { m.release(id, c, sub) }) }, nil
 }
-func (m *Manager) broadcast(c *channel, b []byte) {
+func (m *Manager) resetViewers(c *channel) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c.replay = nil
+	for _, v := range c.subscribers {
+		v.ready = false
+	}
+}
+
+func (m *Manager) broadcast(c *channel, b, tables []byte) {
 	// Runner memory may be reused; subscribers share this immutable copy.
 	data := append([]byte(nil), b...)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for sub := range c.subscribers {
-		select {
-		case sub <- data:
-		default:
+	if len(tables) > 0 {
+		c.replay = append(c.replay[:0], tables...)
+	}
+	if len(c.replay) > 0 {
+		if len(c.replay)+len(data) > maxReplay {
+			c.replay = nil
+		} else {
+			c.replay = append(c.replay, data...)
+		}
+	}
+	var first []byte
+	for sub, v := range c.subscribers {
+		send := data
+		if !v.ready {
+			if len(tables) == 0 {
+				continue
+			}
+			if first == nil {
+				first = append(tables[:len(tables):len(tables)], data...)
+			}
+			send = first
+			v.ready = true
+		}
+		if !v.offer(sub, send) {
 			// A stalled viewer cannot hold up live media for other viewers.
 			// Drop buffered media immediately; otherwise a slow HTTP client can
 			// drain megabytes after eviction while appearing to use no tuner slot.
@@ -148,7 +227,7 @@ func (m *Manager) broadcast(c *channel, b []byte) {
 					break draining
 				}
 			}
-			slog.Warn("viewer disconnected", "channel_id", c.id, "reason", "viewer_buffer_full", "buffer_slots", subscriberSlots)
+			slog.Warn("viewer disconnected", "channel_id", c.id, "reason", "viewer_buffer_full", "buffer_slots", cap(sub))
 			close(sub)
 			delete(c.subscribers, sub)
 			m.active--
@@ -159,7 +238,7 @@ func (m *Manager) broadcast(c *channel, b []byte) {
 func (m *Manager) release(id string, c *channel, sub chan []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c.subscribers[sub] {
+	if _, ok := c.subscribers[sub]; ok {
 		delete(c.subscribers, sub)
 		close(sub)
 		m.active--
