@@ -42,9 +42,7 @@ func (f *Fleet) Handler(offset int) http.Handler {
 		s.BaseURL = base
 		s.profileID = profile.ID
 		s.FriendlyName = profile.Name
-		if profile.DeviceID != "" {
-			s.Config.DeviceID = profile.DeviceID
-		}
+		s.Config.DeviceID = profile.EffectiveDeviceID(s.Config.DeviceID)
 		selected, err := f.Store.TunerLineup(profile.ID)
 		if err != nil {
 			http.Error(w, "Tuner lineup unavailable", 503)

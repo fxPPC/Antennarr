@@ -32,6 +32,15 @@ type Profile struct {
 	PortOffset      int    `json:"port_offset"`
 }
 
+// EffectiveDeviceID preserves the configured identity of an upgraded tuner
+// whose original profile predates per-profile device IDs.
+func (p Profile) EffectiveDeviceID(configured string) string {
+	if p.DeviceID != "" {
+		return p.DeviceID
+	}
+	return configured
+}
+
 //go:embed data/*_channels.json
 var presetFiles embed.FS
 

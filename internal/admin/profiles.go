@@ -75,6 +75,7 @@ func (a *API) profiles(w http.ResponseWriter, r *http.Request) {
 	views := make([]profileView, 0, len(profiles))
 	for _, p := range profiles {
 		v := profileView{Profile: p}
+		v.DeviceID = p.EffectiveDeviceID(a.PrimaryDeviceID)
 		v.TunerURL, err = a.ports().URL(a.BaseURL, p.PortOffset)
 		if err != nil {
 			v.AddressError = err.Error()
@@ -175,6 +176,7 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request) {
 		failure(w, 400, err.Error())
 		return
 	}
+	p.DeviceID = p.EffectiveDeviceID(a.PrimaryDeviceID)
 	response(w, p)
 }
 

@@ -60,6 +60,7 @@ type API struct {
 	PortalWork            *PortalWork
 	PortalBudget          func(int64, string, int, bool) (func(), bool)
 	TunerPorts            config.TunerPorts
+	PrimaryDeviceID       string
 	PrimaryListen         string
 	AdminListen           string
 	CompatListen          string
