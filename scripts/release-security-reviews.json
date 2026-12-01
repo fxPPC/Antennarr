@@ -2500,5 +2500,155 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.0-alpha.1": {
+    "reviewed_on": "2026-11-27",
+    "decision": "Linux ARM64 only. The signed Wolfi 2.44-r29 APK embeds upstream glibc c7f65355ebd788c705ef6dddd6030bab679f7791, which contains upstream corrections for CVE-2026-100290, CVE-2026-115819, CVE-2026-121758, and CVE-2026-126765. CVE-2026-124024 requires the separate IBM1390 or IBM1399 conversion module. Publication requires scripts/alpha12/review-runtime.py to verify the installed libc against this exact signed APK and absence of converter modules in the candidate filesystem. Retain the entire scan, runtime evidence, and source references; fail on any changed finding or newly reported fix.",
+    "references": [
+      "https://lore-kernel.gnuweeb.org/all/20261126174957.3194898-1-peter@korsgaard.com/T/",
+      "https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/124xxx/CVE-2026-124024.json",
+      "https://github.com/bminor/glibc/blob/master/iconvdata/gconv-modules-extra.conf",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/wolfi-updates-linux-arm64.tar.gz"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-100290",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-115819",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
+  },
+  "v1.2.0-alpha.2": {
+    "reviewed_on": "2026-11-27",
+    "decision": "Linux ARM64 only. The v1.1.0 runtime inputs remain locked to the signed Wolfi glibc 2.44-r29 ARM64 APK (SHA-256 80c3e195b50c63ea5bb4f4bf70bcbb7ddb2eef6940e5c2bc0c5271d2d447a8bb). Its recipe pins upstream commit c7f65355ebd788c705ef6dddd6030bab679f7791, containing the fixes for CVE-2026-100290, CVE-2026-115819, CVE-2026-121758, and CVE-2026-126765. CVE-2026-124024 requires the IBM1390 or IBM1399 conversion module. The alpha 2 candidate must match the signed APK\u2019s libc and contain no converter modules. Publish only after fresh runtime verification and a fresh exact scan of the tested image. Any changed findings or reported fixes require further review.",
+    "references": [
+      "https://lore-kernel.gnuweeb.org/all/20261126174957.3194898-1-peter@korsgaard.com/T/",
+      "https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/124xxx/CVE-2026-124024.json",
+      "https://github.com/bminor/glibc/blob/master/iconvdata/gconv-modules-extra.conf",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.1.0/wolfi-updates-linux-arm64.tar.gz",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.1/runtime-review.json",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.1/alpha12-vulnerabilities.json"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-100290",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-115819",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
+  },
+  "v1.2.0-alpha.3": {
+    "reviewed_on": "2026-11-29",
+    "decision": "Reviewed fresh Grype scans using the 29 November database against the locked Wolfi glibc 2.44-r29 runtime. Compared with the prior release, the scanner now omits CVE-2026-100290 and CVE-2026-115819, which Wolfi records as fixed in r25. Require the complete release scan to match the three listed findings exactly and report no available package fix. Verify the installed ARM64 libc against the signed APK and check the image for converter modules before publication.",
+    "references": [
+      "https://packages.wolfi.dev/os/security.json",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.2/alpha12-vulnerabilities.json",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.2/runtime-review.json",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46299167634"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
+  },
+  "v1.2.0-alpha.4": {
+    "reviewed_on": "2026-11-30",
+    "decision": "The 30 November Grype database reports these three findings against the released ARM64 runtime. The installed libc and the signed glibc 2.44-r29 APK match the previous review byte for byte. The source revision contains the reviewed fixes for CVE-2026-121758 and CVE-2026-126765. The IBM1390 and IBM1399 converters relevant to CVE-2026-124024 are absent. Require the candidate to pass the same runtime inventory check and reproduce this exact scan with no reported package fix before publication.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/46486788066",
+      "https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-alpha.3/runtime-review.json",
+      "https://github.com/fxPPC/Antennarr/blob/v1.2.0-alpha.2/scripts/release-security-reviews.json",
+      "https://packages.wolfi.dev/os/security.json"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r29",
+        "severity": "Low"
+      }
+    ]
   }
 }
