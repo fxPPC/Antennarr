@@ -294,8 +294,9 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "256 MiB") {
 		t.Fatal("lost XMLTV size diagnostic after fallback", w.Body.String())
 	}
-	for _, key := range []string{"fixture1", "fixture2", "get_short_epg", "get_simple_data_table"} {
-		if calls[key] != 1 {
+	// The first account exceeds the limit for both its requested and default windows.
+	for key, want := range map[string]int{"fixture1": 2, "fixture2": 1, "get_short_epg": 1, "get_simple_data_table": 1} {
+		if calls[key] != want {
 			t.Fatal(calls)
 		}
 	}
