@@ -3,9 +3,11 @@ package stream
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,15 +94,14 @@ func TestDecoderStartRequiresParametersBeforeIDR(t *testing.T) {
 		}
 		return p
 	}
-	for _, tc := range []struct {
-		codec     byte
-		good, bad []byte
-	}{
-		{0x1b, makePES(7, 8, 5), makePES(7, 5, 8)},
-	} {
-		if !decoderStart(tc.codec, tc.good) || decoderStart(tc.codec, tc.bad) {
-			t.Fatalf("codec %#x", tc.codec)
-		}
+	h264 := transportFrames{videoType: 0x1b, tables: make([]byte, 2*tsPacket)}
+	h264.frame = makePES(7, 8, 5)
+	if h264.startTables() == nil {
+		t.Fatal("rejected IDR with SPS/PPS")
+	}
+	h264.frame = makePES(7, 5, 8)
+	if h264.startTables() != nil {
+		t.Fatal("accepted IDR without preceding PPS")
 	}
 	// HEVC can carry its VPS/SPS/PPS once per encoder. Later IRAPs must
 	// recover the same configuration without altering an existing viewer.
@@ -119,6 +120,65 @@ func TestDecoderStartRequiresParametersBeforeIDR(t *testing.T) {
 		t.Fatal("mixed new and stale HEVC parameters")
 	}
 
+}
+
+// A synthetic single black 64x48 x264 picture with HRD timing. A real broadcast
+// placed the buffering-period SEI before the matching parameter sets on IDRs.
+func TestH264BufferingPeriodBeforeSPS(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is required for the decoder regression")
+	}
+	var elementary []byte
+	for _, nal := range []string{
+		"0910",                 // access unit delimiter
+		"06000693c6782328c080", // buffering period for SPS 0
+		"6764000aacb208f602200000030020000003014c50013880271cca300f122648", // SPS 0
+		"68ebccb22c",   // PPS 0, referencing SPS 0
+		"060102002080", // picture timing
+		"65888406bffef7d4b7ccb2ee0722b60ba8f7a29c8c81ee0c1951a27c8279", // IDR
+	} {
+		unit, err := hex.DecodeString(nal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		elementary = append(elementary, 0, 0, 0, 1)
+		elementary = append(elementary, unit...)
+	}
+	frame := appendConfigPES(nil, elementary, 1)
+	f := transportFrames{videoType: 0x1b, frame: frame, tables: make([]byte, 2*tsPacket)}
+	tables := f.startTables()
+	if len(tables) <= len(f.tables) {
+		t.Fatal("early buffering period did not receive decoder parameters")
+	}
+	decode := func(input []byte) (string, string) {
+		t.Helper()
+		cmd := exec.Command(ffmpeg, "-v", "error", "-xerror", "-threads", "1", "-f", "h264", "-i", "pipe:0", "-f", "framehash", "-")
+		cmd.Stdin = bytes.NewReader(input)
+		var out, errors bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errors
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("decode: %v %s", err, errors.String())
+		}
+		var frames []string
+		for _, line := range strings.Split(out.String(), "\n") {
+			if strings.HasPrefix(line, "0,") {
+				frames = append(frames, line)
+			}
+		}
+		if len(frames) != 1 {
+			t.Fatalf("expected one picture, got %d", len(frames))
+		}
+		return frames[0], errors.String()
+	}
+	before, errors := decode(videoPayload(frame))
+	if !strings.Contains(errors, "non-existing SPS") {
+		t.Fatalf("fixture did not exercise the buffering-period warning: %q", errors)
+	}
+	after, errors := decode(videoPayload(append(tables[len(f.tables):], frame...)))
+	if after != before || errors != "" {
+		t.Fatalf("join changed decoded picture or produced errors: %s %q", after, errors)
+	}
 }
 
 func TestFullViewerByteBudgetRecoversWhenDrained(t *testing.T) {

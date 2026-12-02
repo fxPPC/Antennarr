@@ -92,11 +92,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 			} else if f.haveVideo {
 				var tables []byte
 				if f.random && len(f.tables) > 0 {
-					if f.videoType == 0x24 {
-						tables = f.hevcTables()
-					} else if decoderStart(f.videoType, f.frame) {
-						tables = f.tables
-					}
+					tables = f.startTables()
 				}
 				emit(f.frame, tables)
 			}
@@ -127,37 +123,69 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 // headers accompanied the picture. The MPEG-TS muxer copies container-supplied
 // parameter sets to IDR pictures. Inspect the resulting Annex B stream across
 // packet boundaries, after any MP4-to-Annex-B conversion.
-func decoderStart(codec byte, frame []byte) bool {
-	if codec != 0x1b && codec != 1 && codec != 2 {
-		return codec != 0
+func (f *transportFrames) startTables() []byte {
+	if f.videoType == 0x24 {
+		return f.hevcTables()
 	}
-	elementary := videoPayload(frame)
-	var sequence, picture bool
+	if f.videoType != 0x1b && f.videoType != 1 && f.videoType != 2 {
+		if f.videoType == 0 {
+			return nil
+		}
+		return f.tables
+	}
+	elementary := videoPayload(f.frame)
+	var sequence, picture, earlySEI bool
+	var parameters []byte
 	for {
 		i := bytes.Index(elementary, []byte{0, 0, 1})
 		if i < 0 || i+3 >= len(elementary) {
-			return false
+			return nil
 		}
 		elementary = elementary[i+3:]
-		switch codec {
-		case 0x1b:
+		if f.videoType == 0x1b {
 			switch elementary[0] & 31 {
-			case 7:
-				sequence = true
-			case 8:
-				picture = true
+			case 6:
+				// Broadcast encoders can put buffering-period SEI before its
+				// SPS. A decoder joining here needs that SPS before the SEI.
+				if !sequence {
+					earlySEI = true
+				}
+			case 7, 8:
+				if elementary[0]&31 == 7 {
+					sequence = true
+				} else {
+					picture = true
+				}
+				if earlySEI {
+					end := bytes.Index(elementary[1:], []byte{0, 0, 1})
+					if end < 0 || len(parameters)+end+5 > 65532 {
+						return nil
+					}
+					parameters = append(parameters, 0, 0, 0, 1)
+					parameters = append(parameters, elementary[:end+1]...)
+					elementary = elementary[end+1:]
+					continue
+				}
 			case 5:
-				return sequence && picture
+				if !sequence || !picture {
+					return nil
+				}
+				if earlySEI {
+					return appendConfigPES(f.tables, parameters, f.frame[3]&15)
+				}
+				return f.tables
 			case 1:
-				return false
+				return nil
 			}
-
-		default:
+		} else {
 			switch elementary[0] {
 			case 0xb3:
 				sequence = true
 			case 0:
-				return sequence && len(elementary) >= 3 && (elementary[2]>>3)&7 == 1
+				if sequence && len(elementary) >= 3 && (elementary[2]>>3)&7 == 1 {
+					return f.tables
+				}
+				return nil
 			}
 		}
 		elementary = elementary[1:]
