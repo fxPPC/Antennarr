@@ -23,10 +23,11 @@ var errXMLTVSchedule = errors.New("XMLTV exceeds the 4,096-programme limit for o
 const horizon = 8 * 24 * time.Hour
 
 type station struct {
-	id         string
-	names      []string
-	programmes []Programme
-	nextStart  int64 // First valid listing beyond the published window.
+	skippedNotice bool
+	id            string
+	names         []string
+	programmes    []Programme
+	nextStart     int64 // First valid listing beyond the published window.
 }
 
 func (s *station) displayName() string {
@@ -273,6 +274,17 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 }
 
 func normaliseStation(s *station, now int64) error {
+	valid := s.programmes[:0]
+	for _, p := range s.programmes {
+		if guideNotice(p.Title) {
+			s.skippedNotice = true
+			continue
+		}
+		valid = append(valid, p)
+	}
+	clear(s.programmes[len(valid):])
+	s.programmes = valid
+
 	sort.SliceStable(s.programmes, func(i, j int) bool { return programmeOrder(s.programmes[i], s.programmes[j]) })
 	fixed := s.programmes[:0]
 	for i := 0; i < len(s.programmes); {

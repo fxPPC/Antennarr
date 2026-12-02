@@ -22,16 +22,18 @@ import (
 )
 
 type Service struct {
-	store       *catalog.Store
-	client      *http.Client
-	Budget      *budget.Budget
-	wake        chan struct{}
-	mu          sync.Mutex
-	cancel      context.CancelFunc
-	retryNeeded bool
-	networkDone chan struct{}
-	resume      *refreshRun
-	generation  uint64
+	store             *catalog.Store
+	client            *http.Client
+	Budget            *budget.Budget
+	wake              chan struct{}
+	mu                sync.Mutex
+	cancel            context.CancelFunc
+	retryNeeded       bool
+	networkDone       chan struct{}
+	resume            *refreshRun
+	generation        uint64
+	alternateSequence uint64
+	alternateAttempts map[int64]uint64
 }
 
 func New(store *catalog.Store, client *http.Client) (*Service, error) {
@@ -228,6 +230,13 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 	for _, r := range roster {
 		c := in.channels[r.ChannelID]
 		if c == nil {
+			continue
+		}
+		if r.MappedOnly {
+			if r.StreamNumber != "" && catalog.GuideAllowed(c.ch, r.Station, r.Name) {
+				c.short = append(c.short, r)
+				c.available = true
+			}
 			continue
 		}
 		if r.Station != "" {
@@ -472,7 +481,7 @@ type refreshRun struct {
 	origins             map[string]string
 }
 
-const noGuideReason = "No rostered source advertises a usable guide. Add an XMLTV feed or a source with guide data."
+const noGuideReason = "No verified source advertises a usable guide. Add an XMLTV feed or a source with guide data."
 
 var errGuideBusy = errors.New("Guide deferred while the source is busy.")
 
@@ -534,7 +543,7 @@ func (s *Service) Refresh(parent context.Context) error {
 			if run.scheduledShort {
 				break
 			}
-			run.addShortJobs()
+			s.addShortJobs(run)
 			if len(run.in.jobs) > run.index && run.successes > 0 {
 				// Publish the bulk XMLTV schedule before waiting for individual
 				// subscriptions to fill the remaining gaps.
@@ -700,6 +709,10 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 				choices[ch] = map[string]Candidate{}
 			}
 			c.attempted = true
+			if st.skippedNotice && len(st.programmes) == 0 {
+				c.reason = noticeReason
+				c.noteIssue(origin, noticeReason)
+			}
 			if len(st.programmes) > 0 {
 				c.matched = true
 			}

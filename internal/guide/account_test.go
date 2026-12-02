@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 )
 
@@ -275,7 +276,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 		if action != "get_simple_data_table" {
 			t.Fatal("unexpected player action")
 		}
-		rbody := fmt.Sprintf(`{"epg_listings":[{"start_timestamp":%d,"stop_timestamp":"%d","title":"Extended programme"}]}`, now.Unix(), now.Add(28*time.Hour).Unix())
+		rbody := fmt.Sprintf(`{"epg_listings":[{"start_timestamp":%d,"stop_timestamp":"%d","title":"Extended programme"},{"start_timestamp":%d,"stop_timestamp":%d,"title":"WW91ciBzdWJzY3JpcHRpb24gZXhwaXJlZC4gUGxlYXNlIHJlbmV3IQ=="}]}`, now.Unix(), now.Add(28*time.Hour).Unix(), now.Add(28*time.Hour).Unix(), now.Add(29*time.Hour).Unix())
 		return guideResponse(r, 200, rbody), nil
 	})})
 	if err := s.Refresh(ctx); err != nil {
@@ -331,5 +332,153 @@ func TestCrossRosterMatchNeedsUniqueStationAndMarket(t *testing.T) {
 	out, err := s.Programmes(context.Background(), "primary")
 	if err != nil || len(out) != 1 || len(out["regional-1"]) != 1 {
 		t.Fatalf("wrong market, ambiguous or missing match: %+v %v", out, err)
+	}
+}
+
+func TestSharedProviderRotatesAlternatePackages(t *testing.T) {
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	_, err = store.SaveChannel(catalog.Channel{ID: "rota", Name: "Fixture station", Number: "1212", ProfileID: "primary", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 4; i++ {
+		secret := fmt.Sprintf(`{"Endpoint":"https://rota.example","Username":"fixture%d","Password":"test"}`, i)
+		if _, err := store.DB.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,state,created) VALUES(?,?,'rota.example','xtream',?,'healthy',0)`, i, fmt.Sprint(i), secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB.Exec(`INSERT INTO streams(id,account_id,identity,name,tvg_id,secret) VALUES(?,?,?,'Fixture station','fixture','{}')`, i, i, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB.Exec(`INSERT INTO roster VALUES('rota',?,?,0,1,1)`, i, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	calls := 0
+	s, _ := New(store, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		key := r.URL.Query().Get("username")
+		if key != "fixture4" {
+			return guideResponse(r, 200, "<tv/>"), nil
+		}
+		body := fmt.Sprintf(`<tv><channel id="fixture"/><programme start="%s" stop="%s" channel="fixture"><title>Only available in fourth package</title></programme></tv>`, now.Add(-time.Minute).Format("20060102150405 -0700"), now.Add(8*time.Hour).Format("20060102150405 -0700"))
+		return guideResponse(r, 200, body), nil
+	})})
+	for pass := 0; pass < 2; pass++ {
+		n := calls
+		if err := s.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if calls-n > 3 {
+			t.Fatal("exceeded two alternate packages per host")
+		}
+	}
+	out, err := s.Programmes(context.Background(), "primary")
+	if err != nil || len(out["rota"]) != 1 {
+		t.Fatal("fourth package was starved", err)
+	}
+}
+
+func TestBusySubscriptionUsesOtherEligibleRosterAccount(t *testing.T) {
+	c := &channelInput{ch: catalog.Channel{ID: "c", ProfileID: "primary"}, short: []catalog.GuideRoster{
+		{StreamNumber: "40", ChannelID: "c", Account: 1, StreamID: 40, Limit: 1}, {StreamNumber: "50", ChannelID: "c", Account: 2, StreamID: 50, Limit: 1}}}
+	run := &refreshRun{now: time.Now().Unix(), in: inputs{channels: map[string]*channelInput{"c": c}}}
+	s := &Service{Budget: budget.New(4, 2)}
+	release, ok := s.Budget.Reserve(1, "first.example", 1, true)
+	if !ok {
+		t.Fatal("could not occupy test account")
+	}
+	defer release()
+	s.addShortJobs(run)
+	if len(run.in.jobs) != 1 || run.in.jobs[0].account != 2 {
+		t.Fatal("free account skipped behind occupied subscription", run.in.jobs)
+	}
+}
+
+func TestMappedGuideRequiresCurrentVerifiedStreamAndAccount(t *testing.T) {
+	db, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i, id := range []string{"subscribed", "no-roster"} {
+		if _, err := db.SaveChannel(catalog.Channel{ID: id, Name: id, ProfileID: "primary", Number: fmt.Sprint(1300 + i), Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= 7; i++ {
+		secret := fmt.Sprintf(`{"Endpoint":"https://mapped.example","Username":"user%d","Password":"fixture"}`, i)
+		if _, err := db.DB.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,state,created,catalogue_checked,last_check) VALUES(?,?,'mapped.example','xtream',?,'healthy',0,unixepoch(),unixepoch())`, i, fmt.Sprint(i), secret); err != nil {
+			t.Fatal(err)
+		}
+		for k := 0; k < 2; k++ {
+			number := i*10 + k
+			url := fmt.Sprintf(`{"URL":"https://mapped.example/live/user%d/fixture/%d.ts"}`, i, number)
+			if _, err := db.DB.Exec(`INSERT INTO streams(id,account_id,identity,name,tvg_id,secret,state,last_success) VALUES(?,?,?,'no-roster','',?,'healthy',unixepoch()-?)`, number, i, fmt.Sprint(number), url, i); err != nil {
+				t.Fatal(err)
+			}
+			if k == 0 && i != 7 {
+				if _, err := db.DB.Exec(`INSERT INTO roster VALUES('subscribed',?,?,0,1,1)`, number, i); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if k == 1 {
+				if _, err := db.DB.Exec(`INSERT INTO mappings VALUES('no-roster',?,1,'manual')`, number); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if _, err := db.DB.Exec(`UPDATE accounts SET last_check=0 WHERE id=4; UPDATE streams SET last_success=0 WHERE id=51; UPDATE accounts SET expires=1 WHERE id=6`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.GuideRosters(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mapped []catalog.GuideRoster
+	for _, r := range rows {
+		if r.MappedOnly {
+			mapped = append(mapped, r)
+			if r.Account > 3 {
+				t.Fatal("out-of-scope account", r.Account)
+			}
+		}
+	}
+	if len(mapped) != 3 {
+		t.Fatal("expected three recent mapped alternatives", len(mapped))
+	}
+	selected := mapped[0]
+	now := time.Now().Unix()
+	srv, _ := New(db, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/xmltv.php" {
+			return guideResponse(r, 200, "<tv/>"), nil
+		}
+		q := r.URL.Query()
+		if q.Get("stream_id") == selected.StreamNumber {
+			raw := fmt.Sprintf(`{"epg_listings":[{"start_timestamp":%d,"stop_timestamp":%d,"title":"Recovered from current mapping"}]}`, now-60, now+27*3600)
+			return guideResponse(r, 200, raw), nil
+		}
+		return guideResponse(r, 200, `{"epg_listings":[]}`), nil
+	})})
+	if err := srv.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	shows, err := srv.Programmes(context.Background(), "primary")
+	if err != nil || len(shows["no-roster"]) != 1 || shows["no-roster"][0].Title != "Recovered from current mapping" {
+		t.Fatal("verified off-roster subscription did not contribute", err, shows)
+	}
+	if _, err := db.GuideSubscription(context.Background(), selected); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB.Exec(`UPDATE mappings SET enabled=0 WHERE stream_id=?`, selected.StreamID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GuideSubscription(context.Background(), selected); err == nil {
+		t.Fatal("ignored withdrawn mapping")
 	}
 }

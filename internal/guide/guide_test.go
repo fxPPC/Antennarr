@@ -252,7 +252,7 @@ func TestRosterGuideCollectionAndIndependentOrigins(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC()
-	start, stop := now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700")
+	start, stop := now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(25*time.Hour).Format("20060102150405 -0700")
 	counts := map[string]int{}
 	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		h := r.URL.Host

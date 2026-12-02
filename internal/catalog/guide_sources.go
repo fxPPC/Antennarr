@@ -11,22 +11,43 @@ import (
 	"antennarr/internal/ingest"
 )
 
-// GuideRoster contains only verified roster associations. Account secrets are
-// opened separately for the account actually selected for an XMLTV request.
+// GuideRoster identifies a rostered source or a recently verified, mapped
+// alternative. Credentials are only opened for the subscription being used.
 type GuideRoster struct {
+	MappedOnly                                                            bool
 	ChannelID, Station, Provider, Kind, Name, StreamNumber, PlaylistGuide string
 	StreamID                                                              int64
 	Account                                                               int64
 	Limit                                                                 int
 }
 
+// In addition to rostered streams, a guide can consult an enabled mapping
+// recently decoded on a current, checked subscription that is already in use.
+const confirmedGuideMapping = `m.enabled=1 AND s.enabled=1 AND s.state='healthy'
+ AND s.last_success>=unixepoch()-7*86400 AND a.kind='xtream' AND a.state='healthy'
+ AND a.catalogue_checked>0 AND a.last_check>=unixepoch()-7*86400
+ AND (a.expires=0 OR a.expires>unixepoch())
+ AND a.id IN (SELECT live.account_id FROM roster live JOIN active_channels enabled ON enabled.id=live.channel_id WHERE enabled.enabled=1)`
+
 func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
-	rows, e := s.DB.QueryContext(ctx, `SELECT r.channel_id,s.tvg_id,a.provider,a.kind,a.id,max(0,a.connection_limit-a.external_connections),s.name,s.id,CASE WHEN a.kind='xtream' AND json_valid(CAST(s.secret AS TEXT)) THEN coalesce(json_extract(CAST(s.secret AS TEXT),'$.URL'),'') ELSE '' END,
+	rows, e := s.DB.QueryContext(ctx, `WITH per_account AS (
+    SELECT m.channel_id,s.id AS stream_id,a.id AS account_id,s.last_success,
+           row_number() OVER (PARTITION BY m.channel_id,a.id ORDER BY s.last_success DESC,s.id) AS preference
+    FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id
+    JOIN active_channels c ON c.id=m.channel_id WHERE c.enabled=1 AND `+confirmedGuideMapping+`
+    AND NOT EXISTS (SELECT 1 FROM roster current WHERE current.channel_id=m.channel_id AND current.account_id=a.id)
+ ), per_channel AS (
+    SELECT channel_id,stream_id,account_id,row_number() OVER (PARTITION BY channel_id ORDER BY last_success DESC,account_id) AS position
+    FROM per_account WHERE preference=1
+ ), sources AS (
+    SELECT channel_id,stream_id,account_id,0 AS mapped_only FROM roster UNION ALL
+    SELECT channel_id,stream_id,account_id,1 FROM per_channel WHERE position<=3
+ ) SELECT r.mapped_only,r.channel_id,s.tvg_id,a.provider,a.kind,a.id,max(0,a.connection_limit-a.external_connections),s.name,s.id,CASE WHEN a.kind='xtream' AND json_valid(CAST(s.secret AS TEXT)) THEN coalesce(json_extract(CAST(s.secret AS TEXT),'$.URL'),'') ELSE '' END,
  CASE WHEN json_valid(CAST(s.secret AS TEXT)) THEN coalesce(json_extract(CAST(s.secret AS TEXT),'$.GuideURL'),'') ELSE '' END
- FROM roster r JOIN streams s ON s.id=r.stream_id JOIN accounts a ON a.id=r.account_id
+ FROM sources r JOIN streams s ON s.id=r.stream_id JOIN accounts a ON a.id=r.account_id
  JOIN active_channels c ON c.id=r.channel_id AND s.account_id=r.account_id
  WHERE c.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked')
- ORDER BY max(0,a.connection_limit-a.external_connections) DESC,a.id,r.channel_id,s.tvg_id`)
+ AND (a.expires=0 OR a.expires>unixepoch()) ORDER BY r.mapped_only,max(0,a.connection_limit-a.external_connections) DESC,a.id,r.channel_id,s.tvg_id`)
 	if e != nil {
 		return nil, e
 	}
@@ -35,7 +56,7 @@ func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
 	for rows.Next() {
 		var g GuideRoster
 		var raw string
-		if e = rows.Scan(&g.ChannelID, &g.Station, &g.Provider, &g.Kind, &g.Account, &g.Limit, &g.Name, &g.StreamID, &raw, &g.PlaylistGuide); e != nil {
+		if e = rows.Scan(&g.MappedOnly, &g.ChannelID, &g.Station, &g.Provider, &g.Kind, &g.Account, &g.Limit, &g.Name, &g.StreamID, &raw, &g.PlaylistGuide); e != nil {
 			return nil, e
 		}
 		// Request station listings only for a numeric stream actually present in
@@ -58,10 +79,15 @@ func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
 func (s *Store) GuideSubscription(ctx context.Context, roster GuideRoster) (ingest.Entry, error) {
 	var entry ingest.Entry
 	var secret []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT a.secret FROM roster r
+	query := `SELECT a.secret FROM roster r
         JOIN accounts a ON a.id=r.account_id JOIN streams s ON s.id=r.stream_id AND s.account_id=a.id
         JOIN active_channels c ON c.id=r.channel_id WHERE r.channel_id=? AND r.stream_id=? AND r.account_id=?
-        AND c.enabled=1 AND s.enabled=1 AND a.kind='xtream' AND a.state NOT IN ('inactive','retired','manually_blocked')`, roster.ChannelID, roster.StreamID, roster.Account).Scan(&secret)
+        AND c.enabled=1 AND s.enabled=1 AND a.kind='xtream' AND a.state NOT IN ('inactive','retired','manually_blocked') AND (a.expires=0 OR a.expires>unixepoch())`
+	if roster.MappedOnly {
+		query = `SELECT a.secret FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id
+        JOIN active_channels c ON c.id=m.channel_id WHERE c.enabled=1 AND m.channel_id=? AND m.stream_id=? AND a.id=? AND ` + confirmedGuideMapping
+	}
+	err := s.DB.QueryRowContext(ctx, query, roster.ChannelID, roster.StreamID, roster.Account).Scan(&secret)
 	if err == nil {
 		err = json.Unmarshal(secret, &entry)
 	}

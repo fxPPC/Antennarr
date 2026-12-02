@@ -46,19 +46,30 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 		missing int
 	}
 	var accounts []option
+	if s.alternateAttempts == nil {
+		s.alternateAttempts = map[int64]uint64{}
+	}
+	for id := range s.alternateAttempts {
+		if _, present := run.in.alternates[id]; !present {
+			delete(s.alternateAttempts, id)
+		}
+	}
 	for account, rows := range run.in.alternates {
 		count := 0
 		for _, r := range rows {
-			on, _ := nowNext(run.in.channels[r.ChannelID].old.Schedule, run.now)
-			if on != nil {
-				continue
-			}
-			hasCurrent := false
+			c := run.in.channels[r.ChannelID]
+			covered := coversDay(c.old.Schedule, run.now)
+			on, _ := nowNext(c.old.Schedule, run.now)
+			hasCurrent := on != nil
 			for _, candidate := range run.choices[r.ChannelID] {
-				if candidate.Now != nil {
-					hasCurrent = true
-					break
+				if c.pin != "" && c.pin != candidate.ID {
+					continue
 				}
+				covered = covered || coversDay(candidate.programmes, run.now)
+				hasCurrent = hasCurrent || candidate.Now != nil
+			}
+			if !covered {
+				count++
 			}
 			if !hasCurrent {
 				count++
@@ -69,6 +80,10 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 		}
 	}
 	sort.Slice(accounts, func(i, j int) bool {
+		a, b := s.alternateAttempts[accounts[i].account], s.alternateAttempts[accounts[j].account]
+		if a != b {
+			return a < b
+		}
 		if accounts[i].missing != accounts[j].missing {
 			return accounts[i].missing > accounts[j].missing
 		}
@@ -94,6 +109,8 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 			j.addRoster(run.in.channels[r.ChannelID], r)
 		}
 		run.in.jobs = append(run.in.jobs, j)
+		s.alternateSequence++
+		s.alternateAttempts[o.account] = s.alternateSequence
 		byHost[host]++
 		added++
 		if added == 8 {
@@ -119,7 +136,7 @@ func coversDay(rows []Programme, now int64) bool {
 	return false
 }
 
-func (run *refreshRun) addShortJobs() {
+func (s *Service) addShortJobs(run *refreshRun) {
 	type need struct {
 		c       *channelInput
 		missing bool
@@ -189,6 +206,8 @@ func (run *refreshRun) addShortJobs() {
 				break
 			}
 		}
+		busy := false
+		selected := false
 		for k := range c.short {
 			row := c.short[(start+k)%len(c.short)]
 			host := catalog.ProviderKey(row.Provider)
@@ -200,15 +219,32 @@ func (run *refreshRun) addShortJobs() {
 			if c.pin != "" && c.pin != stationID(origin, id) {
 				continue
 			}
+			if row.Limit < 1 || (s.Budget != nil && s.Budget.AccountUsage(row.Account) >= row.Limit) {
+				busy = true
+				continue
+			}
+			selected = true
 			run.in.jobs = append(run.in.jobs, &job{short: &row, extended: c.old.ExtendedPending && row.StreamID == c.old.LastStream, account: row.Account, limit: row.Limit, origin: origin, budgetProvider: host,
 				scope: map[string]bool{c.ch.ProfileID: true}, targets: map[string]bool{c.ch.ID: true}, ids: map[string]map[string]bool{id: {c.ch.ID: true}}})
 			run.stationRequests++
 			break
 		}
+		if !selected && busy {
+			run.deferred = true
+			c.reason = errGuideBusy.Error()
+			c.attempted = true
+		}
 		if len(run.in.jobs)-run.index >= maxShortRequests {
 			run.backlog = index+1 < len(needs)
 			break
 		}
+	}
+}
+
+func (c *channelInput) noteIssue(origin, msg string) {
+	detail := origin + " · " + msg
+	if len(c.issues) < 8 && !slices.Contains(c.issues, detail) {
+		c.issues = append(c.issues, detail)
 	}
 }
 
@@ -243,10 +279,7 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 		c.attempted = true
 		if msg != "" {
 			c.reason = msg
-			detail := j.origin + " · " + msg
-			if len(c.issues) < 8 && !slices.Contains(c.issues, detail) {
-				c.issues = append(c.issues, detail)
-			}
+			c.noteIssue(j.origin, msg)
 		}
 		if j.short != nil && !errors.Is(err, errGuideBusy) {
 			c.old.ExtendedPending = false
