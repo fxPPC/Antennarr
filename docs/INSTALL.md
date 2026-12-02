@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-Antennarr 1.1.2 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+The Docker image runs on Linux amd64 and ARM64. The examples use stable 1.1.2. To try 1.2 beta 1, use the image tag `v1.2.0-beta.1` and a copy of your data. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
 
 ## Start a fresh installation
 

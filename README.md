@@ -10,7 +10,7 @@ The beta adds Jellyfin Live TV and DVR, programme guides from your subscriptions
 
 ## Get Antennarr 1.1.2
 
-Docker on Linux is the best-supported installation, on both amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.2` to pin this release.
+The Linux Docker image supports amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.2` to pin this release.
 
 ```sh
 docker pull antennarr/antennarr:latest

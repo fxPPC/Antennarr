@@ -6,6 +6,7 @@ The first 1.2 beta adds account-sourced programme listings, shared Plex and Jell
 - The tuner now starts shared viewers at a decodable picture boundary. Legacy tuners report the device ID already used by Plex.
 - The guide uses XMLTV feeds advertised in playlists, account-specific XMLTV, and short or extended station schedules from Xtream accounts. A tune can interrupt a refresh and completed guide work is retained. The guide shows why listings are missing and lets you search known stations.
 - Enter a list URL in setup or Sources to import MAC, Xtream, and direct-stream records together. Base64-encoded list URLs are supported. An operator-issued playlist or subscriber REST account enables a MAC subscription. Records with only a portal address and MAC are saved for completion.
+- Guide refreshes skip expired or revoked subscriptions, keep valid cached listings through provider outages, and discard billing notices supplied as programmes. Normal logs group guide errors and suppress repeated warnings. Desktop logs rotate during use.
 - Channels keep their established lineup IDs across an upgrade. Listing coverage depends on the schedules supplied by your subscriptions or a configured XMLTV feed.
 
 # v1.1.2
