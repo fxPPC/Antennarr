@@ -23,14 +23,14 @@ async function run(viewport) {
   const roster = {channels:channels.map((ch,i)=>({channel_id:ch.id,count:i?1:3,providers:2,policy:{target:4}}))};
   const monitor = {playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,...programmes};
-  let pin = '',externalURL = '',receivedPortal = null;
+  let pin = '',externalURL = '',receivedImport = null;
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
   const mutate = (path,body)=>{
     switch(path) {
       case 'guide/pin': assert.equal(body.channel_id,channels[0].id); pin=body.candidate_id; return {};
       case 'guide/feed': externalURL=body.url; return {};
       case 'guide/refresh': return {};
-      case 'input/portal': receivedPortal=body; return {account_id:5,channels:42};
+      case 'import': receivedImport=body; return {job_id:7,state:'running'};
       case 'setup': setup={...setup,...body}; return setup;
       default: throw Error('Unexpected POST /api/' + path);
     }
@@ -118,14 +118,14 @@ async function run(viewport) {
   await output.getByText('External guide removed.').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Sources',exact:true}).click();
-  await page.getByText('Add a Ministra portal account',{exact:true}).click();
-  const form=page.locator('#portal-form');
-  await form.getByLabel('Portal URL',{exact:true}).fill('https://portal.example');
-  await form.getByLabel('Registered MAC address').fill('00:11:22:33:44:55');
-  await form.getByLabel('Account playlist URL (optional)').fill('https://portal.example/my-list');
-  await form.getByRole('button',{name:'Connect portal account'}).click();
-  await form.getByText('Account saved · 42 channels imported.').waitFor();
-  assert.equal(receivedPortal.mac,'00:11:22:33:44:55');
+  assert.equal(await page.locator('#portal-form').count(),0);
+  const form=page.locator('#import-form');
+  const encodedList=Buffer.from('https://operator.example/subscriptions.txt').toString('base64');
+  await form.locator('textarea').fill(encodedList);
+  await form.getByRole('checkbox').check();
+  await form.getByRole('button',{name:'Import list'}).click();
+  await form.getByText('Reading your list in the background…').waitFor();
+  assert.deepEqual(receivedImport,{text:encodedList,authorised:true});
   await switchTuners(page,profile,channels,roster);
   setup = {state:'active',step:'sources',profile_id:'primary',has_sources:true};
   await page.getByRole('link',{name:'Status',exact:true}).click();

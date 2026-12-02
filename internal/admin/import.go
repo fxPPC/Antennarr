@@ -7,11 +7,14 @@ import (
 	"antennarr/internal/ingest"
 	"antennarr/internal/netguard"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -71,8 +74,18 @@ func (a *API) importSources(w http.ResponseWriter, r *http.Request) {
 		} else {
 			job.Stage("Saving queue entries and matching selected channels")
 			var counts catalog.ImportCounts
-			n, counts, err = a.Store.ImportWithCounts(report.Entries, "Manual URL import")
-			if err == nil {
+			if len(report.Entries) > 0 {
+				n, counts, err = a.Store.ImportWithCounts(report.Entries, "Manual URL import")
+			}
+			if err == nil && len(report.Portals) > 0 {
+				processed, warnings, portalErr := a.importListPortals(ctx, report.Portals, &counts)
+				n += processed
+				report.Warnings = append(report.Warnings, warnings...)
+				err = portalErr
+			}
+			if err == nil && n == 0 {
+				summary = "No entries imported. " + strings.Join(report.Warnings, " ")
+			} else if err == nil {
 				outcome = "imported"
 				b, _ := json.Marshal(map[string]any{"accounts_added": counts.Added, "accounts_existing": counts.Existing, "pages": report.Pages, "duplicates": report.Duplicates, "warnings": report.Warnings})
 				summary = string(b)
@@ -94,4 +107,56 @@ func (a *API) importSources(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	response(w, map[string]any{"job_id": id, "state": "running"})
+}
+
+func (a *API) importListPortals(ctx context.Context, accounts []ingest.PortalAccount, counts *catalog.ImportCounts) (int, []string, error) {
+	processed := 0
+	warn := map[string]int{}
+	for i, cfg := range accounts {
+		if ctx.Err() != nil {
+			warn["The import timed out. Retry these records."] += len(accounts) - i
+			break
+		}
+		id, err := a.Store.PortalAccountID(cfg)
+		if err != nil {
+			return processed, nil, err
+		}
+		needsPlaylist := cfg.NeedsPlaylist()
+		if id != 0 {
+			saved, err := a.Store.PortalAccount(id)
+			if errors.Is(err, sql.ErrNoRows) {
+				warn["The saved account is blocked or retired."]++
+				continue
+			}
+			if err != nil {
+				return processed, nil, err
+			}
+			needsPlaylist = needsPlaylist && saved.NeedsPlaylist()
+		}
+		if needsPlaylist {
+			if id == 0 {
+				if err := a.Store.RememberPortal(cfg); err != nil {
+					return processed, nil, err
+				}
+			}
+			warn["Supply an operator playlist URL or subscriber REST credentials in the list to load channels."]++
+		} else if !cfg.NeedsPlaylist() {
+			if _, problem := a.savePortal(ctx, id, cfg); problem != nil {
+				warn[problem.message]++
+				continue
+			}
+		}
+		processed++
+		if id == 0 {
+			counts.Added++
+		} else {
+			counts.Existing++
+		}
+	}
+	messages := make([]string, 0, len(warn))
+	for reason, n := range warn {
+		messages = append(messages, fmt.Sprintf("MAC records affected (%d). %s", n, reason))
+	}
+	slices.Sort(messages)
+	return processed, messages, nil
 }

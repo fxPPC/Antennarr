@@ -47,7 +47,22 @@ type PortalChannel struct {
 	Key, Name, TVGID, URL string
 }
 
+func (a PortalAccount) NeedsPlaylist() bool {
+	return a.PlaylistURL == "" && a.Username == "" && a.Password == ""
+}
+
 func (a *PortalAccount) Normalise() error {
+	if err := a.NormaliseListRecord(); err != nil {
+		return err
+	}
+	if a.NeedsPlaylist() {
+		return errors.New("supply an account playlist URL or subscriber-scoped REST credentials")
+	}
+	return nil
+}
+
+// A list can identify a device before its subscriber export is supplied.
+func (a *PortalAccount) NormaliseListRecord() error {
 	mac, err := net.ParseMAC(strings.TrimSpace(a.MAC))
 	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
 		return errors.New("enter the registered six-byte unicast MAC address")
@@ -60,7 +75,9 @@ func (a *PortalAccount) Normalise() error {
 		return errors.New("enter a public HTTPS XMLTV URL")
 	}
 	u, err := url.Parse(a.PortalURL)
-	if err != nil || u.Scheme != "https" || len(a.PortalURL) > 2048 || u.User != nil || u.RawQuery != "" || netguard.URL(u) != nil {
+	// The portal base is only an identifier in playlist mode. All upstream
+	// requests carrying account data still require HTTPS.
+	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || a.Username != "" || a.Password != "")) || len(a.PortalURL) > 2048 || u.User != nil || u.RawQuery != "" || netguard.URL(u) != nil {
 		return errors.New("enter the public HTTPS portal base URL")
 	}
 	raw, _ := Canonical(a.PortalURL)
@@ -68,9 +85,6 @@ func (a *PortalAccount) Normalise() error {
 	a.PortalURL = strings.TrimSuffix(strings.TrimRight(raw, "/"), "/c")
 	if (a.Username == "") != (a.Password == "") || strings.Contains(a.Username, ":") || len(a.Username) > 256 || len(a.Password) > 2048 {
 		return errors.New("enter both subscriber credentials or leave both blank")
-	}
-	if a.PlaylistURL == "" && a.Username == "" {
-		return errors.New("supply an account playlist URL or subscriber-scoped REST credentials")
 	}
 	if a.PlaylistURL != "" {
 		p, err := url.Parse(a.PlaylistURL)

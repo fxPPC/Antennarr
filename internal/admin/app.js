@@ -15,7 +15,7 @@ import {bindImport} from './ui/source-import.js';
 import {listenerLabels, slotHelp} from './ui/listeners.js';
 import {routeParams} from './ui/navigation.js';
 const staticHelp = [
-  ['#import-form textarea', 'Enter list-page URLs, or Base64-encoded URLs, one per line. Antennarr reads them only when you import; it does not scan them automatically. Keep the full #key on encrypted paste links.', 'List URLs'],
+  ['#import-form textarea', 'Enter list-page URLs, or Base64-encoded URLs, one per line. Antennarr reads each list when you import it. MAC records can include a portal URL, registered MAC, subscriber playlist URL, and optional XMLTV URL. Keep the full #key on encrypted paste links.', 'List URLs'],
   ['#channel-form [name=number]', 'The channel number within this tuner. Different tuners may use the same number. Keep it stable to avoid disturbing existing Plex guide mappings.', 'Channel number'],
   ['#channel-form [name=name]', 'The consistent channel name shown to Plex, regardless of which provider supplies it.', 'Plex name'],
   ['#channel-form [name=region]', 'Country code or English name, for example US, NZ, GBR, or Brazil. This separates country versions; aliases and negative keywords select regional feeds.', 'Country'],
@@ -34,31 +34,6 @@ help($('#live-streams').previousElementSibling, 'Outgoing viewers share one chan
 help($('#current-work').previousElementSibling, 'Live startup, backup replacement, imports, and background checks appear here while running. Background checks yield to playback.', 'Working on');
 help($('#upcoming-title'), 'The next work depends on roster vacancies, continuous check passes, and provider pacing. Routine checks pause during playback; optional replenishment serves playing channels only.', 'Up next');
 bindImport();
-$('#portal-form').onsubmit = async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type=submit]');
-  if (submit.disabled) return;
-  const result = $('#portal-result');
-  const values = Object.fromEntries(new FormData(form));
-  if ((!values.playlist_url && !values.username) || Boolean(values.username) !== Boolean(values.password)) {
-    result.textContent = 'Supply an account playlist URL or both subscriber API credentials.';
-    return;
-  }
-  submit.disabled = true;
-  for (const field of form.querySelectorAll('input')) field.disabled = true;
-  result.textContent = 'Connecting and importing the catalogue…';
-  try {
-    const saved = await api('/api/input/portal','POST',values);
-    form.reset();
-    result.textContent = 'Account saved · ' + saved.channels + ' channels imported.';
-    await setup.poll();
-  } catch (e) { result.textContent = e.message; }
-  finally {
-    submit.disabled = false;
-    for (const field of form.querySelectorAll('input')) field.disabled = false;
-  }
-};
 setup.bind(output.invalidateProfiles);
 async function refreshPorts() {
   const listeners = await api('/api/listeners');

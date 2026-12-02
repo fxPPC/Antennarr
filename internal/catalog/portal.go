@@ -26,6 +26,28 @@ func (s *Store) PortalAccountID(a ingest.PortalAccount) (int64, error) {
 	return id, err
 }
 
+// A bare registered device stays pending until its subscriber export arrives.
+// Re-importing it cannot replace an existing account's working configuration.
+func (s *Store) RememberPortal(a ingest.PortalAccount) error {
+	if err := a.NormaliseListRecord(); err != nil {
+		return err
+	}
+	if !a.NeedsPlaylist() {
+		return errors.New("expected a pending portal record")
+	}
+	u, _ := url.Parse(a.PortalURL)
+	secret, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	s.catalogueWrites.Lock()
+	defer s.catalogueWrites.Unlock()
+	_, err = s.DB.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,state,created,rate_key,connection_limit)
+		VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,'portal',?,'needs_playlist',unixepoch(),?,1)
+		ON CONFLICT(identity) DO NOTHING`, portalIdentity(a), u.Host, secret, ProviderKey(u.Host))
+	return err
+}
+
 func (s *Store) PortalAccount(id int64) (ingest.PortalAccount, error) {
 	var account ingest.PortalAccount
 	var secret []byte
@@ -75,7 +97,8 @@ func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.Po
 	var id int64
 	err = tx.QueryRow(`INSERT INTO accounts(id,identity,provider,kind,secret,created,rate_key,catalogue_checked,connection_limit)
 	 VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,'portal',?,unixepoch(),?,unixepoch(),1)
-	 ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,catalogue_checked=excluded.catalogue_checked RETURNING id`,
+	 ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,catalogue_checked=excluded.catalogue_checked,
+	 state=CASE WHEN accounts.state='needs_playlist' THEN 'unverified' ELSE accounts.state END RETURNING id`,
 		portalIdentity(a), u.Host, secret, ProviderKey(u.Host)).Scan(&id)
 	if err != nil {
 		return 0, err
