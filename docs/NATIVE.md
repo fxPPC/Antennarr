@@ -1,26 +1,24 @@
 # macOS and Windows
 
-The desktop installers include Antennarr, FFmpeg, and FFprobe. Choose the installer for your processor. Back up your data before trying the beta.
+The 1.2 beta has one download for each operating system. The Mac app contains Intel and Apple silicon binaries. The Windows installer selects the native x64 or ARM64 app. Both packages include FFmpeg and FFprobe.
 
-| Computer | Stable 1.1.2 | 1.2 beta 2 |
+| Platform | 1.2 beta 2 | Stable 1.1.2 |
 | --- | --- | --- |
-| Mac with Apple silicon | [DMG](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-arm64.dmg) | [DMG](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-arm64.dmg) |
-| Intel Mac | [DMG](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-amd64.dmg) | [DMG](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-amd64.dmg) |
-| Windows x64 | [Installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-amd64-setup.exe) | [Installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-amd64-setup.exe) |
-| Windows on ARM | [Installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-arm64-setup.exe) | [Installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-arm64-setup.exe) |
+| macOS | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-amd64.dmg) |
+| Windows | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-arm64-setup.exe) |
 
 ## Install and set up
 
-- **Mac:** Open the disk image, drag **Antennarr** onto **Applications**, eject the disk image, and open Antennarr from Applications. Its icon appears in the menu bar.
-- **Windows:** Run the installer for your processor. Open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
+- On **Mac**, open the disk image, drag **Antennarr** onto **Applications**, eject the disk image, and open Antennarr from Applications. Its icon appears in the menu bar.
+- On **Windows**, run the installer. Open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
 
-The Mac apps are signed locally and lack Apple notarisation. The Windows installers are unsigned. Check the downloaded file against the SHA-256 checksum for its release. [Stable checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.2) · [Beta checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
+The Mac app is signed locally and lacks Apple notarisation. The Windows installers are unsigned. Check the downloaded file against the SHA-256 checksum for its release. [Stable checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.2) · [Beta checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
 
-On first run, open **Status** in the web interface. Sign in with `admin` / `admin`, change the password under **Admin**, and use the wizard to add a tuner, import an authorised list, and find the address for Plex. The desktop menu shows active viewers and how many enabled channels have a feed. **Settings** opens web administration. **Start at Login** controls automatic launch for your account. **Quit** stops Antennarr and any active streams.
+On first run, open **Status** in the web interface. Sign in with `admin` / `admin`, change the password under **Admin**, and use the wizard to add a tuner, import an authorised list, and connect Plex. In the 1.2 beta, **Connect to Jellyfin** also gives you the tuner’s M3U playlist and XMLTV guide URLs. The desktop menu shows active viewers and how many enabled channels have a feed. **Settings** opens web administration. **Start at Login** controls automatic launch for your account. **Quit** stops Antennarr and any active streams.
 
-## Plex and the firewall
+## Tuner ports and the firewall
 
-Fresh installs use seven consecutive TCP ports. By default, the web UI opens at `http://127.0.0.1:39192`, and Plex can reach tuners on ports 39193–39198 on the computer’s private network. The Tuners page shows each Plex address. Set `ANTENNARR_PORT_RANGE` before launch or save a range such as `41000-41006` in the data folder’s `config/port-range` file and restart. The first port serves administration on this computer. The next six serve tuners. An existing installation keeps its old ports until you choose a range.
+Fresh installs use seven consecutive TCP ports. By default, the web UI opens at `http://127.0.0.1:39192`, and clients can reach tuners on ports 39193–39198 on the computer’s private network. The **Tuners** page shows the addresses for each client. Set `ANTENNARR_PORT_RANGE` before launch or save a range such as `41000-41006` in the data folder’s `config/port-range` file and restart. The first port serves administration on this computer. The next six serve tuners. An existing installation keeps its old ports until you choose a range.
 
 - **Windows Defender Firewall.** Choose the range in Setup. If Plex runs on another computer, select the private-network firewall option and approve the Windows prompt. Setup allows incoming TCP connections to the six tuner ports from the local subnet on Private networks. Run Setup again when changing ports so the rule matches the new range.
 - **Mac firewall.** Allow incoming connections for **Antennarr**. If you turn on the firewall after installing Antennarr, open **System Settings → Network → Firewall → Options**, add `/Applications/Antennarr.app`, and choose **Allow incoming connections**. [Apple’s firewall settings](https://support.apple.com/guide/mac-help/change-firewall-settings-on-mac-mh34041/mac)

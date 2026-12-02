@@ -1,4 +1,4 @@
-# Setting up Plex tuners
+# Setting up city tuners
 
 Fresh installations start empty. Each saved tuner has its own lineup and Plex address. Choose from the 20 city presets below. The wizard enables the city you choose. Tuners added later start disabled so you can check their channels before enabling them.
 
@@ -80,6 +80,14 @@ Each profile owns its channels, aliases, exclusions, policies, and rosters. Acco
 Presets are versioned definitions copied when added. They contain no source accounts, passwords, or playable URLs, and an update does not overwrite your edits. A new market can be added through the preset registry and its own matching tests without creating another streaming engine or database. A shortened station name can match when its guide ID confirms the service and market. For example, the London tuner recognises a UK-labelled CNN feed with the guide ID `cnn.uk` as CNN International.
 
 Schema 8 is upgraded to 9 before workers start. Keep a manual pre-upgrade backup to return to 1.0; 1.0 cannot read the expanded format. Full manual backups preserve all tuner identities and channel data, but Docker environment variables, port mappings, and Plex’s own database remain separate.
+
+## Connect Jellyfin Live TV in 1.2
+
+1. In setup or **Tuners**, select the city and choose **Connect to Jellyfin**.
+2. In Jellyfin’s **Dashboard → Live TV**, add an **M3U Tuner** under tuner devices. Paste the playlist URL ending in `/playlist.m3u`.
+3. Add **XMLTV** under TV guide data providers. Paste the guide URL ending in `/guide.xml` from the same tuner and refresh the guide.
+
+Use addresses reachable from the Jellyfin server. The playlist and guide share persistent channel IDs. Repeat with the matching URL pair for each city you want to add.
 
 ## Account programme guides in 1.2
 

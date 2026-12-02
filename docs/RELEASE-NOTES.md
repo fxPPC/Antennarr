@@ -1,14 +1,23 @@
 # v1.2.0-beta.2
 
-Beta 2 improves programme listings, station matching, and background checks for single- and multi-tuner installations. Back up your appdata before upgrading. Existing tuner addresses, channel numbers, and saved selections carry forward.
+Antennarr 1.2 adds Jellyfin Live TV and DVR alongside Plex. Each enabled tuner supplies Jellyfin with an M3U playlist and an XMLTV programme guide built from the subscriptions that serve its channels.
 
-- **Programme guides.** Antennarr requests a longer XMLTV window from Xtream accounts and checks individual station schedules when coverage falls short of three days. It favours verified subscriptions that carry listings for the station. When one provider is busy, other city tuners can use the available guide requests. Actual coverage depends on the provider.
-- **Station identity.** Account guides can identify local US stations such as WNET by callsign. National station matches also accept country-qualified IDs with corroborating display names. Conflicting station names, regional editions, subchannels, and delayed feeds remain distinct.
-- **Guide corrections.** Programme comparisons ignore provider airing flags. Releasing a manual station pin clears the previous station’s schedule before automatic matching resumes.
-- **City rosters.** The matcher recognises additional verified service names and market tags across the city presets. Large roster refreshes reuse each tuner’s matching rules to reduce memory allocation.
-- **Playback and status.** A second viewer joining an existing stream leaves background checks running. The dashboard distinguishes a provider cooldown from a subscription at capacity. Setup now explains when newly selected channels will become ready.
+## Upgrading from stable 1.1.2
 
-Docker images cover Linux AMD64 and ARM64. Native downloads cover Apple silicon, Intel Macs, Windows x64, and Windows ARM64. Verify downloads against the release’s `SHA256SUMS`. [Installation](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/INSTALL.md) · [Desktop downloads](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/NATIVE.md)
+- **Connect Jellyfin.** Choose **Connect to Jellyfin** in setup or **Tuners**. Add the two URLs under Jellyfin’s **Dashboard → Live TV** as an **M3U Tuner** and **XMLTV** guide, then refresh. Channel IDs survive renaming and renumbering. Plex keeps its HDHomeRun address, and both clients share playback.
+- **Get listings from your accounts.** Guide IDs from each channel’s roster link it to account XMLTV feeds, guides advertised in playlists, and Xtream station schedules. Each provider counts once when comparing listings. You can also add an external XMLTV feed per tuner.
+- **See what is on and fix gaps.** The lineup shows current and next programmes, working and backup feeds, and guide coverage. Filter for **Missing guide** or **Conflicting listings**. Under **Compare guide sources**, check the last update, search for a station, or pin a local edition.
+- **Import subscriptions together.** Paste a list URL or its Base64 encoding in setup or **Sources** to import Xtream accounts, streams, and MAC-based subscriptions together. MAC subscriptions need an operator-issued playlist or subscriber login to supply channels.
+- **Download once per platform.** One Mac disk image runs natively on Intel and Apple silicon. One Windows installer selects the native x64 or ARM64 app. Both include FFmpeg and FFprobe. On Linux AMD64 and ARM64, use `antennarr/antennarr:v1.2.0-beta.2`. [Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) · [Windows installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe)
+
+## Improvements since beta 1
+
+- **Longer guides.** Antennarr asks supported Xtream accounts for eight days ahead and checks individual station schedules when coverage falls short of three days. Providers determine how much they supply. Gaps remain where no source supplies a usable listing.
+- **More accurate stations.** Callsigns such as WNET and country-qualified station IDs help resolve local and national channels, including provider-decorated names. Matches distinguish regional editions, subchannels, and delayed feeds. Clearing a pin clears the old station’s listings. Antennarr recognises provider airing flags and rejects placeholder schedules.
+- **City lineups.** All 20 presets were tested individually and together against four subscription catalogues. The matcher found 659 of 667 preset stations, up from 651, and recognised 81 additional feed assignments. Reusing each tuner’s matching rules reduces memory use during large refreshes.
+- **Shared tuners and the queue.** Other city tuners can keep fetching guides when one provider is busy. A second viewer joining a stream leaves background checks running. **Status** distinguishes provider waiting periods from accounts at capacity. Setup explains how long rosters can take to fill and where to add more sources.
+
+Before upgrading, save a full backup under **Admin → Backup & restore**. Returning to 1.1.2 requires that backup. Verify installers against `SHA256SUMS`. [Installation and upgrades](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/INSTALL.md) · [Desktop installation](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/NATIVE.md)
 
 The Linux runtime review covers three glibc findings (CVE-2026-121758, CVE-2026-124024, and CVE-2026-126765) and one low-severity FFmpeg finding (CVE-2026-137076). Wolfi records the three glibc fixes before the installed 2.44-r31 package. The FFmpeg issue concerns decoder contexts reused across users. Antennarr starts a separate process for each media probe or stream. The release gate requires the same four findings on both architectures. [Package review and upstream references](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/scripts/release-security-reviews.json)
 
