@@ -1,39 +1,28 @@
 # Versioning and data compatibility
 
-Antennarr uses [Semantic Versioning 2.0.0](https://semver.org/): compatible fixes increment PATCH, compatible features increment MINOR, and incompatible public-interface changes increment MAJOR. Git and Docker release tags add the conventional `v` prefix. Exact version tags identify a single release. Historical source remains on GitHub. Older Docker images may be removed from Docker Hub.
+I maintain the current stable series while developing the next one. Antennarr uses `MAJOR.MINOR.PATCH`. A patch fixes bugs. A minor release adds compatible features and upgrades existing data automatically. I plan to keep the public interfaces compatible across 1.x. I’d only start a new major series if there were no automatic upgrade path, and I don’t expect one. [Semantic Versioning](https://semver.org/spec/v2.0.0.html) · [Release roadmap](https://github.com/fxPPC/Antennarr/discussions/137)
 
 ## Public compatibility contract
 
-The supported interface consists of the documented HTTP API, Plex tuner endpoints and device identities, deployment environment variables, persistent data locations, and portable lineup/backup formats. Additive fields must be tolerated where documented. Internal database tables are not an external API.
+Keep the documented HTTP API, tuner endpoints and identities, environment variables, data locations, lineup exports, and backups compatible. Callers should accept additive fields where documented. SQLite tables are private to the app.
 
-Minor upgrades preserve supported existing configuration, accounts, channels, and tuner identities. They may migrate the internal database. On startup, the new version must detect supported older data formats and automatically migrate them, without manual exports, edits, or installation of intermediate versions. A migration must validate its inputs, commit atomically where possible, and never replace an unreadable database with empty data. Keep the same `/data` directory.
+On startup, recognise older supported data and migrate it before serving requests or starting workers. Keep the existing `/data` and preserve accounts, settings, channels, and tuners. Users should be able to upgrade directly without exporting data or installing intermediate versions.
 
-For 1.1, all published stable 1.0 data formats must have a tested automatic upgrade path. Run migration before serving requests or starting background writers. Persist its completion only after validation succeeds; interrupted upgrades must roll back or resume safely. Reject unknown/newer formats with a clear error rather than guessing or resetting data. Cross-file changes need a recoverable staged operation because a database transaction alone cannot protect configuration files.
+Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from every stable 1.0 format to 1.1.
 
 ## Data compatibility within stable 1.0 and 1.1
 
-Stable patch releases support in-place downgrades within the same minor version. Upgrades between minor versions preserve existing data; reverting to an earlier minor version requires a pre-upgrade backup.
+Stable patches within a minor series share a data format. Switching from 1.1.3 to 1.1.0 and back uses the same data. Stop Antennarr before changing versions. Only one instance can open a data directory at a time.
 
-For example, 1.1.3 → 1.1.0 → 1.1.3 must preserve user configuration and credentials while continuing to work on the same directory. A 1.1 → 1.0 rollback requires restoring the complete matching backup, not just replacing the executable. Stop Antennarr before switching versions or restoring data; two instances must never open the same directory concurrently. A restored backup represents its capture time and cannot retain subsequent edits.
+**Before upgrading between minor versions, make a full backup in the older version.** For example, 1.1 upgrades 1.0 data automatically. To go back to 1.0, restore the 1.0 backup. It includes changes up to the time you made it. Test alphas and betas on a separate copy. Release candidates should pass the stable checks before promotion. [Upgrade and backup guide](INSTALL.md#upgrade)
 
-All stable 1.0.x releases share a data format. Stable 1.1.x releases share their own data format from 1.1.0 onwards. Alpha and beta releases may change format. Test previews on a separate copy of your data. Release candidates should pass the stable compatibility checks before promotion.
-
-Within a stable minor line:
-
-- Preserve database/configuration structures and meanings needed by all earlier stable patches.
-- Preserve unfamiliar optional metadata when saving. Test older writers, not just older readers.
-- Do not add persistent security or identity rules that earlier patches silently ignore if doing so would make a downgrade unsafe. Such changes need a different release/compatibility decision.
-- Test the new version against every previous stable patch in the line using synthetic data. Exercise startup, settings and channel edits, background cleanup, backups/restores, and re-upgrade.
-- User-authored settings, identities, channel rules, and credentials must survive. Derived health and roster verification may be refreshed, but refresh must not discard user choices or bypass station rules.
-
-These are release acceptance requirements. They are not implemented or proven merely by adding this document. Stable 1.1.0 must establish the baseline fixture and compatibility harness before release; each later patch must pass the historical-binary matrix.
+For each stable patch, test every earlier patch as both reader and writer using synthetic data. Change settings and channels, let background cleanup run, make and restore a backup, and upgrade again. Keep user settings, credentials, channel rules, identities, and unknown optional metadata. Health and roster checks can run again without discarding user choices. If an older patch would ignore a new security or identity rule and make rollback unsafe, change the release plan.
 
 ## Branches and support
 
-- `main` develops the next/current minor line, identified by `RELEASE_LINE`.
-- `release/1.1` receives stable 1.1 fixes. `release/1.0` preserves the final 1.0 release, v1.0.9.
-- Feature branches and pull requests target the appropriate line. Each maintained line runs source checks.
-- The 1.0 downloads remain available for existing installations.
+- `release/1.1` receives fixes for the current stable series. `main` develops 1.2. `RELEASE_LINE` identifies the series in each checkout. Target the relevant branch when opening a PR.
+- `release/1.0` preserves v1.0.9, the final US-only release. Its downloads remain available.
+- Future alpha milestones are planned for GitHub only. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
 
 ## Release tags
 
@@ -46,12 +35,12 @@ These are release acceptance requirements. They are not implemented or proven me
 | `1.1` | Most recent stable 1.1 patch |
 | `latest` | Highest published stable version (also GitHub Latest) |
 
-Prereleases never change stable minor tags or `latest`. A maintenance release cannot move `latest` behind a newer stable version. Publishing a release never updates a running installation.
+Exact Git and Docker tags identify one release. GitHub retains the source. Older Docker images may be removed. Previews have their own tags, and an older maintenance release cannot replace a newer stable release as `latest`. Installations update when their operator upgrades them.
 
 ## 1.1 data format
 
-Stable 1.1 uses the schema 9 catalogue introduced during the beta. An installation may have zero, one, or several saved tuners. Any subset may be enabled. Removing the last tuner is a persistent choice. Disabling it preserves its lineup and roster. A market preset is an optional template for a new tuner. Adding a country to the preset registry must work with the same database format and must leave existing installations' tuner selections, identities, listener slots, lineups, and roster assignments intact.
+Stable 1.1 uses schema 9. An installation can have zero, one, or several tuners. Removing the last tuner leaves it empty. Disabling a tuner keeps its lineup and roster. Adding a market to the registry must preserve saved tuner selections, IDs, ports, channels, and assignments.
 
-Channel numbers are local to each tuner. Keep the same internal channel ID when editing a channel. Shared account and provider limits apply across all enabled markets. For scale testing, count enabled channels and their combined roster targets. For example, 500 channels with a target of 15 require 7,500 successful verifications for a full pass. Actual pass duration depends on pacing, response times, playback, and retries.
+Channel numbers are local to a tuner. Editing a channel keeps its internal ID. All enabled markets share account and provider limits. To estimate a full roster check, add the targets for enabled channels. At 500 channels with 15 entries each, a full pass needs 7,500 successful checks. Pacing, response times, playback, and retries affect how long that takes.
 
-Before promoting a beta to stable, exercise empty, single-market, and multiple-market installations, a direct 1.0 upgrade, and full backup and restore. Test opening the same data after adding a new market preset to the binary. Treat any proposed format change during beta as an explicit migration with a preservation test and a release note.
+Before promoting a beta, test empty, single-market, and multi-market installs, direct 1.0 upgrade, full backup and restore, and reopening saved data after adding a preset. Any beta format change needs a migration, a preservation test, and a release note.

@@ -1,214 +1,83 @@
 # v1.1.3
 
-This maintenance release brings five fixes from the 1.2 development series to 1.1.
+Plex gets a decodable picture when a second viewer joins a channel. Joining an existing stream or reaching the tuner’s viewer limit also lets background roster checks continue. Opening a new upstream feed still gives playback priority.
 
-- **Plex playback.** New viewers receive the codec information and complete pictures they need to start decoding, including when joining a channel someone else is already watching.
-- **City stations.** The matcher recognises additional station names when the feed carries confirming identifiers, including WPIX in New York and CNN International in London. Existing catalogues are matched again on upgrade.
-- **Busy tuners.** Joining a shared channel or being turned away by a full tuner no longer interrupts a background roster check. Opening a new upstream still gives playback priority.
-- **Docker ports.** The seven-port range works when the Plex network and port-range Compose files are used together. Apply the range file last. [Installation](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/INSTALL.md)
-- **Mac and Windows logs.** The desktop app rotates its log while running and keeps serving if the log becomes unwritable. Fatal startup errors remain visible in silent mode.
+The patch recognises more city stations, including WPIX in New York and CNN International in London, and rechecks existing feeds on upgrade. On Docker, apply the port-range Compose file last when using it with the Plex network file. On Mac and Windows, the desktop log rotates while the app is running, and a log write failure no longer stops the tuner.
 
-The Docker images and desktop downloads bundle FFmpeg 9.1, which has a low-severity decoder finding with an upstream fix under review. [CVE-2026-137076](https://www.cve.org/CVERecord?id=CVE-2026-137076)
-
-Docker users can recreate the container with `antennarr/antennarr:v1.1.3` and their existing 1.1 appdata, ports, and network. [macOS and Windows downloads](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/NATIVE.md)
+Use `antennarr/antennarr:v1.1.3` with your existing 1.1 data, ports, and network. To return from 1.1 to 1.0, restore a backup made in 1.0. The bundled FFmpeg 9.1 has a low-severity decoder finding. [Security notice](https://www.cve.org/CVERecord?id=CVE-2026-137076) [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3)
 
 # v1.1.2
 
-This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-alpha.4).
-
-- **Plex tuner discovery.** Antennarr now serves valid UPnP device descriptions, including for tuner names such as `News & Sport`. In v1.1.1 and v1.2.0-alpha.3, strict XML readers could reject the description even though the tuner responded. [PR #110](https://github.com/fxPPC/Antennarr/pull/110)
-- **M3U imports.** Channel names containing commas, such as `News, Los Angeles`, are preserved. Each channel keeps its own guide ID, even when the previous entry is incomplete or a channel name contains text resembling a playlist attribute. The fix covers plain and Base64-encoded playlists. [PR #111](https://github.com/fxPPC/Antennarr/pull/111)
-
-The Linux images update glibc to 2.44-r31, which includes the upstream fix for CVE-2026-124024. [Upstream fix](https://gitlab.com/gnutools/glibc/-/commit/18d998ebe1af122188e5b08f6904f38a0d2ec217)
-
-To upgrade on Docker, pull `antennarr/antennarr:v1.1.2` and recreate the container with its existing data volume, network, and ports. This patch uses the same data format as v1.1.0 and v1.1.1. [macOS and Windows installers](https://github.com/fxPPC/Antennarr/blob/v1.1.2/docs/NATIVE.md)
+Plex can read tuner names such as `News & Sport`. M3U imports keep commas in channel names and assign guide IDs to the right entry, including in Base64 playlists. The Linux images include glibc 2.44-r31 with the upstream fix for CVE-2026-124024. This patch uses the same data as 1.1.0 and 1.1.1. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.2)
 
 # v1.1.1
 
-- The Tuners tab clears its loading message when the directory is ready. Choose a tuner name to open its lineup. Fresh installations and links to removed tuners each show their own message.
-- When a settings, directory, or lineup request fails, the page explains the failure and retries automatically. Switching tuners hides the previous controls while loading and ignores late responses for the earlier selection. [Issue #101](https://github.com/fxPPC/Antennarr/issues/101)
-- Full backup downloads now stream reliably on hosts that restrict direct file-to-socket transfers. Interrupted downloads can still resume.
-
-For Docker, use `antennarr/antennarr:v1.1.1`. Existing installations can use their current data volume and port mappings. This patch keeps the v1.1.0 database format.
-
-The Linux runtime scan reports three findings in glibc 2.44-r29, two medium and one low. The release includes the full scan and checksums.
+The Tuners page clears its loading message, retries failed requests, and shows the right controls when you switch tuners. Full backup downloads work on hosts that restrict direct file-to-socket transfers and can still resume. The 1.1 data format stays the same. The Linux scan reported two medium and one low glibc finding. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.1)
 
 # v1.1.0
 
-Bring your authorised IPTV streams into Plex with separate local lineups, tested backup feeds, and a wizard that walks you through setup. For Docker on Linux amd64 or ARM64, pull `antennarr/antennarr:v1.1.0`. The `1.1` and `latest` tags also select this stable release. The previous US-only version remains available as `v1.0.9`. [Previous release](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
+Run several Plex tuners from one installation. Choose from 20 editable city lineups, each with its own Plex address and local guide. The default port range supports six tuners. The setup wizard helps add a city and import sources. Mac and Windows installers include FFmpeg and FFprobe.
 
-## Changes since 1.0
-
-- Choose from 20 optional city tuners, including Brussels, Zürich, Buenos Aires, and Bogotá. Each has its own Plex address, local guide, and editable channels. The default port range supports six tuners at once, with shared viewer and source limits.
-- Set up a new installation with the first-run wizard. The web UI lets you browse each tuner, find channels with thin rosters, and check their feeds. Channels with the fewest working feeds get priority when Antennarr fills rosters.
-- Recover from a failed feed even when its replacement needs a later keyframe. Repeatedly full accounts yield their roster slots and wait longer between checks. Stream diagnostics distinguish denied requests, timeouts, and invalid media.
-- Run the app on Apple silicon or Intel Macs, and on ARM64 or x64 Windows. Each download bundles FFmpeg and FFprobe. Use the menu bar or notification area to check activity, open settings, start at login, or quit. Docker remains the best-supported platform. [Choose a desktop installer](https://github.com/fxPPC/Antennarr/blob/v1.1.0/docs/NATIVE.md)
-
-Verification of overlapping DVR recordings and playback recovery on real Plex clients remains open. [Test coverage](https://github.com/fxPPC/Antennarr/blob/v1.1.0/docs/V1.1-PLAN.md)
-
-Before upgrading, download a full backup under **Admin → Backup & restore**. Keep the existing data mount, network, port mappings, and Plex tuner address. Returning to 1.0 requires restoring that backup. [Upgrade guide](https://github.com/fxPPC/Antennarr/blob/v1.1.0/docs/MULTI-TUNER.md#upgrading-an-existing-plex-installation)
-
-Grype reports five findings in glibc 2.44-r29 on Linux amd64 and ARM64 (three medium and two low). Wolfi records fixes for two of them in 2.44-r25. Publication requires both final scans to match the approved review. [Wolfi advisory database](https://packages.wolfi.dev/os/security.json) · [Security review](https://github.com/fxPPC/Antennarr/blob/v1.1.0/scripts/release-security-reviews.json)
+**Back up your 1.0 data before upgrading.** 1.1 migrates it automatically. To go back, restore the 1.0 backup. Keep your network, ports, and Plex tuner addresses. Overlapping DVR recordings and recovery on real Plex clients still needed testing when 1.1.0 shipped. [1.1.0 test results](https://github.com/fxPPC/Antennarr/blob/v1.1.0/docs/V1.1-PLAN.md) · [Linux runtime review](https://github.com/fxPPC/Antennarr/blob/v1.1.0/scripts/release-security-reviews.json) [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0)
 
 # v1.1.0-beta.2
 
-- Choose from 16 city presets. The new choices are Toronto, Madrid, Paris, Rome, Warsaw, Lisbon, São Paulo, Stockholm, Copenhagen, and Oslo. The 261 new channels each matched at least eight distinct provider catalogues in the test sample. Each preset uses a Plex guide for its city. On a fresh installation, six tuner slots share the same account and viewer limits.
-- Removing a tuner frees its port on both legacy and range-based installations. Previously removed tuners stop counting against capacity on upgrade. Saved tuners keep their ports and device IDs.
-- New York City and London have 149 and 109 channels respectively in new presets. This release removes Flix and 5DRAMA from the defaults. Existing installations retain their saved channel selections and numbers.
-- On macOS, quitting the app or logging out now waits for the tuner service to stop.
-- The embedded database uses the updated SQLite Go driver, v1.63.0.
-- Authenticated dashboard assets have their own request limit so a quick browser refresh can load the modules needed by the admin page.
-
-The Linux runtime has two known, unfixed findings in glibc 2.44-r24, CVE-2026-115819 (medium) and CVE-2026-100290 (low). The private Linux test images report the same two findings on amd64 and ARM64.
+Ten new cities brought the total to 16. Removing a tuner freed its port, while existing tuners kept their ports and IDs. The Mac app waited for the tuner to stop on quit. New presets dropped Flix and 5DRAMA. Saved lineups kept their channels. The Linux scans reported two unfixed glibc findings. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-beta.2)
 
 # v1.1.0-beta.1
 
-## What changes when you upgrade from 1.0
-
-- **Run several Plex tuners from one installation.** Each tuner has its own Plex address, channel lineup, and playback quality preference. Choose from New York City, London, Mexico City, Mumbai, Berlin, and Amsterdam. Fresh installs use one configurable seven-port range for web administration and six tuners. Upgrades preserve existing tuner addresses, identities, and channel edits.
-- **Run Antennarr directly on macOS or Windows.** Drag the Mac app into Applications or run the Windows installer. Both are available for ARM64 and Intel/AMD processors. FFmpeg and FFprobe are bundled. From the Mac menu bar or Windows notification area, check live viewers and channel coverage, open settings, set Antennarr to start at login, or quit. Docker remains the best-supported option. [Desktop downloads and setup](https://github.com/fxPPC/Antennarr/blob/v1.1.0-beta.1/docs/NATIVE.md)
-- **Give channels with the fewest feeds first pick.** Antennarr spreads working feeds across more source accounts and can still use an account that supplies other channels when alternatives are scarce. Channel matching distinguishes local editions and time-shifted feeds.
-- **A first-run wizard walks you through setup.** Choose a city tuner, import an authorised source list, and find the address to add in Plex. The wizard is optional for existing installations.
-- **Find and manage channels more easily in the web UI.** Select an empty or partial roster count in Status to see the channels, search across tuners, or pause scans in Sources while existing channels keep playing.
-
-**Before upgrading**, make a manual backup of your 1.0 data and try the beta on a separate copy. The beta upgrades the database to schema 9. Returning to 1.0 requires the pre-upgrade backup. Multi-tuner guide mapping and recordings with overlapping channel numbers still need testing in Plex.
-
-Stable 1.0 remains the default. To try the beta on Linux amd64 or ARM64, pull `antennarr/antennarr:v1.1.0-beta.1`. [Multi-tuner setup](https://github.com/fxPPC/Antennarr/blob/v1.1.0-beta.1/docs/MULTI-TUNER.md)
+The first 1.1 beta shipped desktop apps and six city presets. The wizard helped add a tuner, import sources, and connect Plex. Channels with the fewest working feeds got priority. The upgrade moved 1.0 data to schema 9. Rollback required the pre-upgrade backup. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-beta.1)
 
 # v1.1.0-alpha.8
 
-## Changes since v1.0.x
-
-- A single installation can serve several Plex tuners, each with its own guide, channel numbers, channel rules, and rosters. New York City and London are available as editable presets. You can also run with one tuner or none.
-- Fresh installs start with zero tuners, channels, and accounts. First-time setup lets you choose a market. Adding a preset creates a disabled tuner so you can check its guide and address before enabling it.
-- The **Scans active** switch in Sources pauses background checks and saves your choice across restarts. Existing rosters remain available for playback.
-- Status links each coverage count to the affected channels. Open a tuner to search and edit its channels or find its Plex address. Sources shows how many accounts an import added and how many were already present.
-- Each tuner has a single preferred playback quality setting: Automatic, 720p, 1080p, or UHD (4K). All tuners share the outgoing stream limit. Viewers watching the same channel share its upstream feeds.
-- Opening a 1.0 data directory upgrades it from schema 8 to 9. The primary tuner keeps its identity, channel edits, and rosters. Existing 1.1 installations reopen their saved lineup. Make a manual backup before upgrading if you need a route back to 1.0.
-
-The ARM64 Docker image is `antennarr/antennarr:v1.1.0-alpha.8`. Stable tags `1.0` and `latest` point to v1.0.7. Multi-market Plex recordings with overlapping channel numbers still need wider testing.
+This ARM64 preview added a first-run choice of New York or London, saved the scan switch across restarts, and offered a playback quality setting for each tuner. Fresh installs started empty. Upgrading 1.0 preserved the primary tuner, channel edits, and rosters. Keep a 1.0 backup for rollback. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-alpha.8)
 
 # v1.1.0-alpha.7
 
-- Output counts channels across all saved tuners in one query. Plex reads only the selected tuner’s enabled lineup.
-- Zero, one, and multiple tuners are supported. Removing the final tuner keeps administration available after restart.
-- Bare Mac WebKit previews get a lightweight entry page, preserving the request allowance for the dashboard.
-- The 1.1 beta format baseline remains schema 9.
+Output counted channels across all saved tuners in one query. Plex read the selected tuner’s lineup. Removing the last tuner kept administration available. Mac WebKit previews used a smaller entry page. The data stayed on schema 9. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha7)
 
 # v1.1.0-alpha.6
 
-- Preserve playback failure strikes while history writes are busy.
-- Count catalogue reserves across channels in one local query.
-- Choose Automatic, 720p, or 1080p under each tuner in Output. Other resolutions can still serve as fallbacks.
-- Honour provider HTTP 503 responses as deferrals without striking accounts. Malformed authentication responses still count.
+Busy history writes kept playback failure counts. One query counted catalogue reserves across channels. Tuners gained quality preferences. HTTP 503 responses deferred checks without adding a failure, while malformed authentication still counted. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-alpha.6)
 
 # v1.1.0-alpha.5
 
-Missing or unrecognised provider authentication flags are reported as malformed responses. They count towards the configured consecutive account failure limit.
+Missing or unrecognised provider authentication flags counted towards the account’s consecutive failure limit. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha5)
 
 # v1.1.0-alpha.4
 
-Full accounts wait an hour between discovery retries. Roster checks continue across available providers while others are blocked. New installations default to 15 streams per channel.
+Full accounts waited an hour before discovery retried, while other providers could still fill rosters. New installations used a target of 15 streams per channel. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-alpha.4)
 
 # v1.1.0-alpha.3 — GitHub preview
 
-- Bring the v1.0.6 catalogue, HLS playback, guarded demuxing, and credential-safe media diagnostic fixes into the multi-tuner branch.
-- Refresh the container runtime and run native amd64/ARM64 media and permission tests against its packaged FFmpeg.
-- Test upgrades and manual restore from published v1.0.0 and v1.0.4 images, preserving user-edited channels and tuner identities.
-- Keep the independent US and London tuners, London matching rules, and existing 1.1 data format unchanged.
-
-GitHub prerelease only. Docker Hub and Slander remain on the stable 1.0 series. Use separate test appdata; returning to 1.0 requires a manually created pre-upgrade backup.
-
----
+This GitHub preview brought 1.0.6 catalogue, playback, and media diagnostic fixes to the multi-tuner branch. Tests covered packaged FFmpeg on amd64 and ARM64 and upgrades from 1.0.0 and 1.0.4. To return to 1.0, restore its pre-upgrade backup. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-alpha.3)
 
 # v1.1.0-alpha.2 — GitHub source preview
 
-- Add independently enabled **USA - New York City** and **UK - London** tuners. London has 110 editable channels, informed by 22 provider catalogues and current broadcaster listings, with conservative region, service, timeshift, and sister-channel exclusions.
-- Give each tuner a stable identity and private listening port. The existing primary address stays unchanged; additional devices use a configurable `9200–9207` range. Channel numbers may overlap between tuners.
-- Add tuner cards, enable checkboxes, scoped editing, roster counts, lineup import/export, reset, removal, and preset addition under Output. Mobile layouts and cross-tuner search are supported.
-- Share account budgets, provider pacing, and the global outgoing-stream limit. Viewers of the same channel share upstream work; different market channels remain separate.
-- Upgrade schema 8 transactionally to schema 9, preserving primary channel IDs, edits, mappings, rosters, and device identity. Add London disabled once; fresh installations start both tuners disabled. Removing a tuner does not make it reappear on restart.
-- Tighten country parsing around channel brands such as 5USA and Al Jazeera. Reject uncertain cross-market matches and contradictory regional identifiers.
-
-**Distribution:** GitHub only. Docker Hub and existing 1.0 installations are unchanged. Build this source against separate disposable appdata. Returning from schema 9 to 1.0 requires a manual pre-upgrade backup. No backup is created automatically.
-
-**Still to verify:** actual Plex registration with independent US/UK guides, overlapping-number recordings, and long-duration multi-market client playback. Controlled routing, sharing, migration, and media tests do not establish those behaviours. See [London metadata review](UK-LONDON.md), [port setup](MULTI-TUNER.md), and [remaining release gates](V1.1-PLAN.md).
-
----
+This GitHub source preview added independent New York and London tuners, each with its own port, identity, and channel numbers. Upgrading from schema 8 preserved the primary tuner and added London disabled. Real-client guide mapping and overlapping recordings were still open. Use separate test data and keep a 1.0 backup for rollback. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.0-alpha.2)
 
 # v1.1.0-alpha.1 — unreleased development foundation
 
-- Include all v1.0.4 channel-matching, preset, and delayed-audio startup fixes. Preserve the v1.1.0-alpha.1 identity and release line.
-- Add a published-v1.0.4 upgrade and backup/restore regression check, including edited and disabled custom channels. Define **USA - New York City** as the only initial, optional tuner preset; additional locations follow later.
-- Start the v1.1 development line, with multiple independently configurable Plex tuners and same-minor stable-patch downgrades as the release goals.
-- Define the compatibility boundary: preserve `/data` on minor upgrades; restore a pre-upgrade backup to return from 1.1 to 1.0. The new downgrade guarantee starts at stable 1.1.0.
-- Add branch/version validation, opt-in prerelease publishing, stable minor Docker tags, and explicit latest promotion. Maintenance releases cannot replace a newer stable version as latest.
-
-Multi-tuner runtime support, the new database migration, and the stable-patch downgrade harness are not implemented in this foundation. No new schema is applied yet. Development/prerelease builds do not carry the stable downgrade guarantee. See [the implementation plan](V1.1-PLAN.md).
-
----
+This unreleased milestone set out the multi-tuner and rollback plans. It included the 1.0.4 matching and playback fixes and tests for edited and disabled channels. Multi-tuner runtime support and the schema change came later. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha1--unreleased-development-foundation)
 
 # v1.0.4
 
-- Review all 150 US channel definitions and expand provider aliases for 27 channels, including numbered New York affiliates, Investigation Discovery, ESPN, American Heroes, and legacy premium-network names. Keep existing guide numbers and station requirements.
-- Reject conflicting regional and service metadata more consistently: compact guide IDs now respect exclusions such as `-pacific` and `-latin america`, and dotted country suffixes distinguish feeds such as `.in` from `.us`. A conflicting affiliate ID cannot override the required station in the name.
-- Recognise additional unrelated guide services and reject catalogue section headings. Ambiguous feeds stay unassigned; missing sources are preferable to the wrong programme.
-- Handle provider `VIP` quality decoration and bracketed `[BK]` backup markers without relaxing complete-name matching or the UHD setting.
-- Allow more input probing time and bytes for valid MPEG-TS feeds whose AAC audio arrives late, fixing a startup failure seen with NBC. Video is still copied; startup deadlines remain bounded.
-
-Schema 8, account history, channel IDs, and tuner identity are retained. Saved streams are rematched once; contradictory memberships are removed without failure strikes. Existing channel definitions are not overwritten. The improved preset is used for fresh installs or an explicit reset. Backups remain manual. Metadata checks cannot prove programme content or uninterrupted playback across every provider and Plex client.
-
----
+The matcher covered more provider names across the US preset and rejected conflicting regional or service IDs. Existing feeds were checked again without changing saved channel definitions. Streams with late AAC audio got more time to start. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.4)
 
 # v1.0.3
 
-- Build with Go 1.27.4, including the HTTP server security fix for GO-2026-6859.
-- Reject conflicting recognised stream names and guide IDs during import and rematching, even when the guide ID has never been learned. Ambiguous identities stay unassigned; manual assignments cannot bypass exclusions or station constraints.
-- Add an optional **Required station ID** to channel editing, lineup export/import, and manual backups. Primary and hot-backup feeds must identify that station. Changing the rule removes incompatible roster memberships without adding failure strikes.
-- Fresh installs include **150 editable US channels**, adding seven broadcast channels with New York station requirements. Existing channel definitions are preserved; missing channels can be added individually, or the US preset can be reset explicitly.
-- Correct country-tag parsing for `The CW`, `(The CW)`, and bracketed station labels. Discovery and saved assignments share the same ambiguity checks.
-
-Schema 8, existing channel IDs, accounts, and tuner identity are retained. Saved feed assignments are re-evaluated once under the corrected matching rules. Recognising station metadata cannot prove programme content or detect provider holding screens; check the picture and guide before scheduling recordings. Controlled tests do not establish uninterrupted playback across every provider and Plex client.
-
----
+The US preset grew to 150 channels. An optional required station ID protected both primary and backup feeds. Conflicting names and guide IDs stayed unassigned. The Go update included the HTTP server fix for GO-2026-6859. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.3)
 
 # v1.0.2
 
-- Full accounts release their roster places and return to the random input queue without gaining or resetting strikes. Their accounts and catalogue remain available for later auditions. Antennarr's own live feeds are excluded from external occupancy. The old option to count full connections as failures has been removed, including when loading an older saved configuration.
-- Cached UHD rosters cannot restore streams evicted for account capacity. A new successful media audition is required.
-- New roster check passes prioritise the oldest verification, with random ties. Input accounts and retry queue positions remain random; checks still run in continuous passes and yield to playback.
-- Browser API requests have deadlines, allowing status refreshes to recover from a hanging request. Read requests time out after 15 seconds; mutations allow three minutes and are never retried automatically.
-- Docker logs identify unexpected pipeline termination and slow-viewer disconnections without revealing source credentials. Media probes distinguish early endings, process failures, invalid transport, missing timestamp progression, and stalled samples.
-- Backup creation releases the administration lock after capturing its input files, before ZIP compression. Snapshot failures and completed staging clean up temporary files. Backups remain manual.
-
-Schema 8 is unchanged. Existing channels, accounts, login, and tuner identity are preserved. Full accounts already saved in rosters are evaluated on their next access check, not removed based solely on old metadata. Controlled tests cover recovery and sharing; they do not establish uninterrupted playback across every provider and Plex client.
-
----
+Full accounts released their roster places without gaining failure strikes. A fresh media check was required before readmission. The dashboard recovered from stalled requests, logs gave clearer playback errors, and backups released the admin lock before ZIP compression. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.2)
 
 # v1.0.1
 
-- Dashboard statistics refresh in the background, keeping live activity responsive. Loading counts are explicit, saved counts remain visible during failures, and read snapshots no longer reserve SQLite's writer lock.
-- Automatic discovery stops building extra reserves for full rosters; one matching candidate per queued account remains. Idle cleanup bounds saved alternatives to three roster targets (minimum 60 per channel and quality class), retaining provider diversity, current rosters, explicit assignments, and reserved sources. One matching candidate per queued account is retained for future recruitment.
-- Bulk reserve trimming produces one summary event instead of flooding removal history. SQLite temporary sorting uses RAM to avoid exhausting small container temporary filesystems. Database failure codes are logged without credential-bearing error text.
-- Full backups support up to 1 GiB compressed / 2 GiB expanded. Restore uploads stream to appdata staging instead of filling RAM-backed temporary storage. Backup failures are reported in Docker logs.
-- Update modernc.org/sqlite from 1.61.0 to 1.61.1.
-
-Schema 8 is retained. Existing accounts, channels, settings, and tuner identity are preserved. Excess unrostered automatic candidates may be removed during idle cleanup and rediscovered later; rostered/manual/reserved sources are protected. SQLite reuses freed pages, so an existing database file may remain large until separately compacted. Backups remain manual. Reverse proxies must allow the chosen restore upload size.
-
----
+Dashboard counts refreshed in the background. Idle cleanup limited automatic spare feeds while keeping manual and rostered streams. Backups supported 1 GiB compressed and 2 GiB unpacked. Restores streamed to appdata. Set any reverse proxy’s upload limit accordingly. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.1)
 
 # v1.0.0
 
-- Restore extraction uses a filesystem-rooted staging handle as well as ZIP-name validation. Provider connection counts are bounded before integer conversion so oversized occupancy remains full instead of wrapping negative.
+The first stable release served one US lineup to Plex. It added lineup import and export, manual backups, application logging, and feed checks that give playback priority. The data format was schema 8. Installations on pre-v1 schemas 1–7 needed to upgrade through Beta 2 first. [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.0)
 
-- Verified roster entries survive unused startup-race cancellation and temporary account capacity limits. Actual media/account failures and explicit channel edits retain their removal policies.
-- Optional playing-channel replenishment fills active-channel vacancies while routine checks and idle-channel recruitment remain paused. Connection budgets and provider pacing still apply.
-- Status distinguishes queued reserves from runnable work when rosters are full, and shows provider retry windows instead of a false stalled-checker warning.
-- Status eligibility starts from vacancies and pending work, avoiding repeated whole-catalogue scans. A failed summary refresh retains live activity and shows a warning instead of blanking the page.
-- Channel lineup JSON export/import includes names, numbers, country, aliases/exclusions, enabled state, and per-channel policies. Import atomically replaces channels and rebuilds rosters, retaining accounts, settings, and tuner identity.
-- Admin offers immediate, persistent None / Normal (warnings and errors) / Debug logging. Debug records safe capacity, source lifecycle, failure type, and media-check diagnostics.
-- Catalogue size/response bounds defer discovery without counting an account failure. Retained false failure streaks from Beta 4 catalogue limits are repaired once. Full accounts remain in the random input queue without failure strikes by default; our own live connections are excluded from external occupancy.
-- Compact count formatting supports K/M/B/T units while APIs, IDs, settings, and pagination retain exact values.
-- Quality-mode roster restoration preserves verified surplus above a subsequently lowered target.
-
-The v1 data format remains schema 8. Existing data and channel identities are retained. Backups remain manual. Pre-v1/schema-1–7 installations must first upgrade through Beta 2.
+[All releases, including the final 1.0 patches](https://github.com/fxPPC/Antennarr/releases) · [Release policy and roadmap](https://github.com/fxPPC/Antennarr/discussions/137)
