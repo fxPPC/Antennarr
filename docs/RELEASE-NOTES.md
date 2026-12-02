@@ -10,6 +10,8 @@ Beta 2 improves programme listings, station matching, and background checks for 
 
 Docker images cover Linux AMD64 and ARM64. Native downloads cover Apple silicon, Intel Macs, Windows x64, and Windows ARM64. Verify downloads against the release’s `SHA256SUMS`. [Installation](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/INSTALL.md) · [Desktop downloads](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/docs/NATIVE.md)
 
+The Linux runtime review covers three glibc findings (CVE-2026-121758, CVE-2026-124024, and CVE-2026-126765) and one low-severity FFmpeg finding (CVE-2026-137076). Wolfi records the three glibc fixes before the installed 2.44-r31 package. The FFmpeg issue concerns decoder contexts reused across users. Antennarr starts a separate process for each media probe or stream. The release gate requires the same four findings on both architectures. [Package review and upstream references](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/scripts/release-security-reviews.json)
+
 # v1.2.0-beta.1
 
 The first 1.2 beta adds account-sourced programme listings, shared Plex and Jellyfin playback, and MAC-based subscriber list imports. Test the beta on a copy of your data. To return to stable 1.1, restore the backup made before upgrading.
