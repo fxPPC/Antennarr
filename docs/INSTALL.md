@@ -1,10 +1,10 @@
 # Installation, upgrades, and manual recovery
 
-The Docker image runs on Linux amd64 and ARM64. The examples use stable 1.1.2. To try 1.2 beta 1, use the image tag `v1.2.0-beta.1` and a copy of your data. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+The Docker image runs on Linux amd64 and ARM64. The examples use stable 1.1.2. To try 1.2 beta 2, use the image tag `v1.2.0-beta.2` and a copy of your data. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
 
 ## Start a fresh installation
 
-Set the host’s private LAN address and the absolute path for appdata. The first port serves web administration. The following six are reserved for Plex tuners. Keep these ports on your private network.
+Set the host’s private LAN address and the absolute path for appdata. The first port serves web administration. The following six serve the tuners. Keep these ports on your private network.
 
 ```sh
 docker run -d --name antennarr --restart unless-stopped \
@@ -72,8 +72,10 @@ Set `ANTENNARR_TRUSTED_PROXIES` to the proxy IP address Antennarr sees. The prox
 ## Upgrade
 
 1. Download a full backup under **Admin → Backup & restore** and save a copy of the deployment configuration.
-2. Stop playback. Change only the image to `antennarr/antennarr:v1.1.2`. Keep the existing data mount, Docker network and aliases, listener variables, port mappings, and advertised Plex address.
-3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project as before. Verify each enabled tuner’s address and lineup in Plex.
+2. Stop playback. Set the image to `antennarr/antennarr:v1.1.2` for stable or `antennarr/antennarr:v1.2.0-beta.2` for beta 2. Keep the existing data mount, Docker network and aliases, listener variables, port mappings, and advertised Plex address.
+3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project as before. Verify each enabled tuner’s address and lineup in Plex or Jellyfin.
+
+The 1.2 beta migrates a 1.1 catalogue from schema 9 to 10. To return to 1.1, use the previous image with the backup you made on 1.1. Beta 1 and beta 2 both use schema 10. [Connect Jellyfin Live TV](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
 
 The 1.0 upgrade migrates schema 8 to 9 before workers start. The existing primary tuner keeps its identity. Returning to the previous US-only release, v1.0.9, requires restoring your matching 1.0 backup. [Previous installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)
 

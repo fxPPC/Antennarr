@@ -182,3 +182,60 @@ func CrossRosterGuide(ch Channel, id, name string) bool {
 func PortableGuideID(ch Channel, id string) bool {
 	return sourceLabelWithID(id, "", id).guide.country != "" && CrossRosterGuide(ch, id, id)
 }
+
+// ConfiguredCallsignIDs are guide IDs for a US station explicitly assigned to
+// the output. Providers use either the callsign or a network alias plus callsign.
+func ConfiguredCallsignIDs(ch Channel) []string {
+	call := strings.ToLower(ch.Station)
+	if regionCountry(ch.Region) != "us" || !broadcastCallsign.MatchString(call) {
+		return nil
+	}
+	ids := []string{call + ".us"}
+	for alias := range compileChannel(ch).guideKeys {
+		if strings.Contains(alias, call) {
+			continue
+		}
+		ids = append(ids, alias+call+".us", call+alias+".us")
+	}
+	return ids
+}
+
+// GuideDisplayKey removes the same country and transport labels as catalogue
+// matching. The key only nominates a station. CrossRosterGuide checks its
+// identity, country, and feed variant before it can supply programmes.
+func GuideDisplayKey(name string) string {
+	key, _ := channelKey(name, "")
+	return key
+}
+
+// GuideDisplayMatches requires a country-qualified guide ID for a decorated
+// display name. Numeric IDs on another subscription are provider-local.
+func GuideDisplayMatches(ch Channel, id, name string) bool {
+	key, country := guideKey(id)
+	return country != "" && country == regionCountry(ch.Region) &&
+		strings.Trim(key, "0123456789 ") != "" && CrossRosterGuide(ch, id, name)
+}
+
+// A secondary label on a confirmed station can lose a brand's '+' sign.
+// A bare spelling cannot nominate a station or override a separate service.
+func GuideDisplayAbbreviation(ch Channel, id, name string) bool {
+	brand, plus := strings.CutSuffix(ch.Name, "+")
+	if !plus || brand == "" {
+		return false
+	}
+	key, country := guideKey(id)
+	base := GuideDisplayKey(brand)
+	if country == "" || country != regionCountry(ch.Region) || (key != base && key != base+"1") {
+		return false
+	}
+	label := sourceLabelWithID(name, "", id)
+	if !GuideAllowed(ch, id, name) {
+		return false
+	}
+	for _, other := range referenceGuideMatchers() {
+		if !strings.EqualFold(other.channel.Name, ch.Name) && regionCountry(other.channel.Region) == country && other.nameMatches(label) {
+			return false
+		}
+	}
+	return true
+}

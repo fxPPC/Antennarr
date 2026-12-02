@@ -326,21 +326,24 @@ def check_native_files(package, executables, arch):
                 assert (system / name).is_file() and not name.startswith(("vcruntime", "msvcp1")), (
                     f"{binary.name}: missing bundled dependency {name}")
         return
-    machine = {"amd64": "x86_64", "arm64": "arm64"}[arch]
+    expected = {"amd64": {"x86_64"}, "arm64": {"arm64"}, "universal": {"arm64", "x86_64"}}[arch]
     for binary in [*executables, *package.rglob("*.dylib")]:
-        slices = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
-        assert machine in slices, f"{binary.name}: expected {machine}, got {slices}"
-        loads = subprocess.check_output(["otool", "-arch", machine, "-L", binary], text=True)
-        for line in loads.splitlines()[1:]:
-            dep = line.strip().split(" (compatibility version", 1)[0]
-            if dep.startswith(("/usr/lib/", "/System/Library/")):
-                continue
-            if dep.startswith(("@executable_path/", "@loader_path/")):
-                local = (binary.parent / dep.split("/", 1)[1]).resolve()
-                assert local.is_relative_to(package) and local.is_file(), f"{binary.name}: {dep}"
-            else:
-                assert dep.startswith("@rpath/") and any(package.rglob(Path(dep).name)), (
-                    f"{binary.name}: external dependency {dep}")
+        slices = set(subprocess.check_output(["lipo", "-archs", binary], text=True).split())
+        assert expected <= slices, f"{binary.name}: expected {expected}, got {slices}"
+        if arch == "universal":
+            assert slices == expected, f"{binary.name}: unexpected slices {slices}"
+        for machine in sorted(expected):
+            loads = subprocess.check_output(["otool", "-arch", machine, "-L", binary], text=True)
+            for line in loads.splitlines()[1:]:
+                dep = line.strip().split(" (compatibility version", 1)[0]
+                if dep.startswith(("/usr/lib/", "/System/Library/")):
+                    continue
+                if dep.startswith(("@executable_path/", "@loader_path/")):
+                    local = (binary.parent / dep.split("/", 1)[1]).resolve()
+                    assert local.is_relative_to(package) and local.is_file(), f"{binary.name}: {dep}"
+                else:
+                    assert dep.startswith("@rpath/") and any(package.rglob(Path(dep).name)), (
+                        f"{binary.name}: external dependency {dep}")
 
 
 def firewall_state():
@@ -470,9 +473,22 @@ def diagnose_mac_request(base, admin, pid):
 
 
 
+def windows_host_arch():
+    # Check the OS even when the test interpreter is running under emulation.
+    import ctypes
+    process, native = ctypes.c_ushort(), ctypes.c_ushort()
+    if not ctypes.windll.kernel32.IsWow64Process2(ctypes.c_void_p(-1), ctypes.byref(process), ctypes.byref(native)):
+        raise ctypes.WinError()
+    return {0x8664: "amd64", 0xAA64: "arm64"}[native.value]
+
+
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.2.0-beta.1": {
+            "amd64": "0462bd3800cadb4e05a2b44be143766c1bfaae636517c5f297e2bb92ba07ea41",
+            "arm64": "d9be9cc02f78cee8c9063fa44ddb471ef6cba119baf26feafeb7a043af3d165a",
+        },
         "v1.1.2": {
             "amd64": "7f001e19622be621e0a33e828d6329955db4e0f60dd14a711832e70ad18879e8",
             "arm64": "38d63c1a7c20d631f64143e80e3ce9487caf56608b032f6d158aa8d5ddddfcd0",
@@ -484,7 +500,7 @@ def windows_reference_installer(root, version):
     }
     if version not in digests:
         raise ValueError("Unsupported Windows upgrade fixture")
-    arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
+    arch = windows_host_arch()
     url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
@@ -707,10 +723,13 @@ def tuner_only(base):
 
 def seed_mac_upgrade(previous, root, arch):
     checksums = {
-        "amd64": "bcf024d2e5466e431f15dc115eae89ca8317e92874accb0470aca3ad9e853b20",
-        "arm64": "85c72f903f846214c82f5796c7fe341a90a7dfabfec1f3aa90e9316f42db8db8",
+        "amd64": {"v1.1.2": "bcf024d2e5466e431f15dc115eae89ca8317e92874accb0470aca3ad9e853b20",
+                  "v1.2.0-beta.1": "ef1af5546a81160d25458ef7894d372c9e9d9809d316b29a72cda4c51703d1c9"},
+        "arm64": {"v1.1.2": "85c72f903f846214c82f5796c7fe341a90a7dfabfec1f3aa90e9316f42db8db8",
+                  "v1.2.0-beta.1": "cbc43021734ccdd220aadf334f72c3f50fff9ec424c9e81d5ecd37e88a6c6302"},
     }
-    assert hashlib.sha256(previous.read_bytes()).hexdigest() == checksums[arch], "Incorrect v1.1.2 upgrade fixture"
+    expected = {f"antennarr-{tag}-macos-{arch}.dmg": digest for tag, digest in checksums[arch].items()}
+    assert hashlib.sha256(previous.read_bytes()).hexdigest() == expected.get(previous.name), "Incorrect Mac upgrade fixture"
     stable = root / "Stable installer"
     stable.mkdir()
     port = free_port_range()
@@ -731,12 +750,19 @@ def seed_mac_upgrade(previous, root, arch):
     return env, base, saved, device
 
 
+def valid_archive_name(name, system, arch):
+    version = r"v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?"
+    installer = r"\.dmg" if system == "macos" else r"-setup\.exe"
+    return re.fullmatch(rf"antennarr-{version}-{system}-(?:{arch}\.zip|(?:{arch}|universal){installer})", name) is not None
+
+
 def smoke(archive, root, previous_macos=None):
     os_name = {"Darwin": "macos", "Windows": "windows"}[platform.system()]
-    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
-    ext = r"(?:\.zip|\.dmg)" if os_name == "macos" else r"(?:\.zip|-setup\.exe)"
-    match = re.fullmatch(r"antennarr-v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
-    assert match, f"Expected a release for {os_name}-{arch}, received {archive.name}"
+    if os_name == "windows":
+        arch = windows_host_arch()
+    else:
+        arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
+    assert valid_archive_name(archive.name, os_name, arch), f"Expected a release for {os_name}-{arch}, received {archive.name}"
     if previous_macos:
         assert os_name == "macos" and archive.suffix == ".dmg"
         env, base, saved, device = seed_mac_upgrade(previous_macos, root, arch)
@@ -749,12 +775,12 @@ def smoke(archive, root, previous_macos=None):
                 assert all(upgraded[key] == saved[key] for key in ("id", "name", "device_id", "tuner_url", "enabled"))
                 assert api(upgraded["tuner_url"], "/discover.json")["DeviceID"] == device
                 assert any(c["GuideName"] == "Saved channel" for c in api(upgraded["tuner_url"], "/lineup.json"))
-            print("Mac v1.1.2 upgrade preserved settings, tuner identity, and custom lineup.")
-        exercise(package, root, os_name, arch)
+            print(f"Upgrade from {previous_macos.name} preserved settings, tuner identity, and custom lineup.")
+        exercise(package, root, os_name, arch, universal_mac=archive.name.endswith("-macos-universal.dmg"))
     print(f"{archive.name}: install, dependency diagnostic, audio/video, restart, network separation, and menu passed")
 
 
-def exercise(package, root, os_name, arch):
+def exercise(package, root, os_name, arch, universal_mac=False):
     if os_name == "macos":
         app = package / "Antennarr.app"
         bindir = app / "Contents/MacOS"
@@ -771,7 +797,8 @@ def exercise(package, root, os_name, arch):
     for path in executables:
         assert path.is_file() and os.access(path, os.X_OK), f"Missing executable {path}"
 
-    check_native_files(package / "Antennarr.app" if os_name == "macos" else package, executables, arch)
+    check_native_files(package / "Antennarr.app" if os_name == "macos" else package, executables,
+                       "universal" if universal_mac else arch)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTENNARR_")}
     data = root / DATA_FOLDER
     saved_range = data / "config/port-range"
@@ -879,7 +906,7 @@ def exercise(package, root, os_name, arch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by the published v1.1.2 Mac app")
+    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by the published v1.1.2 or v1.2.0-beta.1 Mac app")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-native-") as scratch:
         smoke(args.archive.resolve(), Path(scratch), args.previous_macos_dmg)

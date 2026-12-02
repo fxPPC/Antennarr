@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build 1.1 desktop packages from an Antennarr checkout."""
+"""Build desktop packages from an Antennarr checkout."""
 import argparse
 from contextlib import contextmanager, suppress
 import hashlib
@@ -213,7 +213,7 @@ def copy_media(media, payload, folder, name):
 def release_version(tag):
     match = re.fullmatch(r"v1\.[12]\.(0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?", tag)
     if not match:
-        raise ValueError("expected a stable or beta 1.1 or 1.2 tag, for example v1.2.0-beta.1")
+        raise ValueError("expected a stable or beta 1.1 or 1.2 tag, for example v1.2.0-beta.2")
     return tag
 
 

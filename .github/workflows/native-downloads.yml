@@ -11,6 +11,7 @@ on:
       - '.github/workflows/native-downloads.yml'
       - 'packaging/*native*'
       - 'packaging/build-windows-installer.ps1'
+      - 'packaging/*macos-universal.py'
       - 'packaging/native/**'
       - 'cmd/antennarr/**'
       - 'internal/desktopapp/**'
@@ -18,7 +19,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  build-macos:
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -26,11 +27,9 @@ jobs:
         include:
           - {target: macos-arm64, runner: macos-15}
           - {target: macos-amd64, runner: macos-15-intel}
-          - {target: windows-arm64, runner: ubuntu-24.04}
-          - {target: windows-amd64, runner: ubuntu-24.04}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -64,65 +63,96 @@ jobs:
           retention-days: 2
           compression-level: 0
           if-no-files-found: error
-      - name: Keep the Mac disk image for testing and publication
+      - name: Transfer the architecture-specific Mac disk image
         if: startsWith(matrix.target, 'macos-')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-${{ matrix.target }}
+          name: payload-${{ matrix.target }}
           path: ${{ runner.temp }}/downloads/*.dmg
-          retention-days: 7
+          retention-days: 2
           compression-level: 0
           if-no-files-found: error
-  windows-installer:
-    name: Package Windows ${{ matrix.arch }}
-    needs: build
-    runs-on: windows-2025
+  build-windows:
+    name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        include:
+          - {target: windows-arm64, runner: ubuntu-24.04}
+          - {target: windows-amd64, runner: ubuntu-24.04}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps: *build-steps
+  macos-universal:
+    name: Package the universal Mac app
+    needs: build-macos
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: payload-windows-${{ matrix.arch }}
+          pattern: payload-macos-*
+          merge-multiple: true
           path: downloads
-      - name: Compile the installer from the matching native payload
-        env:
-          ARCH: ${{ matrix.arch }}
-        shell: pwsh
+      - name: Test the universal Mac packager
+        run: python3 -B packaging/test-macos-universal.py
+      - name: Combine the Intel and Apple silicon apps into one disk image
         run: |
-          $version = (Select-String -Path Dockerfile -Pattern '^ARG VERSION=(.+)$').Matches[0].Groups[1].Value
-          ./packaging/build-windows-installer.ps1 -Version $version -Arch $env:ARCH -PayloadZip "downloads/antennarr-$version-windows-$env:ARCH.zip" -OutputDir installers
+          version=$(sed -n 's/^ARG VERSION=//p' Dockerfile)
+          python3 packaging/build-macos-universal.py "$version" downloads installers
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-windows-${{ matrix.arch }}
-          path: installers/*-setup.exe
+          name: native-macos-universal
+          path: installers/*-macos-universal.dmg
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
-  smoke:
+  windows-installer:
+    name: Package the universal Windows installer
+    needs: build-windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: payload-windows-*
+          merge-multiple: true
+          path: downloads
+      - name: Compile one installer from both native Windows payloads
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Dockerfile -Pattern '^ARG VERSION=(.+)$').Matches[0].Groups[1].Value
+          ./packaging/build-windows-installer.ps1 -Version $version `
+            -Amd64PayloadZip "downloads/antennarr-$version-windows-amd64.zip" `
+            -Arm64PayloadZip "downloads/antennarr-$version-windows-arm64.zip" `
+            -OutputDir installers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-windows-universal
+          path: installers/*-windows-universal-setup.exe
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+  smoke-macos:
     name: Test ${{ matrix.target }} on ${{ matrix.runner }}${{ matrix.repeat }}
-    needs: [build, windows-installer]
+    needs: macos-universal
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Run the same signed app on three fresh macOS 15 ARM machines.
           - {target: macos-arm64, runner: macos-15}
           - {target: macos-arm64, runner: macos-15, repeat: ' (second machine)'}
-          - {target: macos-arm64, runner: macos-15, repeat: ' (third machine)'}
-          - {target: macos-amd64, runner: macos-15-intel}
-          - {target: macos-arm64, runner: macos-26}
-          - {target: macos-amd64, runner: macos-26-intel}
-          - {target: windows-arm64, runner: windows-11-arm}
-          - {target: windows-amd64, runner: windows-2025}
-          - {target: windows-amd64, runner: windows-2022}
+          - {target: macos-arm64, runner: macos-15, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
+          - {target: macos-amd64, runner: macos-15-intel, baseline: v1.2.0-beta.1}
+          - {target: macos-arm64, runner: macos-26, baseline: v1.1.2}
+          - {target: macos-amd64, runner: macos-26-intel, baseline: v1.1.2}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    steps:
+    steps: &smoke-steps
       - name: Start the Mac firewall before installing the app
         if: runner.os == 'macOS'
         shell: bash
@@ -142,21 +172,25 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: native-${{ matrix.target }}
+          name: ${{ runner.os == 'macOS' && 'native-macos-universal' || 'native-windows-universal' }}
           path: downloads
       - name: Extract, launch, tune, and restart the app on its target platform
         shell: bash
         env:
           ANTENNARR_TEST_FIREWALL: '1'
-          ANTENNARR_TEST_WINDOWS_BASELINE: ${{ matrix.runner == 'windows-2022' && 'v1.1.0-beta.2' || 'v1.1.2' }}
-          MAC_UPGRADE_TARGET: ${{ (matrix.runner == 'macos-26' || matrix.runner == 'macos-26-intel') && matrix.target || '' }}
+          ANTENNARR_TEST_WINDOWS_BASELINE: ${{ matrix.baseline }}
+          BASELINE: ${{ matrix.baseline }}
+          TARGET: ${{ matrix.target }}
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          if [[ "$RUNNER_OS" == Windows && -z "$BASELINE" ]]; then
+            unset ANTENNARR_TEST_FIREWALL ANTENNARR_TEST_WINDOWS_BASELINE
+          fi
           args=()
-          if [[ -n "$MAC_UPGRADE_TARGET" ]]; then
-            stable="antennarr-v1.1.2-${MAC_UPGRADE_TARGET}.dmg"
-            curl --fail --location --retry 3 "https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/$stable" --output "$RUNNER_TEMP/$stable"
-            args+=(--previous-macos-dmg "$RUNNER_TEMP/$stable")
+          if [[ "$RUNNER_OS" == macOS && -n "$BASELINE" ]]; then
+            previous="antennarr-$BASELINE-$TARGET.dmg"
+            curl --fail --location --retry 3 "https://github.com/fxPPC/Antennarr/releases/download/$BASELINE/$previous" --output "$RUNNER_TEMP/$previous"
+            args+=(--previous-macos-dmg "$RUNNER_TEMP/$previous")
           fi
           "$py" packaging/test-native.py downloads/* "${args[@]}"
 
@@ -168,3 +202,20 @@ jobs:
           firewall=/usr/libexec/ApplicationFirewall/socketfilterfw
           sudo -n "$firewall" --setglobalstate off
           "$firewall" --getglobalstate | grep -qi disabled
+  smoke-windows:
+    name: Test ${{ matrix.target }} on ${{ matrix.runner }}${{ matrix.repeat }}
+    needs: windows-installer
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-arm64, runner: windows-11-arm, baseline: v1.1.2}
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (clean install)'}
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
+          - {target: windows-amd64, runner: windows-2025, baseline: v1.1.2}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (clean install)'}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
+          - {target: windows-amd64, runner: windows-2022, baseline: v1.1.0-beta.2}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps: *smoke-steps

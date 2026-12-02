@@ -21,6 +21,19 @@ func guideResponse(r *http.Request, status int, body string) *http.Response {
 	return &http.Response{Request: r, StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
 }
 
+// A complete four-day fixture should not need any per-stream requests.
+func fourDayGuide(start time.Time, id, name, title string) string {
+	var xml strings.Builder
+	fmt.Fprintf(&xml, `<tv><channel id="%s"><display-name>%s</display-name></channel>`, id, name)
+	for range 4 {
+		stop := start.Add(24 * time.Hour)
+		fmt.Fprintf(&xml, `<programme channel="%s" start="%s" stop="%s"><title>%s</title></programme>`,
+			id, start.Format("20060102150405 -0700"), stop.Format("20060102150405 -0700"), title)
+		start = stop
+	}
+	return xml.String() + "</tv>"
+}
+
 // Model a 150-channel lineup with no station IDs, one named XMLTV match,
 // and multi-day schedules available only through the subscribed stream IDs.
 func TestAccountEPGRecoversUnlabelledLineup(t *testing.T) {
@@ -56,10 +69,9 @@ func TestAccountEPGRecoversUnlabelledLineup(t *testing.T) {
 		if r.URL.Host != "lineup.example" || q.Get("username") != "fixture" || q.Get("password") != "fixture" {
 			t.Fatal("wrong account")
 		}
-		stamp := func(d time.Duration) string { return now.Add(d).Format("20060102150405 -0700") }
 		if r.URL.Path == "/xmltv.php" {
 			bulk++
-			xml := fmt.Sprintf(`<tv><channel id="named"><display-name>Local channel 001</display-name></channel><programme channel="named" start="%s" stop="%s"><title>First shift</title></programme><programme channel="named" start="%s" stop="%s"><title>Next shift</title></programme></tv>`, stamp(0), stamp(24*time.Hour), stamp(24*time.Hour), stamp(48*time.Hour))
+			xml := fourDayGuide(now, "named", "Local channel 001", "First shift")
 			return guideResponse(r, 200, xml), nil
 		}
 		id := q.Get("stream_id")
@@ -68,7 +80,7 @@ func TestAccountEPGRecoversUnlabelledLineup(t *testing.T) {
 		}
 		ids[id]++
 		var rows []map[string]any
-		for h := 0; h < 54; h++ {
+		for h := 0; h < 96; h++ {
 			start := now.Add(time.Duration(h) * time.Hour)
 			rows = append(rows, map[string]any{"start_timestamp": fmt.Sprint(start.Unix()), "stop_timestamp": start.Add(time.Hour).Unix(), "title": base64.StdEncoding.EncodeToString([]byte("Bulletin " + id)), "description": "Provider listing"})
 		}
@@ -262,7 +274,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 				response.ContentLength = maxAccountGuideBytes + 1
 				return response, nil
 			}
-			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(32*time.Hour).Format("20060102150405 -0700"))
+			xml := fourDayGuide(now, "a", "Package service", "Package schedule")
 			return guideResponse(r, 200, xml), nil
 		}
 		action := q.Get("action")
@@ -283,7 +295,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := s.Programmes(ctx, "primary")
-	if err != nil || len(out["test-0"]) != 1 || len(out["test-1"]) != 1 {
+	if err != nil || len(out["test-0"]) != 4 || len(out["test-1"]) != 1 {
 		t.Fatal(out, err)
 	}
 	if out["test-0"][0].Title != "Package schedule" || out["test-1"][0].Title != "Extended programme" || out["test-1"][0].Origins != 1 {
@@ -294,8 +306,9 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "256 MiB") {
 		t.Fatal("lost XMLTV size diagnostic after fallback", w.Body.String())
 	}
-	for _, key := range []string{"fixture1", "fixture2", "get_short_epg", "get_simple_data_table"} {
-		if calls[key] != 1 {
+	// The first account exceeds the limit for both its requested and default windows.
+	for key, want := range map[string]int{"fixture1": 2, "fixture2": 1, "get_short_epg": 1, "get_simple_data_table": 1} {
+		if calls[key] != want {
 			t.Fatal(calls)
 		}
 	}
@@ -480,5 +493,43 @@ func TestMappedGuideRequiresCurrentVerifiedStreamAndAccount(t *testing.T) {
 	}
 	if _, err := db.GuideSubscription(context.Background(), selected); err == nil {
 		t.Fatal("ignored withdrawn mapping")
+	}
+}
+
+func TestFullProviderLeavesStationRequestsForOtherTuners(t *testing.T) {
+	s := &Service{Budget: budget.New(3, 1)}
+	release, ok := s.Budget.Reserve(99, "busy.example", 1, true)
+	if !ok {
+		t.Fatal("could not reserve the provider for playback")
+	}
+	defer release()
+	in := inputs{channels: make(map[string]*channelInput)}
+	add := func(id, profile, host string, account int64) {
+		in.channels[id] = &channelInput{
+			ch:    catalog.Channel{ID: id, ProfileID: profile},
+			short: []catalog.GuideRoster{{ChannelID: id, Provider: host, Account: account, Limit: 1, StreamNumber: "1"}},
+		}
+	}
+	// Equally due stations from the first city sort before the second city.
+	// Its guide account is idle, but another account occupies its provider.
+	for i := 0; i < maxShortRequests+1; i++ {
+		add(fmt.Sprintf("primary-%03d", i), "primary", "busy.example", 1)
+	}
+	add("tuner-2-001", "tuner-2", "free.example", 2)
+	plan := func() *refreshRun {
+		r := &refreshRun{now: time.Now().Unix(), in: in}
+		s.addShortJobs(r)
+		return r
+	}
+	for range 2 {
+		r := plan()
+		if !r.deferred || len(r.in.jobs) != 1 || r.in.jobs[0].account != 2 {
+			t.Fatalf("free city lost its station request: %d jobs, deferred=%t", len(r.in.jobs), r.deferred)
+		}
+	}
+	release()
+	r := plan()
+	if r.deferred || !r.backlog || len(r.in.jobs) != maxShortRequests || r.in.jobs[0].account != 1 {
+		t.Fatalf("released provider did not resume under the cap: %d jobs, deferred=%t, backlog=%t", len(r.in.jobs), r.deferred, r.backlog)
 	}
 }

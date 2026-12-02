@@ -180,3 +180,72 @@ func TestBatchedImportPrevalidatesAndRetriesPartialDatabaseFailure(t *testing.T)
 		t.Fatal("retry did not deduplicate", n)
 	}
 }
+
+// Exercise full rematching after roster admission, when each saved stream
+// also needs its existing station assignment checked for identity conflicts.
+func BenchmarkMultiTunerRosterRematch(b *testing.B) {
+	store, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	tx, err := store.DB.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer tx.Rollback()
+	insert := func(query string, args ...any) {
+		b.Helper()
+		if _, err := tx.Exec(query, args...); err != nil {
+			b.Fatal(err)
+		}
+	}
+	const profiles, channels, accounts = 20, 24, 6
+	for account := 1; account <= accounts; account++ {
+		insert("INSERT INTO accounts(id,identity,provider,kind,secret,created) VALUES(?,?,?,'xtream','{}',1)", account, fmt.Sprint(account), fmt.Sprintf("fixture%d.invalid", account))
+	}
+	stream := 0
+	for p := 0; p < profiles; p++ {
+		profile := "primary"
+		if p > 0 {
+			profile = fmt.Sprintf("profile%d", p)
+			insert("INSERT INTO output_profiles(id,kind,name,enabled,port_offset,device_id) VALUES(?,'hdhomerun',?,1,?,?)", profile, profile, p, fmt.Sprint(20000000+p))
+		}
+		for c := 1; c <= channels; c++ {
+			channel := fmt.Sprintf("p%d-ch%d", p, c)
+			name := fmt.Sprintf("Fixture Station %d %d", p, c)
+			insert("INSERT INTO channels(profile_id,id,number,name,region,aliases) VALUES(?,?,?,?,'US','[]')", profile, channel, fmt.Sprint(c), name)
+			for a := 1; a <= accounts; a++ {
+				stream++
+				insert("INSERT INTO streams(id,account_id,identity,name,secret) VALUES(?,?,?,?,'{}')", stream, a, fmt.Sprint(stream), name)
+				insert("INSERT INTO mappings(channel_id,stream_id,origin,enabled) VALUES(?,?,'automatic',1)", channel, stream)
+				insert("INSERT INTO roster(channel_id,stream_id,account_id,admitted,verified,due) VALUES(?,?,?,1,1,9999999999)", channel, stream, a)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tx, err := store.DB.Begin()
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := autoMapStreams(tx, nil); err != nil {
+			tx.Rollback()
+			b.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	for _, table := range []string{"mappings", "roster"} {
+		var count int
+		if err := store.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != stream {
+			b.Fatalf("%s has %d rows, want %d (%v)", table, count, stream, err)
+		}
+	}
+}

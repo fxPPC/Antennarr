@@ -1,4 +1,4 @@
-# Setting up Plex tuners
+# Setting up city tuners
 
 Fresh installations start empty. Each saved tuner has its own lineup and Plex address. Choose from the 20 city presets below. The wizard enables the city you choose. Tuners added later start disabled so you can check their channels before enabling them.
 
@@ -34,6 +34,8 @@ Guide locations are starting points for Plex setup. Check the station and local 
 [Start the Docker container](INSTALL.md#start-a-fresh-installation) or [install the desktop app](NATIVE.md).
 
 Open the first port in your range (39192 by default), sign in with `admin/admin`, and change the login. The setup wizard opens in **Status** on a fresh installation. Choose a city, enable its tuner, and import an authorised source list. Use the tuner address shown in the last step to add it in Plex. You can skip the wizard and reopen it from **Admin**. Add further cities under **Tuners**. An upgrade preserves saved tuners, their enabled state, and their channels.
+
+After **Finish setup**, Antennarr explains that finding working streams for every channel can take more than 24 hours. Choose **Open Sources** to add more accounts to the input queue and give channels more backup options.
 
 Removing a tuner frees its port immediately. The next tuner takes the lowest available slot and receives a new Plex device ID. Disabled tuners keep their slots.
 
@@ -75,12 +77,20 @@ All devices share the configured maximum outgoing streams and account/provider l
 
 Each profile owns its channels, aliases, exclusions, policies, and rosters. Accounts, source catalogues, and resource budgets remain shared. Each tuner has one preferred playback quality: Automatic, 720p, 1080p, or UHD (4K). Choosing or leaving UHD rebuilds that tuner’s rosters, or restores assignments saved within the last hour. Automatic, 720p, and 1080p exclude streams labelled UHD, Ultra HD, 4K, 8K, or 2160p/i. Imports, exports, clear, and reset actions apply only to the selected tuner. Disabling retains saved data, stops background work for that tuner, and blocks new sessions; existing sessions may finish. Removing is a separate confirmed action.
 
-Presets are versioned definitions copied when added. They contain no source accounts, passwords, or playable URLs, and an update does not overwrite your edits. A new market can be added through the preset registry and its own matching tests without creating another streaming engine or database. UK/US lookalikes with uncertain country evidence remain unassigned.
+Presets are versioned definitions copied when added. They contain no source accounts, passwords, or playable URLs, and an update does not overwrite your edits. A new market can be added through the preset registry and its own matching tests without creating another streaming engine or database. A shortened station name can match when its guide ID confirms the service and market. For example, the London tuner recognises a UK-labelled CNN feed with the guide ID `cnn.uk` as CNN International.
 
 Schema 8 is upgraded to 9 before workers start. Keep a manual pre-upgrade backup to return to 1.0; 1.0 cannot read the expanded format. Full manual backups preserve all tuner identities and channel data, but Docker environment variables, port mappings, and Plex’s own database remain separate.
 
+## Connect Jellyfin Live TV in 1.2
+
+1. In setup or **Tuners**, select the city and choose **Connect to Jellyfin**.
+2. In Jellyfin’s **Dashboard → Live TV**, add an **M3U Tuner** under tuner devices. Paste the playlist URL ending in `/playlist.m3u`.
+3. Add **XMLTV** under TV guide data providers. Paste the guide URL ending in `/guide.xml` from the same tuner and refresh the guide.
+
+Use addresses reachable from the Jellyfin server. The playlist and guide share persistent channel IDs. Repeat with the matching URL pair for each city you want to add.
+
 ## Account programme guides in 1.2
 
-Open **Tuners**, select the tuner, and filter its channels by **Missing guide** or **Conflicting listings**. Open a channel’s **Compare guide sources** to see the candidate stations, last successful update, and reason for a gap. Use **Find another guide station** to search by name or guide ID. Check the local edition and programme times before choosing **Pin station**.
+Open **Tuners**, select the tuner, and filter its channels by **Missing guide** or **Conflicting listings**. Open a channel’s **Compare guide sources** to see the candidate stations, last successful update, and reason for a gap. Use **Find another guide station** to search by name or guide ID. Check the local edition and programme times before choosing **Pin station**. Choose **Use automatic selection** to clear that station’s listings and let the next refresh repopulate the channel.
 
 Antennarr looks for listings in the subscriptions linked to the tuner. When none supply the station, open **Programme guide settings**, enter an authorised **External XMLTV URL**, choose **Save feed**, then **Refresh listings**. Existing valid listings remain available during an outage. The tuner’s `/guide.xml` exports the available programmes using the channel IDs in its M3U playlist.

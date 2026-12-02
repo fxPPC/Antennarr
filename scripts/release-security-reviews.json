@@ -2684,5 +2684,46 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.0-beta.2": {
+    "reviewed_on": "2026-12-02",
+    "decision": "The maintainer approved beta 2 only if the final Linux AMD64 and ARM64 scans contain exactly these four findings, with no scanner-listed fix, and all other release checks pass. Both preflight scans used the current Wolfi base, 37b0731176b6. Wolfi records fixes for the three glibc findings before the installed 2.44-r31. The FFmpeg 9.1 decoder issue requires reuse of a decoder context across users. Antennarr runs separate inspection processes and copies live video. Wolfi 9.1-r1 changes an iconv dependency and contains the same upstream code. The proposed upstream fix is still open. Publish both complete final reports.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/46941892310",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46942375089",
+      "https://packages.wolfi.dev/os/security.json",
+      "https://github.com/wolfi-dev/os/blob/ca21158da9e1/ffmpeg-9.1.yaml",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211",
+      "https://security-tracker.debian.org/tracker/CVE-2026-137076",
+      "https://github.com/fxPPC/Antennarr/blob/7a3515b/internal/media/sample.go",
+      "https://github.com/fxPPC/Antennarr/blob/7a3515b/internal/media/remux.go"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r0",
+        "severity": "Low"
+      }
+    ]
   }
 }

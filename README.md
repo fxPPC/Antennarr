@@ -2,11 +2,13 @@
 
 # Antennarr
 
-Bring your authorised IPTV streams into Plex Live TV & DVR. Pick a city, import your Xtream account list, and let Antennarr find and test feeds for each channel. Plex sees each lineup as an HDHomeRun-compatible tuner and supplies its programme guide and recordings.
+Bring authorised IPTV streams into Plex Live TV & DVR, or into Jellyfin Live TV with the 1.2 beta. Pick a city, import your account list, and let Antennarr find and test feeds for each channel.
 
-## Try Antennarr 1.2 beta 1
+## Try Antennarr 1.2 beta 2
 
-The beta adds Jellyfin Live TV and DVR, programme guides from your subscriptions, and MAC-based account lists. Use `antennarr/antennarr:v1.2.0-beta.1` on Linux, or download the installer for your Mac or Windows processor. Back up your data before upgrading. [Beta downloads and release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.1)
+Each tuner provides an M3U playlist and an account-sourced XMLTV programme guide for Jellyfin. The channel list shows what is on now and next, which feeds work, and where listings are missing. Beta 2 improves city station matching and requests longer schedules from subscriptions.
+
+Use `antennarr/antennarr:v1.2.0-beta.2` for Linux AMD64 or ARM64. Back up your data before upgrading. [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) · [Beta release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
 
 ## Get Antennarr 1.1.2
 

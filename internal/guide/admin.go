@@ -74,7 +74,7 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 	if e != nil {
 		return e
 	}
-	if candidate != "" && candidate != previous {
+	if candidate != previous {
 		var snap snapshot
 		if e = json.Unmarshal([]byte(raw), &snap); e != nil {
 			return e
@@ -86,15 +86,15 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 				break
 			}
 		}
-		if !found {
+		if candidate != "" && !found {
 			var match int
 			e = tx.QueryRowContext(ctx, tunerStations+"SELECT 1 FROM stations WHERE id=?2 LIMIT 1", profile, candidate).Scan(&match)
 			if e != nil {
 				return errors.New("station is unavailable on this tuner")
 			}
 		}
-		// An explicit station change invalidates the previous station's
-		// listings immediately, including slots the new guide does not cover.
+		// Changing stations or returning to automatic selection invalidates
+		// the previous station's listings, including uncovered timeslots.
 		snap.Schedule = nil
 		snap.Conflict = false
 		snap.Checked = 0
@@ -104,6 +104,7 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		snap.ExtendedPending = false
 		snap.ShortChecked = 0
 		snap.LastStream = 0
+		snap.TriedStreams = nil
 		data, err := json.Marshal(snap)
 		if err != nil {
 			return err
@@ -192,7 +193,7 @@ func (s *Service) Programmes(ctx context.Context, profile string) (map[string][]
 	return out, err
 }
 func currentCandidate(c Candidate, now int64) Candidate {
-	c = removeCandidateNotices(c)
+	c = cleanCandidate(c)
 	var rows []Programme
 	if c.Now != nil {
 		rows = append(rows, *c.Now)

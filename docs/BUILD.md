@@ -1,9 +1,9 @@
 # Build Antennarr
 
-Use the same tag on each build machine. The commands below build v1.2.0-beta.1. Keep build output outside the checkout so it stays out of the Docker build context.
+Use the same tag on each build machine. The commands below build v1.2.0-beta.2. Keep build output outside the checkout so it stays out of the Docker build context.
 
 ```sh
-git clone --branch v1.2.0-beta.1 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.0-beta.2 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -38,44 +38,51 @@ sh packaging/test-runtime-media.sh
 
 The release workflow records the manifest digest of each tested architecture, scans each candidate, and publishes their multi-platform image. Each release gets a version tag. The `testing` tag follows published previews. Stable 1.1.2 is tagged `v1.1.2`, `1.1`, and `latest`. [Release procedure](RELEASING.md)
 
-## macOS disk image
+## Universal macOS disk image
 
-Use a Mac with Xcode Command Line Tools, make, curl, and xz-capable tar. Install NASM for Intel builds. CI builds on macOS 15 and tests the installed app on macOS 15 and 26 on both Apple silicon and Intel. Set the target to `macos-arm64` or `macos-amd64` to match the Mac running the test.
-
-```sh
-target=macos-arm64
-sh packaging/build-native-media.sh "$target" "$out/$target/media"
-python3 packaging/build-native.py "$version" "$out/downloads" \
-  --target "$target" --media-dir "$out/$target/media"
-python3 packaging/test-native.py "$out/downloads/antennarr-$version-$target.dmg"
-```
-
-The public download is the DMG. The test mounts it read-only, copies the app, ejects the image, and runs the installed copy with its bundled FFmpeg and FFprobe.
-
-## Windows installer
-
-Build the Windows payload on Ubuntu 24.04 x86-64 with make, curl, and xz-capable tar. Install NASM for the x64 target. The media script downloads LLVM-MinGW 20261117 and verifies its SHA-256. Run once for `windows-amd64` and once for `windows-arm64`, using a separate output directory for each build.
+Build the two native inputs from the same tag. Use an Apple silicon Mac for `macos-arm64` and an Intel Mac for `macos-amd64`. Both need Xcode Command Line Tools, make, curl, and xz-capable tar. The Intel build also needs NASM. Run this on each Mac with its matching target.
 
 ```sh
-target=windows-amd64
+target=macos-arm64  # use macos-amd64 on Intel
 sh packaging/build-native-media.sh "$target" "$out/$target/media"
 python3 packaging/build-native.py "$version" "$out/downloads" \
   --target "$target" --media-dir "$out/$target/media"
 ```
 
-Copy the ZIP into `downloads` on Windows. From the same tagged checkout, run PowerShell with the matching architecture. CI compiles both installers on Windows Server 2025. The script verifies and unpacks Inno Setup 6.7.3 into a temporary directory and prints the final installer's SHA-256.
+Collect both input disk images in one directory on a Mac. The universal builder combines the native Antennarr, FFmpeg, and FFprobe binaries for both processors into one app. Test the same final disk image on each architecture.
+
+```sh
+python3 packaging/build-macos-universal.py "$version" "$out/downloads" "$out/release"
+python3 packaging/test-native.py "$out/release/antennarr-$version-macos-universal.dmg"
+```
+
+The test mounts the disk image, copies the app, ejects the image, and exercises the installed copy. Add `--previous-macos-dmg PATH` with an earlier single-architecture installer to check an upgrade. CI covers macOS 15 and 26.
+
+## Windows installer for x64 and ARM64
+
+Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261117 and verifies its SHA-256.
+
+```sh
+for target in windows-amd64 windows-arm64; do
+  sh packaging/build-native-media.sh "$target" "$out/$target/media"
+  python3 packaging/build-native.py "$version" "$out/downloads" \
+    --target "$target" --media-dir "$out/$target/media"
+done
+```
+
+Copy both ZIPs into `downloads` on Windows. From the same tagged checkout, use PowerShell to compile one installer. The build script verifies and unpacks Inno Setup 6.7.3 and prints the installer’s SHA-256.
 
 ```powershell
 $version = git describe --tags --exact-match
-$arch = 'amd64'  # use arm64 for the ARM64 payload
-./packaging/build-windows-installer.ps1 -Version $version -Arch $arch `
-  -PayloadZip "downloads/antennarr-$version-windows-$arch.zip" -OutputDir installers
+./packaging/build-windows-installer.ps1 -Version $version `
+  -Amd64PayloadZip "downloads/antennarr-$version-windows-amd64.zip" `
+  -Arm64PayloadZip "downloads/antennarr-$version-windows-arm64.zip" -OutputDir installers
 ```
 
-Test the resulting installer on Windows with a clean user profile and the matching CPU. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
+Test the same installer on native x64 and ARM64 Windows. It selects the matching payload at install time. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
 
 ```powershell
-python packaging/test-native.py "installers/antennarr-$version-windows-$arch-setup.exe"
+python packaging/test-native.py "installers/antennarr-$version-windows-universal-setup.exe"
 ```
 
 The desktop tests play generated audio and video through the tuner, exercise the native menu, and verify saved settings after restart. The Windows test also uninstalls the app and checks that its data survives. GitHub-hosted installer tests set `ANTENNARR_TEST_FIREWALL=1` to exercise the platform firewall on disposable machines. [Native build and test workflow](../.github/workflows/native-downloads.yml)
