@@ -9,6 +9,9 @@ const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined, headless:true});
 const viewportSizes = [{width:1280,height:900},{width:375,height:812}];
+const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
+  ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
+  : null;
 
 async function run(viewport) {
   const page = await browser.newPage({viewport});
@@ -89,10 +92,7 @@ async function run(viewport) {
   assert.equal(setup.state,'complete');
   const dismiss = completion.getByRole('button',{name:'Got it'});
   assert.equal(await dismiss.evaluate(e=>document.activeElement===e),true);
-  if (process.env.ANTENNARR_UI_SCREENSHOTS) {
-    await mkdir(process.env.ANTENNARR_UI_SCREENSHOTS,{recursive:true});
-    await completion.screenshot({path:join(process.env.ANTENNARR_UI_SCREENSHOTS,'setup-complete-'+viewport.width+'.png')});
-  }
+  if (imageDir) await completion.screenshot({path:join(imageDir,'setup-complete-'+viewport.width+'.png')});
   await completion.getByRole('link',{name:'Open Sources'}).click();
   await page.locator('#source-import textarea').waitFor();
   assert.equal(new URL(page.url()).hash,'#input');
@@ -286,10 +286,6 @@ async function runReal(admin) {
     await tuner.getByText('Guide refresh requested.').waitFor();
     await row.locator(':scope > summary').click();
     await tuner.getByText('Programme guide settings',{exact:true}).click();
-    const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
-      ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
-      : null;
-    if (imageDir) await mkdir(imageDir,{recursive:true});
     for(const size of viewportSizes) {
       await page.setViewportSize(size);
       await tuner.getByRole('button',{name:'Connect to Jellyfin'}).scrollIntoViewIfNeeded();
@@ -303,6 +299,7 @@ async function runReal(admin) {
 
 const server = process.argv[2] === '--server' ? process.argv[3] : '';
 try {
+  if (imageDir) await mkdir(imageDir,{recursive:true});
   if (server) await runReal(server);
   else for(const viewport of viewportSizes) await run(viewport);
 } finally { await browser.close(); }
