@@ -43,7 +43,7 @@ func (in *inputs) addStationHints(hints []catalog.GuideStationHint) {
 	}
 }
 
-var otherCallsign = regexp.MustCompile(`^[KW][A-Z]{2,3}$`)
+var otherCallsign = regexp.MustCompile(`(?i)^[kw][a-z]{2,3}$`)
 
 func confirmsCallsign(st *station, ch catalog.Channel) bool {
 	if st == nil || st.namesTruncated || len(st.names) == 0 {

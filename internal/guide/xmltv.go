@@ -257,7 +257,11 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 				}
 				if st := get(x.ID); st != nil {
 					for _, name := range x.Names {
-						v := bounded(name, 256)
+						v := strings.TrimSpace(name)
+						if len(v) > 256 {
+							st.namesTruncated = true
+							continue
+						}
 						if v == "" || slices.Contains(st.names, v) {
 							continue
 						}

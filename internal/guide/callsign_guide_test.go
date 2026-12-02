@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,11 +67,14 @@ func TestConfiguredCallsignUsesOnlyItsOwnSubscribedListings(t *testing.T) {
 		{"pbswnjb.us", "US| PBS WNJB New Jersey", false},
 		{"wnet.us", "NY | New York PBS WLIW", false},
 		{"wnet.us", "PBS (WNET) / PBS (WLIW)", false},
+		{"wnet.us", "PBS (WNET) / PBS (wliw)", false},
+		{"wnet.us", "PBS (WnEt) / PBS (WliW)", false},
 		{"wliw.us", "NY | New York PBS WNET", false},
 		{"wnet.us", "US| PBS WNET Kids", false},
 		{"wnet2.us", "US| PBS WNET", false},
 		{"pbs.us", "US| PBS WNET", false},
 		{"wnet.uk", "UK | WNET", false},
+		{"wnet.us", "UK | PBS WNET", false},
 	} {
 		t.Run(tc.id+"/"+tc.name, func(t *testing.T) {
 			now := time.Now().UTC()
@@ -88,6 +92,7 @@ func TestConflictingCallsignDescriptorsAreOrderIndependent(t *testing.T) {
 		{"PBS (KBIN) Omaha Nebraska", "PBS 13 (WNET) New York"},
 		{"PBS 13 (WNET) New York", "PBS (KBIN) Omaha Nebraska"},
 		{"PBS 13 (WNET) New York", "PBS WNET Kids"},
+		{"PBS 13 (WNET) New York", "PBS (KBIN) " + strings.Repeat("x", 256)},
 	} {
 		now := time.Now().UTC()
 		raw := fmt.Sprintf(`<tv><channel id="pbs13wnet.us"><display-name>%s</display-name></channel><channel id="pbs13wnet.us"><display-name>%s</display-name></channel><programme channel="pbs13wnet.us" start="%s" stop="%s"><title>Unknown affiliate</title></programme></tv>`, names[0], names[1], now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700"))
@@ -101,5 +106,17 @@ func TestConfiguredCallsignRequiresCompleteDisplayNames(t *testing.T) {
 	st := &station{id: "wnet.us", names: []string{"PBS WNET"}, namesTruncated: true}
 	if confirmsCallsign(st, catalog.Channel{Name: "PBS", Station: "WNET", Region: "US"}) {
 		t.Fatal("truncated names corroborated the station")
+	}
+}
+
+func TestProviderLocalHintCanVetoConfiguredCallsign(t *testing.T) {
+	ch := catalog.Channel{ID: "ny", Name: "PBS", Station: "WNET", Region: "US"}
+	in := inputs{channels: map[string]*channelInput{"ny": {ch: ch}},
+		callsignIDs: map[string]map[string][]string{"primary": {"wnet.us": {"ny"}}},
+		localIDs:    map[stationHintKey][]string{{"provider.example", "primary", "wnet.us"}: {"other"}},
+	}
+	st := &station{id: "wnet.us", names: []string{"NY | PBS WNET"}}
+	if ids := in.stationTargets("provider.example", "primary", st.id, st); len(ids) != 0 {
+		t.Fatalf("conflicting local guide assignment was overridden: %v", ids)
 	}
 }
