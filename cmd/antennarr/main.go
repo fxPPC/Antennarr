@@ -191,7 +191,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		eng.Copy = engine.FixtureCopy(binary, env("ANTENNARR_FIXTURES", "/opt/antennarr/fixtures"), eng.Copy)
 	}
 	fixture := stream.FixtureRunner(binary, env("ANTENNARR_FIXTURES", "/opt/antennarr/fixtures"))
-	m = stream.New(c.Settings.MaxOutgoingStreams, time.Duration(c.GraceSeconds)*time.Second, func(ctx context.Context, id string, emit func([]byte)) error {
+	m = stream.NewTransport(c.Settings.MaxOutgoingStreams, time.Duration(c.GraceSeconds)*time.Second, func(ctx context.Context, id string, emit func([]byte)) error {
 		if id == "720" && os.Getenv("ANTENNARR_TEST_FAILOVER") == "1" {
 			return eng.Run(ctx, "test-1", emit)
 		}
