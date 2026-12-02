@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -94,42 +95,67 @@ func (a *PortalAccount) NormaliseListRecord() error {
 		if strings.HasSuffix(strings.TrimRight(p.Path, "/"), "/server/tools/m3u.php") {
 			return errors.New("use subscriber REST credentials for the portal-wide export")
 		}
-		if a.Username != "" && !strings.EqualFold(u.Host, p.Host) {
+		if a.Username != "" && !sameSubscriberOrigin(u, p) {
 			return errors.New("subscriber credentials may only be sent to the configured portal host")
 		}
 	}
 	return nil
 }
 
+// HTTPS with an explicit default port is the same subscriber origin. Other
+// port numbers, schemes, and hosts require their own explicit authorisation.
+func sameSubscriberOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil || a.Scheme != "https" || b.Scheme != "https" || !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if u.Port() == "" {
+			return "443"
+		}
+		return u.Port()
+	}
+	return port(a) == port(b)
+}
+
 func (a PortalAccount) read(ctx context.Context, client *http.Client, endpoint string) ([]byte, *url.URL, error) {
 	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || netguard.URL(u) != nil {
+	if err != nil || u.Scheme != "https" || u.User != nil || netguard.URL(u) != nil {
 		return nil, nil, errors.New("invalid portal destination")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, nil, errors.New("invalid portal request")
+	portal, err := url.Parse(a.PortalURL)
+	if err != nil || (!sameSubscriberOrigin(portal, u) && (a.Username != "" || endpoint != a.PlaylistURL)) {
+		return nil, nil, errors.New("destination outside the subscriber account")
 	}
+	headers := make(http.Header)
+	headers.Set("User-Agent", "Antennarr (subscriber playlist client)")
 	if a.Username != "" {
-		req.SetBasicAuth(a.Username, a.Password)
+		auth := base64.StdEncoding.EncodeToString([]byte(a.Username + ":" + a.Password))
+		headers.Set("Authorization", "Basic "+auth)
 	}
-	req.Header.Set("User-Agent", "Antennarr (subscriber playlist client)")
-	// Credentials and signed URLs are scoped to the explicitly configured origin.
-	finalURL := u
+	// Keep the guarded, moderated transport from the caller. A default
+	// client would otherwise consult system proxies and resolve at dial time.
 	httpClient := *client
+	if httpClient.Transport == nil || httpClient.Transport == http.DefaultTransport {
+		httpClient.Transport = netguard.Client(client.Timeout).Transport
+	}
+	original := client.CheckRedirect
+	finalURL := u
 	httpClient.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 3 || r.URL.Scheme != "https" || !strings.EqualFold(r.URL.Host, u.Host) || r.URL.User != nil || netguard.URL(r.URL) != nil {
+		if len(via) >= 3 || !sameSubscriberOrigin(u, r.URL) || r.URL.User != nil || netguard.URL(r.URL) != nil {
 			return errors.New("portal redirected outside its configured origin")
+		}
+		r.Header.Del("Referer")
+		if original != nil {
+			if err := original(r, via); err != nil {
+				return err
+			}
 		}
 		finalURL = r.URL
 		return nil
 	}
-	resp, err := httpClient.Do(req)
+	resp, err := netguard.RequestWithHeaders(ctx, &httpClient, http.MethodGet, endpoint, headers)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		return nil, nil, errors.New("portal request failed")
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {

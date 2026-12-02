@@ -85,6 +85,12 @@ func Client(timeout time.Duration) *http.Client {
 // public-IP-pinned transport and redirect checks; injected transports are used
 // only by trusted composition code and controlled fixtures.
 func Request(ctx context.Context, client *http.Client, method, raw string) (*http.Response, error) {
+	return RequestWithHeaders(ctx, client, method, raw, nil)
+}
+
+// RequestWithHeaders applies the same destination, transfer and error handling
+// to requests with subscriber-specific headers. The caller sets redirect scope.
+func RequestWithHeaders(ctx context.Context, client *http.Client, method, raw string, headers http.Header) (*http.Response, error) {
 	u, e := url.Parse(raw)
 	if e != nil || URL(u) != nil {
 		return nil, errors.New("source URL blocked")
@@ -93,7 +99,12 @@ func Request(ctx context.Context, client *http.Client, method, raw string) (*htt
 	if e != nil {
 		return nil, errors.New("invalid source request")
 	}
-	r.Header.Set("User-Agent", "Antennarr/0.1 (authorised source client)")
+	if len(headers) > 0 {
+		r.Header = headers.Clone()
+	}
+	if r.Header.Get("User-Agent") == "" {
+		r.Header.Set("User-Agent", "Antennarr/0.1 (authorised source client)")
+	}
 	response, e := client.Do(r)
 	if e != nil {
 		if ctx.Err() != nil {
