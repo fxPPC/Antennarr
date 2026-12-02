@@ -124,3 +124,46 @@ func TestCoverageVacanciesArePerChannelNotNetSurplus(t *testing.T) {
 		t.Fatal("surplus hid an unfilled channel", v, err)
 	}
 }
+
+func TestMonitorDistinguishesProviderCooldownAndAccountCapacity(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, src := range []string{"shared.example/live/one/p/1.ts", "shared.example/live/two/p/2.ts", "busy.example/live/three/p/3.ts", "paced.example/live/four/p/4.ts"} {
+		v, err := ingest.FromURL("https://"+src, "Fixture", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.Import([]ingest.Entry{v}, "fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Unix()
+	for _, q := range []string{
+		"UPDATE accounts SET last_check=?,last_failure_kind='full_connections' WHERE provider='busy.example'",
+		"INSERT INTO provider_rates(provider,blocked_until) VALUES('shared.example',(?+60)*1000)",
+		"INSERT INTO provider_rates(provider,next_api) VALUES('paced.example',(?+60)*1000)",
+	} {
+		if _, err = s.DB.Exec(q, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		at                                int64
+		accounts, providers, busy, access int
+		retry                             int64
+	}{
+		{now, 2, 1, 1, 1, (now + 60) * 1000}, {now + 60, 0, 0, 1, 3, 0}, {now + 3600, 0, 0, 0, 3, 0},
+	} {
+		m, err := s.MonitorSummary(context.Background(), tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := m.Queue
+		if q.Resting != tc.accounts || q.RestingProviders != tc.providers || q.CapacityWait != tc.busy || q.Access != tc.access || q.NextProviderRetry != tc.retry {
+			t.Fatalf("at %d: %+v", tc.at-now, q)
+		}
+	}
+}

@@ -20,12 +20,15 @@ type CoverageSnapshot struct {
 	Overdue   int `json:"overdue"`
 }
 type QueueSnapshot struct {
-	Access    int `json:"access"`
-	Discovery int `json:"discovery"`
-	Available int `json:"available"`
-	Resting   int `json:"resting"`
-	InRosters int `json:"in_rosters"`
-	Streams   int `json:"streams"`
+	Access            int   `json:"access"`
+	Discovery         int   `json:"discovery"`
+	Available         int   `json:"available"`
+	Resting           int   `json:"resting"`
+	RestingProviders  int   `json:"resting_providers"`
+	NextProviderRetry int64 `json:"next_provider_retry_ms"`
+	CapacityWait      int   `json:"capacity_wait"`
+	InRosters         int   `json:"in_rosters"`
+	Streams           int   `json:"streams"`
 }
 type ProgressSnapshot struct {
 	Successful    int   `json:"successful"`
@@ -104,14 +107,27 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 		return out, e
 	}
 	// Each eligible account belongs to exactly one stage; streams are a separate unit.
-	rows, e = tx.QueryContext(ctx, `SELECT CASE WHEN EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id) THEN 'roster' WHEN EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND p.blocked_until>?) THEN 'resting' WHEN kind='xtream' AND last_check=0 THEN 'access' WHEN kind='xtream' AND catalogue_checked=0 THEN 'discovery' ELSE 'available' END,count(*) FROM accounts a WHERE state NOT IN ('inactive','retired','manually_blocked') GROUP BY 1`, now*1000)
+	rows, e = tx.QueryContext(ctx, `WITH stages AS (
+ SELECT a.rate_key,p.blocked_until,CASE
+  WHEN EXISTS (SELECT 1 FROM roster r WHERE r.account_id=a.id) THEN 'roster'
+  WHEN p.blocked_until>? THEN 'resting'
+  WHEN a.kind='xtream' AND a.last_failure_kind='full_connections'
+   AND coalesce(nullif(a.next_check,0),a.last_check+3600)>? THEN 'capacity'
+  WHEN a.kind='xtream' AND a.last_check=0 THEN 'access'
+  WHEN a.kind='xtream' AND a.catalogue_checked=0 THEN 'discovery'
+  ELSE 'available' END AS stage
+ FROM accounts a LEFT JOIN provider_rates p ON p.provider=a.rate_key
+ WHERE a.state NOT IN ('inactive','retired','manually_blocked')
+) SELECT stage,count(*),count(DISTINCT CASE WHEN stage='resting' THEN rate_key END),
+ coalesce(min(CASE WHEN stage='resting' THEN blocked_until END),0) FROM stages GROUP BY stage`, now*1000, now)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var k string
-		var n int
-		if e = rows.Scan(&k, &n); e != nil {
+		var n, providers int
+		var retry int64
+		if e = rows.Scan(&k, &n, &providers, &retry); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -122,6 +138,10 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 			out.Queue.Access = n
 		case "resting":
 			out.Queue.Resting = n
+			out.Queue.RestingProviders = providers
+			out.Queue.NextProviderRetry = retry
+		case "capacity":
+			out.Queue.CapacityWait = n
 		case "discovery":
 			out.Queue.Discovery = n
 		case "available":
@@ -144,7 +164,10 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 		{`SELECT coalesce(max(catalogue_checked),0),coalesce(max(last_check),0) FROM accounts`, nil, []any{&out.Progress.LastDiscovery, &out.Progress.LastAccess}},
 		{`SELECT coalesce(sum(kind='roster_added'),0),coalesce(sum(kind='roster_removed'),0) FROM events WHERE happened>?`, []any{now - 3600}, []any{&out.Progress.Added, &out.Progress.Removed}},
 		{`SELECT coalesce((SELECT next_probe FROM provider_rates WHERE provider='*'),0)`, nil, []any{&out.NextProbe}},
-		{`SELECT count(*) FROM accounts a WHERE kind='xtream' AND state NOT IN ('inactive','retired','manually_blocked') AND catalogue_checked=0 AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_api,p.blocked_until)>?)`, []any{now * 1000}, []any{&out.EligibleDiscovery}},
+		{`SELECT count(*) FROM accounts a WHERE kind='xtream' AND state NOT IN ('inactive','retired','manually_blocked') AND catalogue_checked=0
+ AND (a.last_failure_kind!='full_connections' OR coalesce(nullif(a.next_check,0),a.last_check+3600)<=?)
+ AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='account' AND l.resource=a.id AND l.until>?)
+ AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_api,p.blocked_until)>?)`, []any{now, now, now * 1000}, []any{&out.EligibleDiscovery}},
 		{`SELECT coalesce(min(max(p.next_api,p.blocked_until)),0) FROM accounts a JOIN provider_rates p ON p.provider=a.rate_key WHERE kind='xtream' AND state NOT IN ('inactive','retired','manually_blocked') AND catalogue_checked=0`, nil, []any{&out.NextDiscovery}},
 	}
 	for _, q := range queries {
