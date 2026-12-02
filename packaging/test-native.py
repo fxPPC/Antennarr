@@ -346,6 +346,7 @@ def check_native_files(package, executables, arch):
 def firewall_state():
     script = """
         $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $p = New-Object -ComObject HNetCfg.FwPolicy2
         $rule = $null
         try {
@@ -358,7 +359,7 @@ def firewall_state():
         @{privateEnabled=$p.FirewallEnabled(2); activeProfiles=$p.CurrentProfileTypes; rule=$rule} | ConvertTo-Json -Compress -Depth 3
     """
     out = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  text=True, timeout=60)
+                                  encoding="utf-8", timeout=60)
     return json.loads(out)
 
 
