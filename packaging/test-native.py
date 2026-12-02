@@ -361,9 +361,15 @@ def firewall_state():
         }
         @{privateEnabled=$p.FirewallEnabled(2); activeProfiles=$p.CurrentProfileTypes; rule=$rule} | ConvertTo-Json -Compress -Depth 3
     """
-    out = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  encoding="utf-8", timeout=60)
-    return json.loads(out)
+    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
+    for attempt in range(2):
+        try:
+            return json.loads(subprocess.check_output(command, encoding="utf-8", timeout=60))
+        except subprocess.TimeoutExpired as error:
+            # check_output kills and waits for PowerShell before another read can start.
+            if attempt == 1:
+                raise RuntimeError("Windows firewall state query timed out twice.") from error
+            print(f"Windows firewall state query timed out after {error.timeout}s. Retrying once.", flush=True)
 
 
 def firewall_requested():

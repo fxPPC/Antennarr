@@ -26,6 +26,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: test -z "$(gofmt -l cmd internal)"
       - run: python3 packaging/test-native-publishing.py
+      - run: python3 packaging/test-native-windows-firewall.py
       - run: python3 scripts/test-release-policy.py
       - run: python3 scripts/test-sync-docker-latest.py
       - run: python3 scripts/test-image-vulnerabilities.py
