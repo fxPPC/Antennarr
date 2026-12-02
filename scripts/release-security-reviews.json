@@ -2546,7 +2546,7 @@
   },
   "v1.2.0-alpha.2": {
     "reviewed_on": "2026-11-27",
-    "decision": "Linux ARM64 only. The v1.1.0 runtime inputs remain locked to the signed Wolfi glibc 2.44-r29 ARM64 APK (SHA-256 80c3e195b50c63ea5bb4f4bf70bcbb7ddb2eef6940e5c2bc0c5271d2d447a8bb). Its recipe pins upstream commit c7f65355ebd788c705ef6dddd6030bab679f7791, containing the fixes for CVE-2026-100290, CVE-2026-115819, CVE-2026-121758, and CVE-2026-126765. CVE-2026-124024 requires the IBM1390 or IBM1399 conversion module. The alpha 2 candidate must match the signed APK\u2019s libc and contain no converter modules. Publish only after fresh runtime verification and a fresh exact scan of the tested image. Any changed findings or reported fixes require further review.",
+    "decision": "Linux ARM64 only. The v1.1.0 runtime inputs remain locked to the signed Wolfi glibc 2.44-r29 ARM64 APK (SHA-256 80c3e195b50c63ea5bb4f4bf70bcbb7ddb2eef6940e5c2bc0c5271d2d447a8bb). Its recipe pins upstream commit c7f65355ebd788c705ef6dddd6030bab679f7791, containing the fixes for CVE-2026-100290, CVE-2026-115819, CVE-2026-121758, and CVE-2026-126765. CVE-2026-124024 requires the IBM1390 or IBM1399 conversion module. The alpha 2 candidate must match the signed APK’s libc and contain no converter modules. Publish only after fresh runtime verification and a fresh exact scan of the tested image. Any changed findings or reported fixes require further review.",
     "references": [
       "https://lore-kernel.gnuweeb.org/all/20261126174957.3194898-1-peter@korsgaard.com/T/",
       "https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/124xxx/CVE-2026-124024.json",
@@ -2681,6 +2681,47 @@
         "id": "CVE-2026-126765",
         "package": "glibc-2.44",
         "version": "2.44-r31",
+        "severity": "Low"
+      }
+    ]
+  },
+  "v1.2.0-beta.2": {
+    "reviewed_on": "2026-12-02",
+    "decision": "The maintainer approved beta 2 only if the final Linux AMD64 and ARM64 scans contain exactly these four findings, with no scanner-listed fix, and all other release checks pass. Both preflight scans used the current Wolfi base, 37b0731176b6. Wolfi records fixes for the three glibc findings before the installed 2.44-r31. The FFmpeg 9.1 decoder issue requires reuse of a decoder context across users. Antennarr runs separate inspection processes and copies live video. Wolfi 9.1-r1 changes an iconv dependency and contains the same upstream code. The proposed upstream fix is still open. Publish both complete final reports.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/46941892310",
+      "https://github.com/fxPPC/Antennarr/actions/runs/46942375089",
+      "https://packages.wolfi.dev/os/security.json",
+      "https://github.com/wolfi-dev/os/blob/ca21158da9e1/ffmpeg-9.1.yaml",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211",
+      "https://security-tracker.debian.org/tracker/CVE-2026-137076",
+      "https://github.com/fxPPC/Antennarr/blob/7a3515b/internal/media/sample.go",
+      "https://github.com/fxPPC/Antennarr/blob/7a3515b/internal/media/remux.go"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r0",
         "severity": "Low"
       }
     ]
