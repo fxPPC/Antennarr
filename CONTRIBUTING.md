@@ -37,6 +37,8 @@ Use `gofmt`, British English in UI/docs, and small changes with focused tests. I
 
 ## Submit a pull request
 
-Branch from `main` for fixes and features. The `release/1.0` branch preserves v1.0.9, the final US-only release. Follow the [versioning contract](docs/VERSIONING.md) and [1.1 acceptance checks](docs/V1.1-PLAN.md). Explain the problem and resulting behaviour, and record what was actually tested. Update relevant documentation and include screenshots for visible changes. Discuss substantial architecture or data-format changes first. Maintainers squash merges; release publication is a separate, manually approved action.
+Open development pull requests against `main` and stable backports against `stable`. GitHub deletes merged branches automatically. If a combined PR ships several fixes, verify which changes landed, link the combined PR from each superseded PR, then close those PRs and delete their branches.
+
+Follow the [versioning contract](docs/VERSIONING.md) and [1.1 acceptance checks](docs/V1.1-PLAN.md). Explain the problem and resulting behaviour, and record what was actually tested. Update relevant documentation and include screenshots for visible changes. Discuss substantial architecture or data-format changes first. Maintainers squash merges. Publishing a release requires separate approval.
 
 Dependabot updates targeting `main` automatically enable squash auto-merge, including major-version updates. The existing branch rules still require an up-to-date branch, source/media checks, and CodeQL before merging. Dependabot checks each weekday and performs its own automatic rebasing; stale PRs may wait for its next scheduled check. Failed checks require repair; the automation never bypasses them. It handles PR metadata only and never runs dependency code with write permissions. Builds from `main` include updates after they merge; published versions remain immutable, and release publication stays manual.

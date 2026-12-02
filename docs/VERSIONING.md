@@ -30,10 +30,9 @@ These are release acceptance requirements. They are not implemented or proven me
 
 ## Branches and support
 
-- `main` develops the next/current minor line, identified by `RELEASE_LINE`.
-- `release/1.0` preserves the final 1.0 release, v1.0.9. New fixes and features go to 1.1.
-- Feature branches and pull requests target the appropriate line. Both lines run source checks.
-- The 1.0 downloads remain available for existing installations.
+- `main` is the default development branch. New features and prereleases go here.
+- `stable` maintains the current stable line. Backport applicable fixes from `main` by pull request. To start a new stable line, bring the tested development changes into `stable` and update its release version there.
+- Both branches run source checks. Use short-lived branches for pull requests and version tags for past releases, including the final 1.0 release, `v1.0.9`.
 
 ## Release tags
 

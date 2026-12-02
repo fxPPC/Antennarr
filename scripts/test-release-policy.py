@@ -25,18 +25,18 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_maintenance_continues_after_next_minor(self):
         history = [released("v1.0.4"), released("v1.1.0")]
-        result = policy.plan("v1.0.5", "refs/heads/release/1.0", "1.0", history)
+        result = policy.plan("v1.0.5", "refs/heads/stable", "1.0", history)
         self.assertEqual(result["minor_tag"], "1.0")
         self.assertFalse(result["promote_latest"])
         with self.assertRaises(ValueError):
-            policy.plan("v1.0.5", "refs/heads/release/1.0", "1.0", history, True)
+            policy.plan("v1.0.5", "refs/heads/stable", "1.0", history, True)
 
     def test_highest_stable_is_promoted_automatically(self):
         history = [released("v1.0.9"), released("v1.1.0-rc.2", prerelease=True)]
-        self.assertTrue(policy.plan("v1.1.0", "refs/heads/main", "1.1", history)["promote_latest"])
-        self.assertTrue(policy.plan("v1.1.0", "refs/heads/main", "1.1", history, True)["promote_latest"])
+        self.assertTrue(policy.plan("v1.1.0", "refs/heads/stable", "1.1", history)["promote_latest"])
+        self.assertTrue(policy.plan("v1.1.0", "refs/heads/stable", "1.1", history, True)["promote_latest"])
         history += [released("v1.1.0"), released("v1.2.0-alpha.3", prerelease=True)]
-        self.assertTrue(policy.plan("v1.1.1", "refs/heads/main", "1.1", history)["promote_latest"])
+        self.assertTrue(policy.plan("v1.1.1", "refs/heads/stable", "1.1", history)["promote_latest"])
 
     def test_published_latest_uses_numeric_stable_versions(self):
         history = [released("v1.1.9"), released("v1.1.10"), released("v1.2.0-alpha.3"),
@@ -48,10 +48,12 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_rejects_wrong_branch_line_and_noncanonical_versions(self):
         for version, ref, line in [
-            ("v1.1.0", "refs/heads/release/1.0", "1.1"),
+            ("v1.1.0", "refs/heads/main", "1.1"),
+            ("v1.1.0", "refs/heads/release/1.1", "1.1"),
+            ("v1.1.0-beta.1", "refs/heads/stable", "1.1"),
             ("v1.1.0", "refs/heads/feature", "1.1"),
-            ("v1.0.4", "refs/heads/main", "1.1"),
-            ("v1.01.0", "refs/heads/main", "1.1"),
+            ("v1.0.4", "refs/heads/stable", "1.1"),
+            ("v1.01.0", "refs/heads/stable", "1.1"),
             ("v1.1.0-beta.01", "refs/heads/main", "1.1"),
             ("v1.1.0-beta.1", "refs/heads/release/1.1", "1.1"),
         ]:
@@ -62,7 +64,7 @@ class ReleasePolicyTests(unittest.TestCase):
         history = [released("v1.0.5"), released("v1.1.0")]
         for version in ("v1.0.5", "v1.0.4"):
             with self.assertRaises(ValueError):
-                policy.plan(version, "refs/heads/release/1.0", "1.0", history)
+                policy.plan(version, "refs/heads/stable", "1.0", history)
         with self.assertRaises(ValueError):
             policy.plan("v1.1.0-beta.1", "refs/heads/main", "1.1", [released("v1.1.0-beta.1", prerelease=True)])
 
@@ -71,11 +73,12 @@ class ReleasePolicyTests(unittest.TestCase):
                               ("v1.1.0-alpha.8", False), ("v1.0.9", False),
                               ("v1.2.0-beta.1", True), ("v1.2.0-beta.2", True), ("v1.2.0", True), ("v1.2.0-alpha.4", False)):
             with self.subTest(tag=tag):
-                result = policy.plan(tag, "refs/heads/main", tag[1:4], [])
+                branch = "main" if "-" in tag else "stable"
+                result = policy.plan(tag, f"refs/heads/{branch}", tag[1:4], [])
                 self.assertEqual(result["native_apps"], expected)
 
     def test_numeric_precedence(self):
-        result = policy.plan("v1.10.0", "refs/heads/main", "1.10", [released("v1.9.9")], True)
+        result = policy.plan("v1.10.0", "refs/heads/stable", "1.10", [released("v1.9.9")], True)
         self.assertTrue(result["promote_latest"])
 
     def test_mislabelled_release_is_rejected(self):
