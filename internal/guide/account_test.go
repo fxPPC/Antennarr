@@ -482,3 +482,41 @@ func TestMappedGuideRequiresCurrentVerifiedStreamAndAccount(t *testing.T) {
 		t.Fatal("ignored withdrawn mapping")
 	}
 }
+
+func TestFullProviderLeavesStationRequestsForOtherTuners(t *testing.T) {
+	s := &Service{Budget: budget.New(3, 1)}
+	release, ok := s.Budget.Reserve(99, "busy.example", 1, true)
+	if !ok {
+		t.Fatal("could not reserve the provider for playback")
+	}
+	defer release()
+	in := inputs{channels: make(map[string]*channelInput)}
+	add := func(id, profile, host string, account int64) {
+		in.channels[id] = &channelInput{
+			ch:    catalog.Channel{ID: id, ProfileID: profile},
+			short: []catalog.GuideRoster{{ChannelID: id, Provider: host, Account: account, Limit: 1, StreamNumber: "1"}},
+		}
+	}
+	// Equally due stations from the first city sort before the second city.
+	// Its guide account is idle, but another account occupies its provider.
+	for i := 0; i < maxShortRequests+1; i++ {
+		add(fmt.Sprintf("primary-%03d", i), "primary", "busy.example", 1)
+	}
+	add("tuner-2-001", "tuner-2", "free.example", 2)
+	plan := func() *refreshRun {
+		r := &refreshRun{now: time.Now().Unix(), in: in}
+		s.addShortJobs(r)
+		return r
+	}
+	for range 2 {
+		r := plan()
+		if !r.deferred || len(r.in.jobs) != 1 || r.in.jobs[0].account != 2 {
+			t.Fatalf("free city lost its station request: %d jobs, deferred=%t", len(r.in.jobs), r.deferred)
+		}
+	}
+	release()
+	r := plan()
+	if r.deferred || !r.backlog || len(r.in.jobs) != maxShortRequests || r.in.jobs[0].account != 1 {
+		t.Fatalf("released provider did not resume under the cap: %d jobs, deferred=%t, backlog=%t", len(r.in.jobs), r.deferred, r.backlog)
+	}
+}

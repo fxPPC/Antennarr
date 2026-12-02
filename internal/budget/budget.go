@@ -43,10 +43,24 @@ func (b *Budget) ReserveReplenishment(account int64, provider string, limit int)
 func (b *Budget) ReserveGuide(account int64, provider string, limit int) (func(), bool) {
 	return b.reserve(account, provider, limit, false, true, account < 0)
 }
+
+// CanReserveGuide checks current capacity without taking a slot. The guide
+// worker still reserves before each request because capacity can change.
+func (b *Budget) CanReserveGuide(account int64, provider string, limit int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.hasCapacityLocked(account, provider, limit, account < 0)
+}
+
+func (b *Budget) hasCapacityLocked(account int64, provider string, limit int, exclusiveProvider bool) bool {
+	return !b.exclusiveProviders[provider] && (!exclusiveProvider || b.providers[provider] == 0) &&
+		limit > 0 && b.total < b.global && b.accounts[account] < limit && b.providers[provider] < b.providerLimit
+}
+
 func (b *Budget) reserve(account int64, provider string, limit int, live, replenishment, exclusiveProvider bool) (func(), bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exclusiveProviders[provider] || (exclusiveProvider && b.providers[provider] > 0) || limit < 1 || b.total >= b.global || b.accounts[account] >= limit || b.providers[provider] >= b.providerLimit || (!live && !replenishment && b.live > 0) {
+	if !b.hasCapacityLocked(account, provider, limit, exclusiveProvider) || (!live && !replenishment && b.live > 0) {
 		return nil, false
 	}
 	if exclusiveProvider {

@@ -220,7 +220,7 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			if c.pin != "" && c.pin != stationID(origin, id) {
 				continue
 			}
-			if row.Limit < 1 || (s.Budget != nil && s.Budget.AccountUsage(row.Account) >= row.Limit) {
+			if row.Limit < 1 || (s.Budget != nil && !s.Budget.CanReserveGuide(row.Account, host, row.Limit)) {
 				busy = true
 				continue
 			}
