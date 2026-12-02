@@ -28,6 +28,7 @@ import zipfile
 
 HTTP = build_opener(ProxyHandler({}))
 AUTH = "Basic " + base64.b64encode(b"admin:admin").decode()
+DATA_FOLDER = "Application Data – Zürich"
 
 
 def api(base, route, body=None):
@@ -174,6 +175,45 @@ def verify_dependency_error(launcher, env, root):
         output.seek(0)
         message = output.read().decode(errors="replace")
     assert result != 0 and "ffmpeg" in message.lower(), f"Missing dependency diagnostic: {message!r}"
+
+
+def verify_factory_recovery(launcher, env, root):
+    data = root / "Factory profile – Zürich"
+    data.mkdir()
+    port = free_port_range()
+    base = f"http://127.0.0.1:{port}"
+    factory_env = {**env, "ANTENNARR_DATA": str(data), "ANTENNARR_PORT_RANGE": f"{port}-{port + 6}"}
+    log = data / "desktop.log"
+    old = data / "desktop.log.old"
+    previous = b"Previous launch\n" + b"." * (2 << 20)
+    log.write_bytes(previous)
+    old.write_bytes(b"Earlier rotation\n")
+
+    with socket.socket() as occupied, (root / "occupied-port.log").open("w+b") as output:
+        if os.name == "nt":
+            occupied.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        occupied.bind(("127.0.0.1", port))
+        occupied.listen()
+        process = subprocess.Popen([launcher], cwd=launcher.parent, env=factory_env, stdout=output,
+                                   stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        try:
+            result = process.wait(timeout=120)
+        finally:
+            stop(process)
+        output.seek(0)
+        detail = output.read().decode(errors="replace")
+    assert result != 0 and "desktop.log" in detail, f"Missing occupied-port diagnostic: {detail[-2000:]}"
+    assert old.read_bytes() == previous, "The previous desktop log did not replace the older backup"
+    failure = log.read_text(encoding="utf-8", errors="replace")
+    assert "administration listener unavailable" in failure and f":{port}" in failure, failure[-2000:]
+
+    with running(launcher, factory_env, base, root / "factory-retry.log"):
+        setup = api(base, "/api/setup")
+        assert setup["state"] == "pending" and not setup["has_sources"] and not setup["has_tuner"], setup
+        assert not api(base, "/api/profiles")
+        assert not api(base, "/api/settings")["scans_paused"]
+    assert old.read_bytes() == previous and 0 < log.stat().st_size <= 2 << 20
+    print("Occupied admin port diagnosed; log rotated and factory profile recovered independently.")
 
 
 def desktop_menu(launcher, env, admin_base, root):
@@ -488,7 +528,7 @@ def new_mac_bundle(folder):
 
 @contextlib.contextmanager
 def installed(archive, root):
-    package = root / "Test Applications"
+    package = root / "Test Applications – Zürich"
     if archive.suffix == ".zip":
         package.mkdir()
         with zipfile.ZipFile(archive) as z:
@@ -539,7 +579,7 @@ def installed(archive, root):
             raise RuntimeError("Test the installer on a clean Windows user profile; an Antennarr Beta installation exists.")
         package = package.resolve()
         flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
-        data = root / "Application Data"
+        data = root / DATA_FOLDER
         range_path = data / "config/port-range"
         install_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTENNARR_")}
         install_env["ANTENNARR_DATA"] = str(data)
@@ -631,9 +671,9 @@ def installed(archive, root):
                         for line in raw.decode(encoding, errors="replace").splitlines():
                             if "Antennarr firewall" in line or "error" in line.lower():
                                 print(log.name, line)
-        config = root / "Application Data" / "config" / "config.json"
+        config = data / "config" / "config.json"
         assert json.loads(config.read_text())["settings"]["scans_paused"] is True
-        database = root / "Application Data" / "database" / "antennarr.db"
+        database = data / "database" / "antennarr.db"
         with contextlib.closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             assert db.execute("SELECT name FROM channels WHERE id='mpeg2'").fetchone() == ("Native fixture",)
 
@@ -677,7 +717,7 @@ def exercise(package, root, os_name, arch):
 
     check_native_files(package / "Antennarr.app" if os_name == "macos" else package, executables, arch)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTENNARR_")}
-    data = root / "Application Data"
+    data = root / DATA_FOLDER
     saved_range = data / "config/port-range"
     if saved_range.exists():
         admin = int(saved_range.read_text().split("-", 1)[0])
@@ -766,6 +806,7 @@ def exercise(package, root, os_name, arch):
     # The application gets the first cold launch of both installed tools.
     for tool in (ffmpeg, ffprobe):
         subprocess.run([tool, "-version"], stdout=subprocess.DEVNULL, check=True, timeout=45, env=env)
+    verify_factory_recovery(launcher, env, root)
     with running(launcher, env, admin_base, root / "restart.log") as pid:
         if os_name == "macos":
             assert_mac_listeners(pid, admin_base, expected)
