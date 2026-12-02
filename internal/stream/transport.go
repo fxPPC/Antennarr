@@ -115,7 +115,9 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 }
 
 // A transport random-access flag alone does not establish that the decoder
-// headers accompanied the picture. Inspect Annex B across TS packet boundaries.
+// headers accompanied the picture. The MPEG-TS muxer copies container-supplied
+// parameter sets to IDR pictures. Inspect the resulting Annex B stream across
+// packet boundaries, after any MP4-to-Annex-B conversion.
 func decoderStart(codec byte, frame []byte) bool {
 	if codec != 0x1b && codec != 0x24 && codec != 1 && codec != 2 {
 		return codec != 0
