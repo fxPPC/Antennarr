@@ -23,7 +23,6 @@ type Server struct {
 	FriendlyName      string
 	Guard             *access.Guard
 	ChannelList       func() []config.Channel
-	BeforeTune        func()
 	Admin             *admin.API
 	Config            config.Config
 	Streams           *stream.Manager
@@ -169,9 +168,6 @@ func (s *Server) serveChannel(w http.ResponseWriter, r *http.Request, ch config.
 	if r.Method == "HEAD" {
 		w.Header().Set("Content-Type", "video/mpeg")
 		return
-	}
-	if s.BeforeTune != nil {
-		s.BeforeTune()
 	}
 	descriptor := ch.Fixture
 	if descriptor == "" {
