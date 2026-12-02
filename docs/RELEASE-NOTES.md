@@ -9,6 +9,8 @@ The first 1.2 beta adds account-sourced programme listings, shared Plex and Jell
 - Guide refreshes skip expired or revoked subscriptions, keep valid cached listings through provider outages, and discard billing notices supplied as programmes. Normal logs group guide errors and suppress repeated warnings. Desktop logs rotate during use.
 - Channels keep their established lineup IDs across an upgrade. Listing coverage depends on the schedules supplied by your subscriptions or a configured XMLTV feed.
 
+The Linux images use Wolfi glibc 2.44-r31. Grype reports two medium findings (CVE-2026-121758 and CVE-2026-124024) and one low finding (CVE-2026-126765). The packaged upstream revision includes all three fixes. The release includes both scan reports. [Runtime review and upstream fixes](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.1/scripts/release-security-reviews.json)
+
 # v1.1.2
 
 This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-alpha.4).
