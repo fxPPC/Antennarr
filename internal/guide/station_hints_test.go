@@ -73,7 +73,7 @@ func TestVerifiedStationHintsReuseOneSubscriptionGuide(t *testing.T) {
 	} {
 		exec(q)
 		in, err := s.inputs(ctx)
-		if err != nil || len(in.stationTargets("feed.example", "primary", "localchoice.us")) != 0 {
+		if err != nil || len(in.stationTargets("feed.example", "primary", "localchoice.us", nil)) != 0 {
 			t.Fatalf("retained withdrawn identity: %v", err)
 		}
 	}
@@ -88,13 +88,13 @@ func TestGuideHintRequiresAUniqueStationAndCorrectMarket(t *testing.T) {
 		{ChannelID: "target", Provider: "first.example", Station: "LocalChoice.uk", Name: "Local Choice"},
 		{ChannelID: "target", Provider: "second.example", Station: "LocalChoice.uk", Name: "Local Choice"},
 	})
-	if n := len(in.stationTargets("first.example", "primary", "101")); n != 2 {
+	if n := len(in.stationTargets("first.example", "primary", "101", nil)); n != 2 {
 		t.Fatalf("ambiguous mapping became unique: %d", n)
 	}
-	if n := len(in.stationTargets("third.example", "primary", "101")); n != 0 {
+	if n := len(in.stationTargets("third.example", "primary", "101", nil)); n != 0 {
 		t.Fatal("opaque provider ID escaped its host")
 	}
-	if n := len(in.stationTargets("first.example", "primary", "localchoice.uk")); n != 0 {
+	if n := len(in.stationTargets("first.example", "primary", "localchoice.uk", nil)); n != 0 {
 		t.Fatal("wrong market admitted")
 	}
 	local := catalog.Channel{ID: "abc", Name: "ABC", Station: "WABC", Region: "US"}

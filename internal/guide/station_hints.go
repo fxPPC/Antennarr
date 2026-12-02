@@ -1,7 +1,10 @@
 package guide
 
 import (
+	"regexp"
 	"slices"
+	"strings"
+	"unicode"
 
 	"antennarr/internal/catalog"
 )
@@ -40,8 +43,38 @@ func (in *inputs) addStationHints(hints []catalog.GuideStationHint) {
 	}
 }
 
-func (in *inputs) stationTargets(provider, profile, station string) []string {
+var otherCallsign = regexp.MustCompile(`^[KW][A-Z]{2,3}$`)
+
+func confirmsCallsign(st *station, ch catalog.Channel) bool {
+	if st == nil || st.namesTruncated || len(st.names) == 0 {
+		return false
+	}
+	for _, name := range st.names {
+		match := false
+		for _, word := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			if strings.EqualFold(word, ch.Station) {
+				match = true
+			} else if otherCallsign.MatchString(word) {
+				return false
+			}
+		}
+		if !match || !catalog.GuideAllowed(ch, st.id, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (in *inputs) stationTargets(provider, profile, station string, st *station) []string {
 	shared := in.knownIDs[profile][station]
+	// A provider can carry this station's XMLTV on a different subscription
+	// from its video. Require both the exact guide ID and a matching callsign
+	// in every display name. Some feeds reuse an ID for different affiliates.
+	if configured := in.callsignIDs[profile][station]; len(configured) == 1 && len(shared) == 0 {
+		if confirmsCallsign(st, in.channels[configured[0]].ch) {
+			shared = configured
+		}
+	}
 	local := in.localIDs[stationHintKey{provider, profile, station}]
 	if len(local) == 0 {
 		return shared
