@@ -78,3 +78,9 @@ Each profile owns its channels, aliases, exclusions, policies, and rosters. Acco
 Presets are versioned definitions copied when added. They contain no source accounts, passwords, or playable URLs, and an update does not overwrite your edits. A new market can be added through the preset registry and its own matching tests without creating another streaming engine or database. UK/US lookalikes with uncertain country evidence remain unassigned.
 
 Schema 8 is upgraded to 9 before workers start. Keep a manual pre-upgrade backup to return to 1.0; 1.0 cannot read the expanded format. Full manual backups preserve all tuner identities and channel data, but Docker environment variables, port mappings, and Plex’s own database remain separate.
+
+## Account programme guides in 1.2
+
+Open **Tuners**, select the tuner, and filter its channels by **Missing guide** or **Conflicting listings**. Open a channel’s **Compare guide sources** to see the candidate stations, last successful update, and reason for a gap. Use **Find another guide station** to search by name or guide ID. Check the local edition and programme times before choosing **Pin station**.
+
+Antennarr looks for listings in the subscriptions linked to the tuner. When none supply the station, open **Programme guide settings**, enter an authorised **External XMLTV URL**, choose **Save feed**, then **Refresh listings**. Existing valid listings remain available during an outage. The tuner’s `/guide.xml` exports the available programmes using the channel IDs in its M3U playlist.

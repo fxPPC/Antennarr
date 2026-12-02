@@ -16,7 +16,7 @@ func TestProfileAPIIsolationAndConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	a := API{Store: s, BaseURL: "http://tuner.example:9192", PrimaryListen: ":9192", Idle: func() bool { return true }}
+	a := API{Store: s, PrimaryDeviceID: "12B54988", BaseURL: "http://tuner.example:9192", PrimaryListen: ":9192", Idle: func() bool { return true }}
 	mux := http.NewServeMux()
 	a.Register(mux, func(h http.HandlerFunc) http.HandlerFunc { return h })
 	call := func(method, path, body string) *httptest.ResponseRecorder {
@@ -37,11 +37,15 @@ func TestProfileAPIIsolationAndConfirmation(t *testing.T) {
 			t.Fatal(resp.Body.String())
 		}
 	}
+	// Upgraded primary profiles may have their ID only in the configuration.
+	if _, err := s.DB.Exec("UPDATE output_profiles SET device_id='' WHERE port_offset=0"); err != nil {
+		t.Fatal(err)
+	}
 	w = call("GET", "/api/profiles", "")
 	if json.Unmarshal(w.Body.Bytes(), &ps) != nil || len(ps) != 2 {
 		t.Fatal(w.Body.String())
 	}
-	if ps[0].ListenPort != 9192 || ps[1].TunerURL != "http://tuner.example:9200" || ps[0].Enabled || ps[1].Enabled {
+	if ps[0].DeviceID != a.PrimaryDeviceID || ps[1].DeviceID == "" || ps[1].DeviceID == a.PrimaryDeviceID || ps[0].ListenPort != 9192 || ps[1].TunerURL != "http://tuner.example:9200" || ps[0].Enabled || ps[1].Enabled {
 		t.Fatal(ps)
 	}
 	checkSlots := func(want int) {

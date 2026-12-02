@@ -99,3 +99,32 @@ Large imports commit in bounded batches, yielding to playback health writes. Mal
 - `POST /api/lineup`: `{ "confirmed": true, "lineup": { "version": 1, "channels": [...] } }`; 2 MiB maximum, strict portable fields, idle playback required. Replacement is atomic; sources/settings/device identity remain.
 - Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
 - Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
+
+## 1.2 guide and portal endpoints
+
+Each private tuner listener serves `GET /playlist.m3u` and `GET /guide.xml`. The absolute `/stream/{id}` links in the playlist use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of an output channel use the same controller and capacity limits.
+
+The authenticated administration API accepts `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, and `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` to configure an XMLTV URL, `POST /api/guide/pin` to select or clear a channel’s guide station, and `POST /api/guide/refresh` to queue a refresh. All changes require the existing administration request header.
+
+Beta 1 also reads the XMLTV guide advertised by a user-supplied M3U playlist. It matches rostered Xtream and portal stations by guide ID or station name. A recently decoded channel on another checked subscription can identify a station in the downloaded guide. Provider-local IDs stay with their provider. A named, country-qualified ID can carry across providers when two independently checked providers agree on the mapping. A unique station elsewhere in the same tuner's account feed can supply listings when its identity and market agree. For a rostered Xtream stream missing coverage, Antennarr can request the subscription's short EPG and its extended station schedule. It uses the stream ID supplied by the account, respects connection limits and provider pacing, and gives live tuning priority. For account XMLTV feeds, Antennarr can scan up to 256 MiB of listings while retaining up to 64 MiB for relevant stations. The separately configured external guide retains its 64 MiB limit.
+
+The channel response includes `checked` (last guide check), `last_success` (last accepted fresh programme data), and `reason` when a source is missing, a provider failed or deferred the request, or a station supplied no listings. The channel inspector also retains up to eight source-specific diagnostics, including oversized XMLTV responses. Search covers station IDs, names, and previously matched account candidates on the selected tuner. If roster data leaves a gap, the guide can also consult up to three mapped alternatives per channel. Each must have decoded successfully within seven days, use an active subscription checked within seven days, and belong to an account already serving an enabled roster. Provider renewal notices and explicit missing-guide messages are filtered from new and cached schedules. Only programmes reported by sources are published. Queued requests recheck the subscription, its current credentials, and its available connections before contacting a provider. When an account changes during a live tune or a pacing delay, the guide discards the superseded request and queues a fresh check.
+
+`POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
+
+### Import MAC-based accounts in beta 1
+
+Use **Sources → Import list** or the same form in setup. Enter a URL for your authorised list, in plain text or base64. Lists can mix ordinary stream URLs, Xtream accounts, and MAC-based subscriber records. An individual operator-issued HTTPS `get.php` or `.m3u` URL carrying a `mac` query parameter also works directly in the form, including as a base64-encoded URL.
+
+A labelled record in the fetched list can look like this. Use your operator’s actual values.
+
+```text
+Portal: https://operator.example/portal/c/
+MAC: 02:00:00:00:00:42
+Playlist URL: https://operator.example/subscriptions/example.m3u
+Guide URL: https://operator.example/guides/example.xml
+```
+
+The importer also accepts JSON objects with `portal_url`, `mac`, `playlist_url`, and `guide_url`, or a text row in the form `portal URL | MAC | playlist URL`. To use the operator’s subscriber-scoped Ministra REST service, supply `username` and `password` with the HTTPS portal URL and registered MAC. A subscriber playlist needs no separate password when the URL already grants access. The XMLTV URL is optional. The account uses the guide advertised by its playlist when available.
+
+A portal URL and MAC on their own create an account marked **Needs subscriber playlist**. Include the subscriber playlist or REST credentials for that device in the list and import it again to load its channels. A repeat import with only the MAC preserves an existing working configuration. MAC-only records never attempt a device login. Received channel URLs stay associated with the existing per-device account and connection limit.

@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-Antennarr 1.1.2 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+The Docker image runs on Linux amd64 and ARM64. The examples use stable 1.1.2. To try 1.2 beta 1, use the image tag `v1.2.0-beta.1` and a copy of your data. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
 
 ## Start a fresh installation
 
@@ -38,6 +38,12 @@ docker compose -f compose.portable.yaml -f compose.range.yaml up -d --no-build
 The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
 
 ### Plex on a shared Docker network
+
+For Compose on a shared user-defined bridge, set `PLEX_NETWORK` to its existing name and `ANTENNARR_PLEX_HOST=antennarr` in the environment file. Put the range overlay last so discovery advertises the selected tuner port.
+
+```sh
+docker compose -f compose.portable.yaml -f compose.network.yaml -f compose.range.yaml up -d --no-build
+```
 
 If both containers use the same user-defined bridge network, Plex can reach all six tuner ports by container name. For a fresh installation, replace `YOUR_PLEX_NETWORK` with that network’s name and choose a local data directory.
 
@@ -87,7 +93,7 @@ Stop viewing before uploading a backup. Restore accepts a ZIP up to **1 GiB**, w
 - **Startup reports a permissions error:** verify UID/GID and access to existing appdata contents, not just the top-level folder.
 - **Status looks idle:** full rosters pause recruitment; provider pacing or active playback can defer checks. Read the current task and warnings before assuming the checker stopped.
 
-Use `docker logs --tail 200 antennarr` for recent diagnostics. **Admin → Docker logging** applies None, Normal (warnings/errors), or Debug immediately and saves the choice. Saved settings take precedence after startup; the entrypoint can still report a failure before configuration loads. Docker owns log rotation; the supplied templates and run command bound retained logs.
+Use `docker logs --tail 200 antennarr` for recent diagnostics. **Admin → Application logging** applies None, Normal (warnings and errors), or Debug immediately. At the next launch, startup errors are recorded until all listeners are ready, then the saved level takes effect. Docker owns log rotation; the supplied templates and run command bound retained logs.
 
 Do not post credentials, full backups, Plex tokens, or source URLs in public issues. Event history is bounded, so aggregate removal totals can outlive individual notices.
 

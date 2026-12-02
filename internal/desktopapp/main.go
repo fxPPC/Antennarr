@@ -144,21 +144,8 @@ func (s *session) start(headless bool, serve Server) error {
 		return err
 	}
 	logPath := filepath.Join(s.data, "desktop.log")
-	if st, err := os.Stat(logPath); err == nil && st.Size() > 2<<20 {
-		if err = os.Rename(logPath, logPath+".old"); err != nil {
-			return fmt.Errorf("rotate desktop log: %w", err)
-		}
-	}
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("cannot write the desktop log: %w", err)
-	}
-
-	var output io.Writer = log
-	if headless {
-		output = io.MultiWriter(log, os.Stderr)
-	}
-	wait, err := s.startServer(dir, output, serve)
+	log := newDesktopLog(logPath, os.Stderr, headless)
+	wait, err := s.startServer(dir, log, serve)
 	if err != nil {
 		log.Close()
 		return err

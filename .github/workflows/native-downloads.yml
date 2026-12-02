@@ -6,6 +6,7 @@ on:
         type: string
         required: true
   pull_request:
+    branches-ignore: [testing/v1.2]
     paths:
       - '.github/workflows/native-downloads.yml'
       - 'packaging/*native*'
@@ -147,9 +148,17 @@ jobs:
         shell: bash
         env:
           ANTENNARR_TEST_FIREWALL: '1'
+          ANTENNARR_TEST_WINDOWS_BASELINE: ${{ matrix.runner == 'windows-2022' && 'v1.1.0-beta.2' || 'v1.1.2' }}
+          MAC_UPGRADE_TARGET: ${{ (matrix.runner == 'macos-26' || matrix.runner == 'macos-26-intel') && matrix.target || '' }}
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
-          "$py" packaging/test-native.py downloads/*
+          args=()
+          if [[ -n "$MAC_UPGRADE_TARGET" ]]; then
+            stable="antennarr-v1.1.2-${MAC_UPGRADE_TARGET}.dmg"
+            curl --fail --location --retry 3 "https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/$stable" --output "$RUNNER_TEMP/$stable"
+            args+=(--previous-macos-dmg "$RUNNER_TEMP/$stable")
+          fi
+          "$py" packaging/test-native.py downloads/* "${args[@]}"
 
       - name: Restore the hosted Mac firewall state
         if: always() && runner.os == 'macOS' && env.RESTORE_MAC_TEST_FIREWALL == '1'

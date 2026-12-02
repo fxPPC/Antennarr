@@ -120,3 +120,99 @@ test('a full allocation still lets setup enable an existing disabled tuner', () 
   assert.equal(full[1].disabled, true);
   assert.equal(tunerOptions(profiles,presets,1)[1].disabled, false);
 });
+
+import {clientAddresses} from '../internal/admin/ui/connections.js';
+import {matchesChannelFilter,standbyLabel} from '../internal/admin/ui/guide.js';
+
+test('client setup uses only the selected tuner address',()=>{
+  assert.deepEqual(clientAddresses({tuner_url:'https://tuner.local:39193/'}),{
+    plex:'https://tuner.local:39193',playlist:'https://tuner.local:39193/playlist.m3u',guide:'https://tuner.local:39193/guide.xml'
+  });
+  assert.deepEqual(clientAddresses({}),{plex:'',playlist:'',guide:''});
+});
+test('a playing channel needs a receiving standby even with a full roster',()=>{
+  assert.equal(matchesChannelFilter('backup',null,{count:6},{standby:'checking'}),true);
+  assert.equal(matchesChannelFilter('backup',null,{count:6},undefined),false);
+  assert.equal(standbyLabel({count:9}, {standby:'receiving'}),'Standby live');
+  assert.equal(standbyLabel({count:3},null),'Backup candidate');
+  assert.equal(matchesChannelFilter('missing',{state:'gap'},{count:3},null),true);
+  assert.equal(matchesChannelFilter('missing',undefined,{count:3},null),true);
+  assert.equal(matchesChannelFilter('missing',{state:'confirmed'},{count:0},null),false);
+  assert.equal(matchesChannelFilter('conflict',{state:'conflict'},null,null),true);
+});
+
+test('failed tuner switches keep old controls hidden and retry from normal polling', async t => {
+  const {route,refresh} = await import('../internal/admin/ui/output.js?retry');
+  const nodes = new Map();
+  t.mock.method(globalThis,'fetch',async path=>{
+    const url = new URL(path,'http://ui.test');
+    if(url.pathname === '/api/guide') {
+      attempts.push(url.searchParams.get('profile_id'));
+      return new Response('Temporary failure',{status:503});
+    }
+    const data = {'/api/profiles':[{id:'other',enabled:true}],'/api/presets':[],'/api/listeners':{},
+      '/api/roster':{channels:[]},'/api/channels':[],'/api/monitor':{live:[]}};
+    return Response.json(data[url.pathname]);
+  });
+  const attempts = [], previousLocation=globalThis.location, previousDocument=globalThis.document;
+  globalThis.location = {hash:'#output?tuner=other'};
+  globalThis.document = {querySelector(key){
+    if (!nodes.has(key)) nodes.set(key,{});
+    return nodes.get(key);
+  }};
+  t.after(()=>{
+    if(previousLocation) globalThis.location=previousLocation; else delete globalThis.location;
+    if(previousDocument) globalThis.document=previousDocument; else delete globalThis.document;
+  });
+  for(const run of [route,refresh,route]) await assert.rejects(run(),/Temporary failure/);
+  assert.deepEqual(attempts,['other','other','other']);
+  assert.equal(nodes.get('#tuner-view').hidden,true);
+  assert.match(nodes.get('#tuner-load-state').textContent,/Retrying/);
+});
+
+test('setup retries a failed return to Status and leaves completed setup idle', async t => {
+  const {visit, poll} = await import('../internal/admin/ui/setup.js?return-retry');
+  const nodes = new Map();
+  const node = key => {
+    if (!nodes.has(key)) nodes.set(key, {hidden:false, prepend(){}, append(){}, querySelector(){return {};}});
+    return nodes.get(key);
+  };
+  const previous = globalThis.document;
+  globalThis.document = {querySelector:node};
+  t.after(()=>{if(previous) globalThis.document=previous; else delete globalThis.document;});
+  const saved = {state:'active',step:'sources',profile_id:'one',has_sources:false};
+  let attempts = 0;
+  t.mock.method(globalThis,'fetch',async path=>{
+    if(path === '/api/setup') {
+      if([2,4,7].includes(++attempts)) return new Response('Temporarily unavailable',{status:503});
+      return Response.json(attempts < 6 ? saved : {state:'complete'});
+    }
+    return Response.json({'/api/profiles':[{id:'one',enabled:true}],'/api/presets':[],
+      '/api/listeners':{},'/api/input/import':{}}[path]);
+  });
+  const settled = ()=>new Promise(resolve=>setImmediate(resolve));
+  visit('status'); await settled();
+  assert.equal(node('#setup-source-hint').textContent,'Import an authorised list with a playable source to continue.');
+  visit('output'); visit('status'); await settled();
+  assert.equal(node('#setup-guide').hidden,true);
+  assert.match(node('#setup-outcome').textContent,/Temporarily unavailable/);
+  await poll();
+  assert.equal(attempts,3);
+  assert.equal(node('#setup-guide').hidden,false);
+  assert.equal(node('#setup-outcome').textContent,'');
+  await poll();
+  assert.match(node('#setup-message').textContent,/Temporarily unavailable/);
+  await poll();
+  assert.equal(node('#setup-message').textContent,'');
+  await poll();
+  assert.equal(node('#setup-guide').hidden,true);
+  node('#setup-outcome').textContent = 'Setup finished.';
+  await poll();
+  assert.equal(attempts,6);
+  assert.equal(node('#setup-outcome').textContent,'Setup finished.');
+  visit('output'); visit('status'); await settled();
+  assert.match(node('#setup-outcome').textContent,/Temporarily unavailable/);
+  await poll();
+  assert.equal(node('#setup-outcome').textContent,'');
+  assert.equal(attempts,8);
+});

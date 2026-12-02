@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-type Entry struct{ Kind, Endpoint, Username, Password, URL, Name, TVGID, Region string }
+type Entry struct {
+	Kind, Endpoint, Username, Password, URL, Name, TVGID, Region string
+	GuideURL                                                     string `json:",omitempty"`
+}
 
 var attr = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
 

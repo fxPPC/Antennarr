@@ -17,10 +17,11 @@ import (
 // Fragment keys stay local; they are never sent to paste.sh or redirect targets.
 type Resolver struct{ Client *http.Client }
 type ImportReport struct {
-	Entries    []Entry  `json:"-"`
-	Pages      int      `json:"pages"`
-	Duplicates int      `json:"duplicates"`
-	Warnings   []string `json:"warnings"`
+	Portals    []PortalAccount `json:"-"`
+	Entries    []Entry         `json:"-"`
+	Pages      int             `json:"pages"`
+	Duplicates int             `json:"duplicates"`
+	Warnings   []string        `json:"warnings"`
 }
 
 // ImportProblem messages are safe to show and log. Raw network errors can contain
@@ -28,10 +29,6 @@ type ImportReport struct {
 type ImportProblem string
 
 func (p ImportProblem) Error() string { return string(p) }
-
-// Match a labelled device address, including the arrow used in portal reports.
-// A standalone hexadecimal identifier is insufficient evidence of this format.
-var portalMAC = regexp.MustCompile(`(?i)\bmac(?:[ \t]+address)?[^\pL\pN\r\n]{1,20}(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b`)
 
 var markdownLink = regexp.MustCompile(`\[[^\]]*\]\((https?://[^\s]+)\)`)
 
@@ -58,10 +55,27 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 	report := ImportReport{Warnings: []string{}}
 	seenPages := map[string]bool{}
 	seenEntries := map[string]bool{}
+	portalIndexes := map[string]int{}
+	addPortal := func(a PortalAccount) error {
+		key := a.PortalURL + "\x00" + a.MAC
+		if i, ok := portalIndexes[key]; ok {
+			report.Duplicates++
+			if report.Portals[i].NeedsPlaylist() || !a.NeedsPlaylist() {
+				report.Portals[i] = a
+			}
+			return nil
+		}
+		if len(report.Portals)+len(report.Entries) >= 20000 {
+			return ImportProblem("too many source records")
+		}
+		portalIndexes[key] = len(report.Portals)
+		report.Portals = append(report.Portals, a)
+		return nil
+	}
 	total := 0
-	var walk func(string, int) error
+	var walk func(string, int, *url.URL) error
 	add := func(e Entry) error {
-		if len(report.Entries) >= 20000 {
+		if len(report.Portals)+len(report.Entries) >= 20000 {
 			return ImportProblem("too many source records")
 		}
 		key := e.Kind + "\x00" + e.Endpoint + "\x00" + e.Username + "\x00" + e.Password + "\x00" + e.URL
@@ -73,7 +87,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		report.Entries = append(report.Entries, e)
 		return nil
 	}
-	walk = func(text string, depth int) error {
+	walk = func(text string, depth int, base *url.URL) error {
 		if depth > 5 {
 			return ImportProblem("nested source link limit reached")
 		}
@@ -82,24 +96,60 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		}
 		text = DecodeText(strings.TrimSpace(text))
 		text = markdownLink.ReplaceAllString(text, "$1")
-		rows, err := Parse([]byte(text))
+		if depth > 0 {
+			remaining, accounts, invalid := splitPortalList(text)
+			for _, account := range accounts {
+				if err := addPortal(account); err != nil {
+					return err
+				}
+			}
+			if invalid > 0 {
+				report.Warnings = append(report.Warnings, fmt.Sprintf("Page %d contained %d incomplete or invalid portal records.", report.Pages, invalid))
+			}
+			text = remaining
+			if strings.TrimSpace(text) == "" {
+				return nil
+			}
+		}
+		var guide string
+		if base != nil {
+			header, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(text, "\ufeff")), "\n")
+			if fields := strings.Fields(header); len(fields) > 0 && fields[0] == "#EXTM3U" {
+				guide = playlistGuide(base, header, false)
+			}
+		}
+		var rows []Entry
+		var err error
 		if depth == 0 {
 			rows = nil
 			err = nil
 			for _, raw := range urlToken.FindAllString(DecodeLines(text), -1) {
 				raw = strings.TrimRight(raw, ")],;")
+				if account, ok := issuedMACPlaylist(raw); ok {
+					if normalisePortalSource(&account) != nil {
+						report.Warnings = append(report.Warnings, "A MAC playlist URL is invalid.")
+						continue
+					}
+					if err := addPortal(account); err != nil {
+						return err
+					}
+					continue
+				}
 				canonical, e := Canonical(raw)
 				if e != nil {
 					return ImportProblem("Invalid list URL.")
 				}
 				rows = append(rows, Entry{Kind: "direct", URL: canonical, Name: "Unnamed stream"})
 			}
+		} else {
+			rows, err = Parse([]byte(text))
 		}
 		if err != nil {
 			return err
 		}
 		for _, entry := range rows {
 			if depth > 0 && (entry.Kind == "xtream" || isMedia(entry.URL) || entry.Name != "Unnamed stream") {
+				entry.GuideURL = guide
 				if e := add(entry); e != nil {
 					return e
 				}
@@ -188,16 +238,15 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				}
 			}
 			body := pageText(b, resp.Header.Get("Content-Type"))
-			// Some reports parse as bare portal URLs, which yield no importable
-			// entries. Diagnose these after giving supported records a chance.
-			page, before, warnings := report.Pages, len(report.Entries)+report.Duplicates, len(report.Warnings)
-			walkErr := walk(body, depth+1)
+			finalURL := u
+			if resp.Request != nil && resp.Request.URL != nil {
+				finalURL = resp.Request.URL
+			}
+			walkErr := walk(body, depth+1, finalURL)
 			if walkErr != nil && total > 8<<20 {
 				return walkErr
 			}
-			if before == len(report.Entries)+report.Duplicates && warnings == len(report.Warnings) && portalMAC.MatchString(body) {
-				report.Warnings = append(report.Warnings, fmt.Sprintf("Page %d contains MAC-based portal entries. Antennarr accepts Xtream accounts and M3U playlists.", page))
-			} else if walkErr != nil {
+			if walkErr != nil {
 				report.Warnings = append(report.Warnings, "A source page contained no complete accounts or used an unsupported format.")
 			}
 		}
@@ -206,10 +255,10 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 	if len(input) > 2<<20 {
 		return report, ImportProblem("import exceeds 2 MiB")
 	}
-	if err := walk(DecodeLines(input), 0); err != nil {
+	if err := walk(DecodeLines(input), 0, nil); err != nil {
 		return report, err
 	}
-	if len(report.Entries) == 0 {
+	if len(report.Entries)+len(report.Portals) == 0 {
 		if len(report.Warnings) > 0 {
 			return report, ImportProblem("No entries imported. " + strings.Join(report.Warnings, " "))
 		}

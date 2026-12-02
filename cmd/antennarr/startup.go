@@ -79,9 +79,17 @@ func startupReason(err error) string {
 	var se *sqlite.Error
 	var syntax *json.SyntaxError
 	var value *json.UnmarshalTypeError
+	if errors.As(err, &se) {
+		switch se.Code() & 0xff {
+		case sqlite3.SQLITE_BUSY:
+			return "database is busy; check for another process using the catalogue"
+		case sqlite3.SQLITE_READONLY:
+			return "catalogue is read-only. Mount the data directory read/write and give Antennarr write access"
+		case sqlite3.SQLITE_CANTOPEN:
+			return "cannot open the catalogue or its journal. Check for a read-only data mount and verify database directory permissions"
+		}
+	}
 	switch {
-	case errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_BUSY:
-		return "database is busy; check for another process using the catalogue"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "startup operation timed out"
 	case errors.Is(err, os.ErrPermission):

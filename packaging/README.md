@@ -19,7 +19,7 @@ docker build -t antennarr:permissions-test .
 ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-permissions.py
 ```
 
-These tests create and remove disposable containers and a dedicated volume. They test default/custom IDs, existing-data ownership, explicit non-root launch, limited capabilities, and startup errors. Test containers have networking disabled. Use a development Docker engine, not one where matching test container/volume names belong to another workload.
+These tests create and remove disposable containers and a dedicated volume. They test default/custom IDs, existing-data ownership, explicit non-root launch, limited capabilities, and startup errors. These permission checks run with networking disabled. On a Linux Docker host, run `ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-docker-deployment.py` to check loopback port publishing, peer container DNS, host networking, decoder output, restart persistence, and failure diagnostics. The deployment check generates its own media and uses unique names and disposable appdata.
 
 The entrypoint prepares `/data` ownership when started as root, then runs the application as UID/GID 10001 by default. `PUID`/`PGID` select other non-zero IDs. Explicit Docker `--user UID:GID` skips ownership setup; that user must already have access to appdata. See [installation](../docs/INSTALL.md).
 

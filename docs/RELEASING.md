@@ -1,6 +1,6 @@
 # Releases
 
-The [build guide](BUILD.md) gives the same Docker, Mac disk image, and Windows installer commands used in CI. Stable 1.1 releases and 1.1 betas include the tested desktop installers, SHA-256 checksums, and locked Docker runtime inputs.
+The [build guide](BUILD.md) gives the same Docker, Mac disk image, and Windows installer commands used in CI. Stable releases and betas in the 1.1 and 1.2 series include the tested desktop installers, SHA-256 checksums, and locked Docker runtime inputs.
 
 Releases follow [the versioning and compatibility policy](VERSIONING.md). Stable releases use `vMAJOR.MINOR.PATCH`; opt-in test releases append `-alpha.N`, `-beta.N`, or `-rc.N`. Exact Git and Docker tags are immutable. Stable releases advance their minor Docker tag (`1.0`, `1.1`, etc.). The highest published stable version also advances Docker `latest` and GitHub Latest. Historical release source is available on GitHub. Check Docker Hub for available image tags.
 

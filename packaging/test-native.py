@@ -28,6 +28,7 @@ import zipfile
 
 HTTP = build_opener(ProxyHandler({}))
 AUTH = "Basic " + base64.b64encode(b"admin:admin").decode()
+DATA_FOLDER = "Application Data – Zürich"
 
 
 def api(base, route, body=None):
@@ -176,6 +177,45 @@ def verify_dependency_error(launcher, env, root):
     assert result != 0 and "ffmpeg" in message.lower(), f"Missing dependency diagnostic: {message!r}"
 
 
+def verify_factory_recovery(launcher, env, root):
+    data = root / "Factory profile – Zürich"
+    data.mkdir()
+    port = free_port_range()
+    base = f"http://127.0.0.1:{port}"
+    factory_env = {**env, "ANTENNARR_DATA": str(data), "ANTENNARR_PORT_RANGE": f"{port}-{port + 6}"}
+    log = data / "desktop.log"
+    old = data / "desktop.log.old"
+    previous = b"Previous launch\n" + b"." * (2 << 20)
+    log.write_bytes(previous)
+    old.write_bytes(b"Earlier rotation\n")
+
+    with socket.socket() as occupied, (root / "occupied-port.log").open("w+b") as output:
+        if os.name == "nt":
+            occupied.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        occupied.bind(("127.0.0.1", port))
+        occupied.listen()
+        process = subprocess.Popen([launcher], cwd=launcher.parent, env=factory_env, stdout=output,
+                                   stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        try:
+            result = process.wait(timeout=120)
+        finally:
+            stop(process)
+        output.seek(0)
+        detail = output.read().decode(errors="replace")
+    assert result != 0 and "desktop.log" in detail, f"Missing occupied-port diagnostic: {detail[-2000:]}"
+    assert old.read_bytes() == previous, "The previous desktop log did not replace the older backup"
+    failure = log.read_text(encoding="utf-8", errors="replace")
+    assert "administration listener unavailable" in failure and f":{port}" in failure, failure[-2000:]
+
+    with running(launcher, factory_env, base, root / "factory-retry.log"):
+        setup = api(base, "/api/setup")
+        assert setup["state"] == "pending" and not setup["has_sources"] and not setup["has_tuner"], setup
+        assert not api(base, "/api/profiles")
+        assert not api(base, "/api/settings")["scans_paused"]
+    assert old.read_bytes() == previous and 0 < log.stat().st_size <= 2 << 20
+    print("Occupied admin port diagnosed; log rotated and factory profile recovered independently.")
+
+
 def desktop_menu(launcher, env, admin_base, root):
     # Exercise native menu handlers with the platform's isolated test login entry.
     menu_env = {**env, "ANTENNARR_MENU_TEST": "1"}
@@ -306,6 +346,7 @@ def check_native_files(package, executables, arch):
 def firewall_state():
     script = """
         $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $p = New-Object -ComObject HNetCfg.FwPolicy2
         $rule = $null
         try {
@@ -318,7 +359,7 @@ def firewall_state():
         @{privateEnabled=$p.FirewallEnabled(2); activeProfiles=$p.CurrentProfileTypes; rule=$rule} | ConvertTo-Json -Compress -Depth 3
     """
     out = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  text=True, timeout=60)
+                                  encoding="utf-8", timeout=60)
     return json.loads(out)
 
 
@@ -429,19 +470,27 @@ def diagnose_mac_request(base, admin, pid):
 
 
 
-def windows_beta_installer(root):
+def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
-        "amd64": "4857dfe12659ec9a71e603e577d38b40651f53908e0d8d764f04c028cbf8b7cc",
-        "arm64": "da6919a55ca743cbc23fd76e5dc64571b1fae45a9e81beb472cbc53addf07a85",
+        "v1.1.2": {
+            "amd64": "7f001e19622be621e0a33e828d6329955db4e0f60dd14a711832e70ad18879e8",
+            "arm64": "38d63c1a7c20d631f64143e80e3ce9487caf56608b032f6d158aa8d5ddddfcd0",
+        },
+        "v1.1.0-beta.2": {
+            "amd64": "4857dfe12659ec9a71e603e577d38b40651f53908e0d8d764f04c028cbf8b7cc",
+            "arm64": "da6919a55ca743cbc23fd76e5dc64571b1fae45a9e81beb472cbc53addf07a85",
+        },
     }
+    if version not in digests:
+        raise ValueError("Unsupported Windows upgrade fixture")
     arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
-    url = f"https://github.com/fxPPC/Antennarr/releases/download/v1.1.0-beta.2/antennarr-v1.1.0-beta.2-windows-{arch}-setup.exe"
+    url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
         shutil.copyfileobj(response, output)
-    if hashlib.sha256(dest.read_bytes()).hexdigest() != digests[arch]:
-        raise RuntimeError("Published Windows beta installer checksum mismatch")
+    if hashlib.sha256(dest.read_bytes()).hexdigest() != digests[version][arch]:
+        raise RuntimeError(f"Published Windows {version} installer checksum mismatch")
     return dest
 
 
@@ -488,7 +537,7 @@ def new_mac_bundle(folder):
 
 @contextlib.contextmanager
 def installed(archive, root):
-    package = root / "Test Applications"
+    package = root / "Test Applications – Zürich"
     if archive.suffix == ".zip":
         package.mkdir()
         with zipfile.ZipFile(archive) as z:
@@ -539,7 +588,7 @@ def installed(archive, root):
             raise RuntimeError("Test the installer on a clean Windows user profile; an Antennarr Beta installation exists.")
         package = package.resolve()
         flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
-        data = root / "Application Data"
+        data = root / DATA_FOLDER
         range_path = data / "config/port-range"
         install_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTENNARR_")}
         install_env["ANTENNARR_DATA"] = str(data)
@@ -551,7 +600,8 @@ def installed(archive, root):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        first = windows_beta_installer(root) if active_firewall_test else archive
+        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.1.2")
+        first = windows_reference_installer(root, baseline) if active_firewall_test else archive
         try:
             invalid = subprocess.run([archive, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
                                      timeout=60, env=install_env)
@@ -568,9 +618,12 @@ def installed(archive, root):
                 verify_windows_rule(server, 39192)
             if active_firewall_test:
                 # The released installer uses a per-user Start folder and Run value.
-                group = windows_programs_folder() / "Antennarr Beta"
+                group_name = "Antennarr Beta" if baseline == "v1.1.0-beta.2" else "Antennarr"
+                group = windows_programs_folder() / group_name
                 legacy = group / "Antennarr Beta.lnk"
-                assert legacy.is_file()
+                assert (group / (group_name + ".lnk")).is_file()
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as entry:
+                    assert winreg.QueryValueEx(entry, "DisplayVersion")[0] == baseline
                 run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as run:
                     login = winreg.QueryValueEx(run, "Antennarr Beta")[0]
@@ -579,8 +632,11 @@ def installed(archive, root):
                 with running(server, install_env, base_url, root / "beta.log"):
                     api(base_url, "/api/settings", {"scans_paused": True})
                     profile = api(base_url, "/api/profiles", {"preset_id": "in-mumbai"})
-                    api(base_url, "/api/profiles/" + profile["id"], {"name": "Beta upgrade tuner", "enabled": True})
+                    api(base_url, "/api/profiles/" + profile["id"], {"name": "Saved Windows tuner", "enabled": True})
                     saved = api(base_url, "/api/profiles")[0]
+                    api(base_url, "/api/channels", {"id": "upgrade-channel", "profile_id": saved["id"], "number": "9789",
+                                                    "name": "Saved channel", "enabled": True})
+                    device = api(saved["tuner_url"], "/discover.json")["DeviceID"]
                 # No directory or task overrides: Setup must find the previous installation itself.
                 subprocess.run([archive, *flags], check=True, timeout=120, env=install_env)
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as entry:
@@ -594,7 +650,9 @@ def installed(archive, root):
                     assert api(base_url, "/api/settings")["scans_paused"]
                     upgraded = api(base_url, "/api/profiles")[0]
                     assert all(upgraded[k] == saved[k] for k in ("id", "device_id", "tuner_url", "enabled", "name"))
-                print("Beta 2 in-place upgrade preserved the tuner, settings, login entry, and private firewall rule.")
+                    assert api(upgraded["tuner_url"], "/discover.json")["DeviceID"] == device
+                    assert any(c["GuideName"] == "Saved channel" for c in api(upgraded["tuner_url"], "/lineup.json"))
+                print(f"Windows {baseline} in-place upgrade preserved the tuner, custom channel, settings, login entry, and firewall rule.")
             base = free_port_range()
             selected = f"{base}-{base + 6}"
             subprocess.run([archive, *flags, "/LOG=" + str(root / "range.log"), "/PORTRANGE=" + selected,
@@ -631,9 +689,9 @@ def installed(archive, root):
                         for line in raw.decode(encoding, errors="replace").splitlines():
                             if "Antennarr firewall" in line or "error" in line.lower():
                                 print(log.name, line)
-        config = root / "Application Data" / "config" / "config.json"
+        config = data / "config" / "config.json"
         assert json.loads(config.read_text())["settings"]["scans_paused"] is True
-        database = root / "Application Data" / "database" / "antennarr.db"
+        database = data / "database" / "antennarr.db"
         with contextlib.closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             assert db.execute("SELECT name FROM channels WHERE id='mpeg2'").fetchone() == ("Native fixture",)
 
@@ -647,13 +705,51 @@ def tuner_only(base):
             assert exc.code == 404, f"{route}: expected tuner-only 404, got {exc.code}"
 
 
-def smoke(archive, root):
+def seed_mac_upgrade(previous, root, arch):
+    checksums = {
+        "amd64": "bcf024d2e5466e431f15dc115eae89ca8317e92874accb0470aca3ad9e853b20",
+        "arm64": "85c72f903f846214c82f5796c7fe341a90a7dfabfec1f3aa90e9316f42db8db8",
+    }
+    assert hashlib.sha256(previous.read_bytes()).hexdigest() == checksums[arch], "Incorrect v1.1.2 upgrade fixture"
+    stable = root / "Stable installer"
+    stable.mkdir()
+    port = free_port_range()
+    base = f"http://127.0.0.1:{port}"
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("ANTENNARR_", "DYLD_"))}
+    env.update(PATH="/usr/bin:/bin", ANTENNARR_HEADLESS="1", ANTENNARR_DATA=str(root / "Existing Mac data – Zürich"),
+               ANTENNARR_PORT_RANGE=f"{port}-{port + 6}")
+    with installed(previous, stable) as package:
+        launcher = package / "Antennarr.app/Contents/MacOS/Antennarr"
+        with running(launcher, env, base, root / "stable-mac.log"):
+            api(base, "/api/settings", {"scans_paused": True})
+            tuner = api(base, "/api/profiles", {"preset_id": "us-nyc"})
+            api(base, "/api/profiles/" + tuner["id"], {"enabled": True, "name": "Zürich upgrade"})
+            channel = {"id": "upgrade-channel", "profile_id": tuner["id"], "name": "Saved channel", "number": "9789", "enabled": True}
+            api(base, "/api/channels", channel)
+            saved = api(base, "/api/profiles")[0]
+            device = api(saved["tuner_url"], "/discover.json")["DeviceID"]
+    return env, base, saved, device
+
+
+def smoke(archive, root, previous_macos=None):
     os_name = {"Darwin": "macos", "Windows": "windows"}[platform.system()]
     arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     ext = r"(?:\.zip|\.dmg)" if os_name == "macos" else r"(?:\.zip|-setup\.exe)"
-    match = re.fullmatch(r"antennarr-v1\.1\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
+    match = re.fullmatch(r"antennarr-v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
     assert match, f"Expected a release for {os_name}-{arch}, received {archive.name}"
+    if previous_macos:
+        assert os_name == "macos" and archive.suffix == ".dmg"
+        env, base, saved, device = seed_mac_upgrade(previous_macos, root, arch)
     with installed(archive, root) as package:
+        if previous_macos:
+            launcher = package / "Antennarr.app/Contents/MacOS/Antennarr"
+            with running(launcher, env, base, root / "upgraded-mac.log"):
+                assert api(base, "/api/settings")["scans_paused"]
+                upgraded, = api(base, "/api/profiles")
+                assert all(upgraded[key] == saved[key] for key in ("id", "name", "device_id", "tuner_url", "enabled"))
+                assert api(upgraded["tuner_url"], "/discover.json")["DeviceID"] == device
+                assert any(c["GuideName"] == "Saved channel" for c in api(upgraded["tuner_url"], "/lineup.json"))
+            print("Mac v1.1.2 upgrade preserved settings, tuner identity, and custom lineup.")
         exercise(package, root, os_name, arch)
     print(f"{archive.name}: install, dependency diagnostic, audio/video, restart, network separation, and menu passed")
 
@@ -677,7 +773,7 @@ def exercise(package, root, os_name, arch):
 
     check_native_files(package / "Antennarr.app" if os_name == "macos" else package, executables, arch)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ANTENNARR_")}
-    data = root / "Application Data"
+    data = root / DATA_FOLDER
     saved_range = data / "config/port-range"
     if saved_range.exists():
         admin = int(saved_range.read_text().split("-", 1)[0])
@@ -766,6 +862,7 @@ def exercise(package, root, os_name, arch):
     # The application gets the first cold launch of both installed tools.
     for tool in (ffmpeg, ffprobe):
         subprocess.run([tool, "-version"], stdout=subprocess.DEVNULL, check=True, timeout=45, env=env)
+    verify_factory_recovery(launcher, env, root)
     with running(launcher, env, admin_base, root / "restart.log") as pid:
         if os_name == "macos":
             assert_mac_listeners(pid, admin_base, expected)
@@ -782,6 +879,7 @@ def exercise(package, root, os_name, arch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by the published v1.1.2 Mac app")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-native-") as scratch:
-        smoke(args.archive.resolve(), Path(scratch))
+        smoke(args.archive.resolve(), Path(scratch), args.previous_macos_dmg)

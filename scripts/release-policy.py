@@ -65,7 +65,7 @@ def plan(version, ref, line, releases, promote=False):
     return {
         "version": version,
         "prerelease": prerelease,
-        "native_apps": line == "1.1" and (not prerelease or "-beta." in version),
+        "native_apps": line in ("1.1", "1.2") and (not prerelease or "-beta." in version),
         "minor_tag": "" if prerelease else line,
         "promote_latest": newest,
     }
