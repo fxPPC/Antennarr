@@ -1,16 +1,16 @@
 # Contributing to Antennarr
 
-Bug fixes, clearer documentation, interface improvements, and controlled tests are welcome. Contributions are made under **GPL-3.0-or-later**; no CLA or DCO sign-off is required. Preserve third-party notices and identify the source and licence of reused code.
+I welcome bug fixes, documentation, UI improvements, and tests. Contributions use **GPL-3.0-or-later**. You don’t need a CLA or DCO sign-off. Keep third-party notices and credit the source and licence of any code you reuse.
 
 ## Find the right place
 
-Use [Issues](https://github.com/fxPPC/Antennarr/issues) for reproducible bugs and agreed work. Use [Discussions](https://github.com/fxPPC/Antennarr/discussions) for setup help and feature ideas. Report security issues privately through the [Security tab](https://github.com/fxPPC/Antennarr/security/advisories/new).
+Use [Issues](https://github.com/fxPPC/Antennarr/issues) for bugs and agreed work, [Discussions](https://github.com/fxPPC/Antennarr/discussions) for questions and ideas, and [private security reports](https://github.com/fxPPC/Antennarr/security/advisories/new) for vulnerabilities.
 
-Never post provider credentials, account lists, full backups, live databases, private addresses, Plex tokens, recordings, or unredacted logs. Tests must use generated media and reserved test addresses, not public IPTV providers.
+Use generated media and reserved test addresses in tests. Keep provider credentials, account lists, backups, live databases, private addresses, Plex tokens, recordings, and unredacted logs out of reports and commits.
 
 ## Build and test
 
-Install the Go version used by the Dockerfile, Node.js 24 or later for UI tests, and FFmpeg/FFprobe for media tests. Docker with Compose is required for image, permissions, and published-version upgrade checks.
+Use the Go version in the Dockerfile, Node.js 24 or later, and FFmpeg/FFprobe. For container permissions and upgrades from published images, you’ll also need Docker and Compose. Use a separate appdata directory for tests. Backups are manual.
 
 ```sh
 go build ./cmd/antennarr
@@ -21,22 +21,20 @@ ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m 
 docker compose -f compose.portable.yaml up -d --build
 ```
 
-See [testing](docs/TESTING.md) for upgrade/restore and permission checks. Keep disposable appdata separate from any real installation. Backups are explicit manual operations.
-
 ## Work on the UI separately
 
-The web server is built into the Go executable. Its HTML/CSS and plain JavaScript live under `internal/admin`; there is no frontend framework, npm dependency tree, or separate web server to maintain. Start a disposable local application, edit the embedded assets, then rebuild/restart to see changes. `node --test scripts/ui.test.mjs` checks pure display helpers. For UI changes, test desktop and narrow mobile layouts, keyboard access, loading/error states, and sanitised screenshots.
+The Go server embeds the HTML, CSS, and JavaScript in `internal/admin`. Edit the files, rebuild, and restart your test instance. Run `node --test scripts/ui.test.mjs` for display helpers. Check keyboard access, desktop and narrow layouts, and loading and error states. Remove private data from screenshots.
 
 ## Design and style
 
-Read [module boundaries](docs/MODULES.md), [architecture](docs/ARCHITECTURE.md), and the [API](docs/API.md). Keep services behind their existing boundaries; the admin layer delegates work. Explain non-obvious invariants and cancellation/ownership rules in comments, rather than repeating what each line does.
+Keep admin handlers small and put work in the service that owns it. Explain ownership, cancellation, and other non-obvious rules in comments. [Modules](docs/MODULES.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md)
 
-Reliability takes precedence over picture quality. Preserve codec-copy video, shared upstreams, live hot backups, provider pacing, connection budgets, and playback priority. Keep persistent state under `/data`. Do not introduce host-specific paths or dependencies on Docker/Portainer control APIs.
+Playback reliability comes first. Keep video in its original codec, share upstream connections, keep live backups available, and respect provider limits and playback priority. Store persistent state under `/data`. The app must work without host-specific paths or Docker or Portainer control APIs.
 
-Use `gofmt`, British English in UI/docs, and small changes with focused tests. Include failure/cancellation cases for scheduling or streaming changes. Keep unrelated refactors out of bug fixes. Document codec/protocol limitations; do not claim seamless Plex playback from HTTP-only tests.
+Use `gofmt` and British English. Keep bug fixes focused. Test failure and cancellation paths for scheduling and streaming changes. Document codec and protocol limits. Test Plex playback before making claims about what viewers see. [Test guide](docs/TESTING.md)
 
 ## Submit a pull request
 
-Branch from `main` for fixes and features. The `release/1.0` branch preserves v1.0.9, the final US-only release. Follow the [versioning contract](docs/VERSIONING.md) and [1.1 acceptance checks](docs/V1.1-PLAN.md). Explain the problem and resulting behaviour, and record what was actually tested. Update relevant documentation and include screenshots for visible changes. Discuss substantial architecture or data-format changes first. Maintainers squash merges; release publication is a separate, manually approved action.
+Target `main` for 1.2 work and `release/1.1` for stable 1.1 fixes. The final 1.0 release is v1.0.9. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [1.1 acceptance tests](docs/V1.1-PLAN.md)
 
-Dependabot updates targeting `main` automatically enable squash auto-merge, including major-version updates. The existing branch rules still require an up-to-date branch, source/media checks, and CodeQL before merging. Dependabot checks each weekday and performs its own automatic rebasing; stale PRs may wait for its next scheduled check. Failed checks require repair; the automation never bypasses them. It handles PR metadata only and never runs dependency code with write permissions. Builds from `main` include updates after they merge; published versions remain immutable, and release publication stays manual.
+PRs use squash merges. Dependabot opens weekday updates against `main`, including major versions, and rebases stale branches on its own schedule. Auto-merge waits for an up-to-date branch, source and media checks, and CodeQL. The workflow reads PR metadata and never runs dependency code with write access. Merged updates go into builds from `main`. Publishing a release requires separate approval.

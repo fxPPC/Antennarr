@@ -1,8 +1,8 @@
 # HTTP API
 
-On a fresh 1.1 installation, the first port in `ANTENNARR_PORT_RANGE` serves administration (default 39192). The next six ports serve tuner discovery and playback (39193–39198). Each tuner has a distinct device identity. Existing installations retain their configured listeners and primary address. [Port selection and upgrades](MULTI-TUNER.md#web-and-tuner-ports)
+On a fresh install, the first port in `ANTENNARR_PORT_RANGE` serves administration (39192 by default). The next six serve private tuner discovery and playback (39193–39198). Each tuner has its own identity. Upgrades keep existing listeners and the primary address. [Ports and upgrades](MULTI-TUNER.md#web-and-tuner-ports)
 
-Administration uses HTTP Basic authentication. The health check and branding image are public. Administration mutations require `X-Antennarr-Request: 1`. Request bodies are bounded, and errors omit credentials.
+Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-Request: 1`. The health check and branding image are public. Requests have size limits, and errors omit credentials.
 
 ## Tuner
 
@@ -15,7 +15,7 @@ Administration uses HTTP Basic authentication. The health check and branding ima
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
 | GET `/healthz` | Process liveness |
 
-A disabled tuner returns 503; an unused listener slot returns 404. Each device advertises the global viewer cap, and admission enforces that shared cap across all devices (it is not multiplied by device count). An additional viewer beyond the configured limit receives 503; an unknown channel receives 404. Media startup failures return 502/504. HTTP 200 starts when media arrives. HEAD requests do not allocate viewers. Keeping HTTP connected does not establish decoder continuity.
+A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
 
 ## Administration
 
@@ -56,7 +56,7 @@ A disabled tuner returns 503; an unused listener slot returns 404. Each device a
 
 ### Operation payloads
 
-Send JSON with `Content-Type: application/json` and `X-Antennarr-Request: 1`, plus Basic authentication:
+Send JSON with `Content-Type: application/json`, Basic authentication, and `X-Antennarr-Request: 1`.
 
 | Operation | JSON body | Playback requirement |
 | --- | --- | --- |
@@ -66,32 +66,34 @@ Send JSON with `Content-Type: application/json` and `X-Antennarr-Request: 1`, pl
 | POST `/api/reset` | `{"confirmed":true}` | Idle; restarts the application |
 | POST `/api/lineup` | `{"confirmed":true,"lineup":{"version":1,"channels":[...]}}` | Idle; replaces channels and rebuilds rosters |
 
-`GET /api/channels` lists all saved tuners; `?profile_id=...` selects one. Channel writes carry `profile_id` (omission targets the primary tuner; edits to another tuner must include its profile ID). Lineup export/import and bulk operations accept `?profile_id=...`; omission targets the existing primary tuner. Use `{confirmed:true,reset_preset:true}` to restore the selected tuner’s own preset. Global channel IDs prevent edits from crossing tuner boundaries; numbers need only be unique within a tuner. Disabling retains saved channels and rosters, stops background work, and rejects new tunes; accepted viewers can finish.
+`GET /api/channels` lists channels across saved tuners. Use `?profile_id=...` to select one. Include `profile_id` in writes for that tuner. Omitting it targets the primary tuner. Lineup import, export, and bulk operations also take `?profile_id=...`. Use `{"confirmed":true,"reset_preset":true}` to restore the selected tuner’s preset.
 
-Lineup JSON is limited to 2 MiB and 1,000 channels. Export `GET /api/lineup` for the complete portable structure; each channel carries `id`, `number`, `name`, `region`, optional `station`, `enabled`, `aliases`, and `policy` (`target`, `preference`, `race`). IDs and numbers must be unique. Policy zero/empty values inherit output settings. `station` is an optional case-insensitive station identifier (up to 32 letters, digits, dots, or hyphens); empty removes the station requirement. Channel edits retain the permanent ID and re-evaluate affected source assignments.
+Channel IDs are global. Numbers are unique within a tuner. Disabling a tuner keeps its channels and rosters, stops background work, and refuses new tunes. Existing viewers can finish.
 
-POST `/api/restore` uses **multipart/form-data**, with the ZIP in a file field named `backup`; it is not JSON and needs no `confirmed` field. Keep the request header and Basic authentication. The ZIP limit is 1 GiB, with at most 2 GiB of expanded files. Playback must be idle. Success returns `restoring`, `restart_required`, and the saved `tuner_url`, then restarts the application.
+Portable lineups allow 1,000 channels and 2 MiB per JSON file. Export `GET /api/lineup` for the full format. Each channel has `id`, `number`, `name`, `region`, `enabled`, `aliases`, `policy` (`target`, `preference`, `race`), and optional `station`. IDs and numbers must be unique in the lineup. Empty or zero policy values inherit output settings. A station ID accepts up to 32 letters, digits, dots, or hyphens, ignoring case. An empty value removes the requirement. Editing keeps the channel ID and rechecks affected assignments.
 
-POST `/api/backup` needs the request header and authentication, but no JSON body. It returns `backup` (the archive name) and `download` (an authenticated relative download URL). Existing backup archives and Docker deployment configuration are not included.
+POST `/api/restore` takes **multipart/form-data** with the ZIP in a file field named `backup`. Use the request header and Basic authentication. No JSON or `confirmed` field is required. Playback must be idle. Limits are 1 GiB compressed and 2 GiB unpacked. Success returns `restoring`, `restart_required`, and the saved `tuner_url` before restarting.
 
-Conflicting maintenance operations or non-idle playback where required return 409. Confirmation is an explicit request field, not a substitute for authentication. Backups contain secrets and are only created manually. Restoring the same tuner identity, channels, and reachable URL preserves Antennarr's side of Plex registration; Plex's own database is separate.
+POST `/api/backup` needs authentication and the request header, with no JSON body. It returns `backup` (archive name) and `download` (authenticated relative URL). The archive excludes earlier backups and Docker configuration.
+
+Conflicting operations or active playback when idle is required return 409. A confirmation field still requires authentication. Backups are manual and contain credentials. Restoring the same tuner ID, channels, and reachable URL preserves Antennarr’s Plex registration details. Plex manages its own database.
 
 ## Matching and checking
 
-Aliases and exclusions ignore case. An alias beginning with `-`, with optional following whitespace, excludes a whole word or contiguous phrase; exclusions override positive names and learned TV identifiers. Region distinctions remain significant. UHD detection includes joined names such as `ESPNUHD`.
+Aliases and exclusions ignore case. An alias starting with `-` and optional whitespace excludes a whole word or contiguous phrase, even when a name or learned TV ID matches. Region matters. Joined names like `ESPNUHD` count as UHD.
 
-Check passes persist random stream order and per-account access validation. Provider pacing keeps work pending. Failed accounts release their roster memberships and re-enter the random input queue; the configured failure threshold retires them. A successful usable-account check resets the streak. HTTP 429 and cancellation do not count as account failures. Retired rows are physically deleted after their reservations are released; active accounts are protected. `check_pass.released` counts snapshot memberships removed for replacement, separately from completed media checks.
+Saved check passes retain stream order and per-account validation. Pacing leaves work pending. A failed account releases its roster places and returns to the random queue. The configured failure threshold retires it. A successful usable-account check resets the streak. HTTP 429 and cancellation add no strikes. Deletion waits until reservations end. `check_pass.released` counts memberships removed for replacement separately from completed media checks.
 
 
 ## Search navigation
 
-Use `account:42` or `stream:42` (also `account #42` / `stream #42`) for an exact ID of one kind. Plain numbers can match either account or stream IDs; Output also matches channel numbers. Text matches are case-insensitive for ASCII names, and `%`/`_` are literal characters. Queries are limited to 120 bytes. Search never opens sources or returns credential fields.
+Use `account:42` or `stream:42` for one exact ID. `account #42` and `stream #42` also work. A plain number can match either ID or, in Output, a channel number. ASCII name search ignores case and treats `%` and `_` literally. Queries allow 120 bytes. Searches return redacted metadata without opening a source.
 
-UI URLs retain filters: `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. An absent explicit ID displays a removed/unavailable message. Output includes saved candidates outside rosters and can expand matching channels; detail results are capped, but all matching channel IDs are returned.
+Filters stay in the URL, for example `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. A missing explicit ID shows as removed or unavailable. Output searches saved candidates outside rosters and can expand channels. The cap applies to stream details. All matching channel IDs are returned.
 
-Full valid accounts release roster places and return to the queue without gaining a failure. The former `count_full_connections_as_failures` setting is no longer exposed or honoured; old saved configuration still loads. Antennarr-owned live connections do not count as external occupancy. Roster targets govern admission only: reducing global or channel targets preserves existing eligible members.
+A valid but full account releases roster places and returns to the queue with its failure count intact. Saved configs may contain the retired `count_full_connections_as_failures` setting. Antennarr ignores it and excludes its own live connections from external occupancy. Lowering a roster target preserves existing eligible members.
 
-Large imports commit in bounded batches, yielding to playback health writes. Malformed endpoints are rejected before any batch is committed. If a later database operation fails, its batch rolls back and earlier batches remain; retrying deduplicates existing entries.
+Imports validate endpoints before the first write and commit in small batches so playback can write health updates. A database error rolls back the current batch. Earlier batches stay committed, and a retry deduplicates their entries.
 
 ## v1.0.0 additions
 
@@ -102,27 +104,35 @@ Large imports commit in bounded batches, yielding to playback health writes. Mal
 
 ## 1.2 guide and portal endpoints
 
-Each private tuner listener serves `GET /playlist.m3u` and `GET /guide.xml`. The absolute `/stream/{id}` links in the playlist use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of an output channel use the same controller and capacity limits.
+Each private tuner serves `GET /playlist.m3u` and `GET /guide.xml`. Absolute `/stream/{id}` links use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of the same channel share a controller and capacity limits.
 
-The authenticated administration API accepts `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, and `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` to configure an XMLTV URL, `POST /api/guide/pin` to select or clear a channel’s guide station, and `POST /api/guide/refresh` to queue a refresh. All changes require the existing administration request header.
+Read listings with `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, or `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` for an XMLTV URL, `POST /api/guide/pin` to set or clear a station, and `POST /api/guide/refresh` to queue a refresh. Admin authentication and the usual request header apply.
 
-Beta 1 also reads the XMLTV guide advertised by a user-supplied M3U playlist. It matches rostered Xtream and portal stations by guide ID or station name. A recently decoded channel on another checked subscription can identify a station in the downloaded guide. Provider-local IDs stay with their provider. A named, country-qualified ID can carry across providers when two independently checked providers agree on the mapping. A unique station elsewhere in the same tuner's account feed can supply listings when its identity and market agree. For national channels, quality and country tags in display names are recognised when the station ID confirms the country and every display name identifies the same service. For a configured US callsign, the country-qualified guide ID and every station label must identify that affiliate to establish a new match. For a rostered Xtream stream missing coverage, Antennarr can request the subscription's short EPG and its extended station schedule. It uses the stream ID supplied by the account, respects connection limits and provider pacing, and gives live tuning priority. For account XMLTV feeds, Antennarr can scan up to 256 MiB of listings while retaining up to 64 MiB for relevant stations. The separately configured external guide retains its 64 MiB limit.
+**Finding a station.** Antennarr reads XMLTV advertised by an imported M3U playlist. It matches rostered Xtream and portal stations by guide ID or name. A recent successful decode on another checked subscription can identify a station. Provider-local IDs stay with that provider. A named, country-qualified ID can cross providers when two independently checked providers agree. A unique station in the tuner’s account feed can supply listings when identity and market match.
 
-For automatically generated Xtream XMLTV requests, the guide asks for eight days ahead and one day back so that programmes crossing midnight are included. If the panel rejects the window or returns an unreadable or oversized guide, Antennarr retries the standard request. Subscription access, rate limits, and parser limits apply to both. The panel determines how much guide data is available.
+National station IDs must confirm the country, and all display names must identify the same service after quality and country tags are removed. A new US callsign match requires the country-qualified ID and all station labels to agree on the affiliate.
 
-Antennarr can request a stream’s short or full schedule to cover the next three days, with 12 hours of margin. It fills gaps in current and next-day listings first. Once a station covers 36 continuous hours, it checks for additional depth at most once every six hours. A pending full-schedule request can finish sooner. The guide first tries a subscription that already supplied listings for that station, then rotates through eligible alternatives. A refresh can make up to 48 station requests.
+If an Xtream stream lacks coverage, Antennarr uses the subscription’s stream ID to request short or extended schedules. Live tuning has priority, and provider pacing and connection limits apply. Account XMLTV scans can read 256 MiB and retain up to 64 MiB for relevant stations. External XMLTV feeds have a 64 MiB limit.
 
-The channel response includes `checked` (last guide check), `last_success` (last accepted fresh programme data), and `reason` when a source is missing, a provider failed or deferred the request, or a station supplied no listings. The channel inspector also retains up to eight source-specific diagnostics, including oversized XMLTV responses. Search covers station IDs, names, and previously matched account candidates on the selected tuner. If roster data leaves a gap, the guide can also consult up to three mapped alternatives per channel. Each must have decoded successfully within seven days, use an active subscription checked within seven days, and belong to an account already serving an enabled roster. Provider renewal notices and explicit missing-guide messages are filtered from new and cached schedules. Only programmes reported by sources are published. Queued requests recheck the subscription, its current credentials, and its available connections before contacting a provider. When an account changes during a live tune or a pacing delay, the guide discards the superseded request and queues a fresh check.
+**Guide windows.** Xtream XMLTV requests ask for eight days ahead and one day back to catch broadcasts crossing midnight. If the panel rejects the window or returns an unreadable or oversized feed, Antennarr retries the standard request under the same access, rate, and parser limits. Each panel determines what it supplies.
 
-The guide removes the superscript airing labels `ᴺᵉʷ` and `ᴸᶦᵛᵉ` from the ends of titles before comparing provider listings or serving cached programmes.
+Short or full station schedules target the next three days plus 12 hours. Current and next-day gaps come first. After 36 continuous hours are covered, a station is checked for more depth at most once every six hours. A pending full-schedule request may finish sooner. The last subscription to supply listings is tried first, then eligible alternatives. Each refresh allows up to 48 station requests.
+
+**Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
+
+A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
+
+Queued requests recheck the subscription, credentials, and capacity before contacting the provider. If the account changed during playback or a pacing delay, the old request is discarded and a fresh check queued.
+
+Title comparison and cached output strip trailing `ᴺᵉʷ` and `ᴸᶦᵛᵉ` airing labels.
 
 `POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
 
 ### Import MAC-based accounts in beta 1
 
-Use **Sources → Import list** or the same form in setup. Enter a URL for your authorised list, in plain text or base64. Lists can mix ordinary stream URLs, Xtream accounts, and MAC-based subscriber records. An individual operator-issued HTTPS `get.php` or `.m3u` URL carrying a `mac` query parameter also works directly in the form, including as a base64-encoded URL.
+In **Sources → Import list** or setup, paste a list URL in plain text or Base64. One list can mix stream URLs, Xtream accounts, and MAC-based records. You can also paste an operator-issued HTTPS `get.php` or `.m3u` URL with a `mac` query parameter, including as a Base64-encoded URL.
 
-A labelled record in the fetched list can look like this. Use your operator’s actual values.
+Example of a record in a list. Substitute the values from your operator.
 
 ```text
 Portal: https://operator.example/portal/c/
@@ -131,6 +141,6 @@ Playlist URL: https://operator.example/subscriptions/example.m3u
 Guide URL: https://operator.example/guides/example.xml
 ```
 
-The importer also accepts JSON objects with `portal_url`, `mac`, `playlist_url`, and `guide_url`, or a text row in the form `portal URL | MAC | playlist URL`. To use the operator’s subscriber-scoped Ministra REST service, supply `username` and `password` with the HTTPS portal URL and registered MAC. A subscriber playlist needs no separate password when the URL already grants access. The XMLTV URL is optional. The account uses the guide advertised by its playlist when available.
+Other forms include JSON with `portal_url`, `mac`, `playlist_url`, and `guide_url`, or a text row such as `portal URL | MAC | playlist URL`. For subscriber-scoped Ministra REST, supply the HTTPS portal URL, registered MAC, `username`, and `password`. A subscriber playlist URL that grants access needs no extra password. The XMLTV URL is optional. The account can use the guide advertised in its playlist.
 
-A portal URL and MAC on their own create an account marked **Needs subscriber playlist**. Include the subscriber playlist or REST credentials for that device in the list and import it again to load its channels. A repeat import with only the MAC preserves an existing working configuration. MAC-only records never attempt a device login. Received channel URLs stay associated with the existing per-device account and connection limit.
+A portal URL and MAC alone create an account marked **Needs subscriber playlist**. Import it again with the device’s subscriber playlist or REST credentials to load channels. Reimporting only its MAC preserves a working setup. MAC-only records never attempt a device login. Channel URLs stay with the device account and its connection limit.

@@ -1,72 +1,61 @@
-# Validation
+# Testing Antennarr
 
-Run `go vet ./...` and `go test -race -p 1 -timeout 15m ./...`. Generate controlled media with `sh scripts/fixtures.sh /tmp/antennarr-fixtures`, then set `ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures` when running the suite. The `-p 1` option runs packages serially to reduce contention in timing-sensitive media tests; race detection stays enabled. Tests must not contact real providers. Docker permission smoke tests use isolated volumes and network-disabled containers; see packaging/README.md.
+Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antennarr-fixtures`, then run `ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...`. Running packages one at a time keeps the media tests from competing for resources. Use synthetic sources throughout. The Docker permission tests use isolated volumes with networking disabled. [Container tests](../packaging/README.md)
 
 ## Published-version upgrade and manual restore
 
-Create a disposable fixture from the original v1.0.0 release commit:
+Create disposable data with the published v1.0.0 release.
 
 ```
 python3 scripts/make-upgrade-fixture.py /tmp/antennarr-upgrade-fixture
 ANTENNARR_UPGRADE_FIXTURE=/tmp/antennarr-upgrade-fixture go test ./internal/recovery -run TestPublishedV1UpgradeAndManualRestore -count=1 -v
 ```
 
-Docker builds the historical Dockerfile at its pinned Git commit. To reuse an image built from that commit, pass its name with `--image`. The generator refuses an existing output directory, runs with networking disabled, and seeds only reserved `.invalid` provider addresses. The test copies the synthetic data, opens it with current code, verifies settings and migration from schema 8 to the current schema, lowers the roster threshold without dropping entries, and performs a manual backup/restore. It compares the exact HDHomeRun discovery, lineup, and device XML with the published version, along with accounts, rosters, login, random queue positions, and saved check-pass state. The existing primary lineup is compared separately from the new disabled London preset; backup/restore must preserve both device identities.
+The generator builds the original Dockerfile at its pinned commit. Pass `--image` to reuse an image from that commit. It requires a new output directory, disables networking, and seeds reserved `.invalid` addresses.
 
-CI also exercises 1.0.4 and 1.0.9, including saved channel edits. To test an upgrade from the final US-only 1.0 release, run:
+The test upgrades a copy from schema 8, lowers the roster target, and makes and restores a backup. It compares the discovery, lineup, and device XML with the published version, then checks settings, accounts, rosters, login, queue positions, and saved checks. The original lineup and the new, disabled London preset must each keep their device ID.
+
+CI also tests 1.0.4 and 1.0.9 with saved channel edits. To run the final US-only release locally, use the v1.0.9 fixture.
 
 ```sh
 python3 scripts/make-upgrade-fixture.py --baseline v1.0.9 /tmp/antennarr-v109-upgrade-fixture
 ANTENNARR_V109_UPGRADE_FIXTURE=/tmp/antennarr-v109-upgrade-fixture go test ./internal/recovery -run TestPublishedV109UpgradeAndManualRestore -count=1 -v
 ```
 
-This fixture edits an existing channel and adds a disabled custom channel through the old version's API. The test additionally compares the complete portable channel definitions, including permanent IDs, numbers, station constraints, aliases, policies, and enabled states, after upgrade and backup/restore.
+The fixture edits an existing channel and adds a disabled custom channel through the old API. After upgrade and restore, it compares IDs, numbers, station rules, aliases, policies, and enabled states.
 
 ## Same-minor patch compatibility
 
-Build the server executable from each release checkout with `go build -o /tmp/antennarr-baseline ./cmd/antennarr` or `go build -o /tmp/antennarr-candidate ./cmd/antennarr`. Run the two binaries on the same host with Python 3.8+ and FFmpeg/FFprobe available.
+In the older checkout, run `go build -o /tmp/antennarr-baseline ./cmd/antennarr`. In the candidate, use `go build -o /tmp/antennarr-candidate ./cmd/antennarr`. Run both on the same host with Python 3.8 or later, FFmpeg, and FFprobe.
 
 ```sh
 python3 scripts/test-patch-compatibility.py /tmp/antennarr-baseline /tmp/antennarr-candidate
 ```
 
-Use this harness for releases that share a database schema. For 1.2, CI uses `scripts/alpha12/upgrade.py` to test every stable 1.1 release and the previous alpha. It checks device identities, channels, and settings, verifies that 1.1 refuses the upgraded database, and exercises restoration from the original backup.
+Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and the previous alpha. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
 
 ## Matching regression and performance
 
-Catalogue tests cover scoped imports, unchanged starts, channel-rule edits, ambiguity resolution, manual assignments, exclusions, learned TVG identities, and current preset labels. `go test ./internal/catalog -run '^$' -bench BenchmarkIncrementalImport -benchtime=1x` measures a one-stream import after seeding 10,000 streams and 143 selected channels. Setup is excluded from the timed result.
+Catalogue tests cover incremental imports, unchanged starts, channel edits, ambiguous matches, manual assignments, exclusions, learned guide IDs, and preset labels. Run `go test ./internal/catalog -run '^$' -bench BenchmarkIncrementalImport -benchtime=1x` to time one new stream against 10,000 existing streams and 143 selected channels. The timer excludes setup.
 
-Long-duration playback and real Plex client recovery are separate acceptance checks. Automated fixtures or an HTTP connection remaining open do not establish uninterrupted household-client playback.
+Check sustained playback and failover on a real Plex client. An open HTTP connection alone can’t tell you what the viewer saw.
 
 ### Final-image media checks
 
-Source tests alone do not verify the FFmpeg packaged in a release. After creating
-synthetic fixtures, run `packaging/test-runtime-media.sh` with
-`ANTENNARR_TEST_IMAGE` and an absolute `ANTENNARR_TEST_FIXTURES` directory. This
-runs media, failover, multi-viewer, and scanner tests inside the finished
-image, with a read-only filesystem and no external network. Native amd64 and
-ARM64 jobs are both required; the existing combined required check reports
-failure if either architecture fails.
+Set `ANTENNARR_TEST_IMAGE` and the absolute path `ANTENNARR_TEST_FIXTURES`, then run `packaging/test-runtime-media.sh`. It tests FFmpeg, failover, multiple viewers, and scanning in the finished read-only image with no external network. The combined check requires both native amd64 and ARM64 jobs to pass.
 
-Release publication checks every finding in the complete scan:
-`python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.json`.
-This includes low-severity and unfixed findings. An explicit maintainer review in
-`scripts/release-security-reviews.json` can approve exact findings for one release
-using `--release-version VERSION`. Changed packages, severities, new findings, or
-newly available fixes require another review. Reports are retained when a
-candidate fails; an upstream advisory is a release blocker, not an excuse to
-remove package metadata or suppress a result.
+Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.json`. It checks all findings, including low-severity findings and those without a fix. A maintainer can approve an exact finding for one release in `scripts/release-security-reviews.json` with `--release-version VERSION`. Review again if a package, severity, or finding changes, or a fix becomes available. Keep the full report, including failed scans.
 
 ## Plex one-off DVR recordings
 
-Use a signed-in Plex Media Server with DVR access. In a dedicated test library, book a single episode on an enabled mapped channel. Check the booking, tuner request, and completed file independently. The subscription response confirms that Plex saved the rule. A scheduled recording operation confirms that Plex selected a device.
+Use a signed-in Plex server with DVR access and a dedicated test library. Book one episode on a mapped channel. Check that Plex saved the rule, chose a tuner, and wrote a playable file.
 
-1. Read `GET /livetv/dvrs` to identify the enabled device, channel mapping, and EPG provider. Use that provider’s directory to find the episode. Check that the programme GUID, channel identifier, and airing times match the intended broadcast.
-2. Obtain the single-episode template from `GET /media/subscriptions/template?guid=…`. Preserve the encoding of its parameters when submitting `POST /media/subscriptions`. Include the test library and its location. With `includeGrabs=1`, check every returned operation’s episode, channel, time, and device against the selection. Read `GET /media/subscriptions/scheduled` as the programme starts. The immediate active-grabs list can be empty while the schedule already shows a recording in progress. [Plex Media Server API](https://developer.plex.tv/pms/)
-3. Confirm that Antennarr reports a viewer, Plex writes its temporary capture, the operation completes, and the finished file decodes with picture and sound. Remove the test rule and library after checking that they belong to this run. Confirm their recording directory and any remaining test grabs are gone.
+1. Use `GET /livetv/dvrs` to find the device, channel, and guide provider. In that provider’s directory, check the episode GUID, channel, and airtime.
+2. Get the episode template from `GET /media/subscriptions/template?guid=…`. Keep its parameter encoding when calling `POST /media/subscriptions`. Include the test library and its location. With `includeGrabs=1`, check each operation’s episode, device, channel, and time. At airtime read `GET /media/subscriptions/scheduled`. The active-grabs list can still be empty. [Plex API](https://developer.plex.tv/pms/)
+3. Check the viewer in Antennarr and the temporary capture in Plex. Play or decode the completed file to verify picture and sound. Remove this run’s rule and library, then check for leftover grabs and files.
 
-On Plex Media Server 1.43.5 with two guide providers, the guide returned an encoded programme GUID as its rating key. Decoding it before sending the booking caused the scheduler’s metadata request to return HTTP 404. An authenticated lookup of the guide’s correctly encoded metadata path returned the intended programme.
+On Plex Media Server 1.43.5 with two guide providers, decoding the programme GUID before booking gave the scheduler an HTTP 404. An authenticated request to the correctly encoded guide path returned the episode.
 
-Four bookings of the same future episode isolated the failure. The stock template’s rating key produced zero scheduled operations with either “Any” or the explicit station. The selected guide’s numeric episode key, with that same station selected, produced one operation with the correct device, episode, channel, and start time. The numeric key with “Any” also booked an unrelated programme on the other DVR. Each test rule was removed before airtime. A separate in-progress one-off using the numeric key recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding, with diagnostics.
+Four bookings of the same future episode showed why the station matters. The template’s rating key scheduled nothing with either **Any** or the selected station. The selected guide’s numeric episode key booked the right episode on the selected station. With **Any**, it also booked an unrelated programme on the other DVR. All four rules were removed before airtime. A separate in-progress booking recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding with diagnostics.
 
-For an isolated diagnostic, the operator can read the numeric `metadata_items.id` for the exact episode GUID from a read-only copy of the selected Plex EPG database. Confirm `GET /<epgIdentifier>/metadata/<id>` returns that same GUID and airing. The section listing and episode metadata endpoints tested here returned only the encoded GUID as the rating key. A numeric ID can refer to a different programme on another DVR, even when the booking specifies a provider. Keep this technique out of automatic booking logic. Antennarr provides the tuner stream. Plex owns these guide identifiers and its recording schedule.
+To check that case manually, read the exact GUID’s `metadata_items.id` from a read-only copy of the selected Plex EPG database. Verify the GUID and airing at `GET /<epgIdentifier>/metadata/<id>`. The section and episode endpoints tested here returned only the encoded GUID as a rating key. Numeric IDs can identify a different programme on another DVR, even with a provider specified. Keep them out of automatic bookings. Plex owns the guide and recording schedule. Antennarr supplies the stream.

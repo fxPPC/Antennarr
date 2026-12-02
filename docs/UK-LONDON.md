@@ -1,10 +1,10 @@
 # UK - London preset
 
-The `uk-london` preset contains **109 editable channels**: London BBC One and ITV1, national entertainment and factual services, satellite movie and sport channels, news, and children's television. Its country is `GB`, and its time zone is `Europe/London`.
+The `uk-london` preset has **109 editable channels**, including BBC One London, ITV1 London, national services, films, sport, news, and children’s TV. Its country is `GB` and its time zone is `Europe/London`.
 
-The preset uses stable Antennarr numbers grouped by category: entertainment 101–161, films 301–312, sport 401–419, news 501–508, and children 601–610. These are **local tuner numbers**, not a promise to reproduce Sky, Freesat, or Plex guide numbering.
+Local tuner numbers group entertainment (101–161), films (301–312), sport (401–419), news (501–508), and children’s channels (601–610). Sky, Freesat, and Plex use their own numbers.
 
-For Plex, select the UK and a London postcode such as **SW1A 1AA**, then choose an available guide covering the channels you enable. Match BBC One and ITV1 to their London editions. The exact guide offerings and programme mapping still need real Plex verification; metadata matching tests cannot establish that. Freesat also uses location to choose regional services. [Freesat channel list](https://www.freesat.co.uk/channels?page_b6430=1).
+In Plex, choose the UK and a London postcode such as **SW1A 1AA**. Pick a guide for the channels you enable, then check the London editions of BBC One and ITV1. The guide choices and mappings still need verification in Plex. Freesat also uses location to select regional services. [Freesat channel list](https://www.freesat.co.uk/channels?page_b6430=1)
 
 ## Matching decisions
 
@@ -18,17 +18,17 @@ For Plex, select the UK and a London postcode such as **SW1A 1AA**, then choose 
 
 UK `Syfy` and `Racing UK` are accepted as exact older names for Sky Sci-Fi and Racing TV. Their renames are confirmed by [Sky](https://www.skygroup.sky/article/syfy-channel-re-brands-to-sky-sci-fi-offering-new-shows-and-fan-favourites) and [Racecourse Media Group](https://racecoursemediagroup.com/news/racinguk_to_become_racingtv/). Bare `Racing`, Racing TV Extra, and foreign Syfy services remain separate.
 
-Every entry's editable aliases and exclusions are in [`uk_london_channels.json`](../internal/catalog/data/uk_london_channels.json). Region requirements supplement the negative keywords; they do not rely on an exhaustive list of every wrong local edition. Additional regional, sister-channel, and former service identifiers in [`uk_reference_channels.json`](../internal/catalog/data/uk_reference_channels.json) supply conflict vetoes only; they never create channels or assign feeds.
+Edit aliases and exclusions in the [London preset](../internal/catalog/data/uk_london_channels.json). Regional rules also check the service identity. The [UK reference list](../internal/catalog/data/uk_reference_channels.json) flags conflicting regional, sister, or former services. It never adds a channel or assigns a feed.
 
-Updated preset aliases apply when adding or resetting a preset. Existing edited lineups are preserved. The matching revision refresh rechecks saved assignments once: conflicting roster places are removed with an event, without adding account failures, while valid roster places remain. A manually configured delayed channel such as `Legend Xtra +1` can still be matched to its own guide identifier.
+Adding or resetting a tuner copies the latest aliases. Updates keep edited lineups and recheck saved assignments once. Conflicting roster entries get an event and are removed without an account failure. Valid entries stay. A manual timeshift channel such as `Legend Xtra +1` can still match its own guide ID.
 
 ## Provider metadata audit
 
-The preset was checked against **22 distinct provider catalogues**, captured on 11 November 2026: **258,303 labels and guide identifiers** in total. All 22 lists were reviewed, including lists with little UK coverage and contradictory country metadata. This is not a claim that all 22 offer complete, independent UK lineups; several share the same naming patterns.
+On 11 November 2026, the review covered **22 provider catalogues** and **258,303 labels and guide IDs**, including lists with little UK coverage or conflicting country labels. Several catalogues used the same naming patterns.
 
-The follow-up matching review after alpha.2 still finds 13,220 entries with UK name or guide evidence. Of those, 3,101 are unambiguous matches to this preset, covering **103 of 110 channels across 17 catalogues**. These figures describe saved metadata, not tested media connections, source rights, or current availability. No provider endpoints, account details, or private catalogue files are included here.
+After alpha 2, 13,220 entries in the saved data had a UK name or guide ID. Of those, 3,101 matched **103 of the 110 channels then in the preset**, across 17 catalogues. These counts measure metadata coverage only. They give no information about current availability, viewing rights, or whether a stream played.
 
-The seven channels without an accepted match in that historical snapshot were: 5DRAMA, 5STAR, GREAT! TV, Legend, GREAT! Action, CNN International, and Nick Jr. Too. They are allowed to have empty rosters. For example:
+Seven channels had no accepted match in that snapshot. They were 5DRAMA, 5STAR, GREAT! TV, Legend, GREAT! Action, CNN International, and Nick Jr. Too. The table shows why some feeds stayed unassigned.
 
 | Observed metadata | Decision |
 | --- | --- |
@@ -196,15 +196,15 @@ The final column is the number of the 22 saved catalogues with at least one acce
 
 ## Verification and maintenance
 
-The synthetic suite checks all positive aliases with case, quality, and country decoration, all negative phrases, foreign-country rejection, unique channel numbers, and provider-shaped regression cases. It also runs 23,980 cross-service guide-conflict checks, tests delayed-service identifiers, and verifies that a matching refresh removes unsafe saved roster places without strikes or changes to the US roster. Misleading IDs and BBC/children's shared-feed labels are covered. Tests use only names and synthetic metadata; they do not contact IPTV providers.
+The tests exercise aliases, case and country labels, quality markers, exclusions, unique channel numbers, delayed services, and BBC/children’s shared feeds. They check 23,980 cross-service guide conflicts and verify that refreshing the London roster removes unsafe assignments without strikes or changes to the US roster. Tests use synthetic metadata and run offline.
 
-Run the focused tests with:
+Run the London tests from the repository root.
 
 ```sh
 go test ./internal/catalog -run TestLondon -count=1
 ```
 
-Review the preset when broadcasters change their lineups. Match a new name to an existing service only when its identity is established. Do not reuse a former channel's guide identifier simply because a provider left it in place.
+When broadcasters change their lineups, confirm the service before adding an alias. Providers sometimes reuse an old channel’s guide ID.
 
 Additional primary references, checked 13 November 2026:
 
