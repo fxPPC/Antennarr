@@ -76,7 +76,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	var initialLevel slog.Level
 	levelErr := initialLevel.UnmarshalText([]byte(env("ANTENNARR_LOG_LEVEL", "DEBUG")))
 	var level slog.LevelVar
-	level.Set(initialLevel)
+	level.Set(min(initialLevel, slog.LevelError))
 	logger := slog.New(slog.NewJSONHandler(logOutput, &slog.HandlerOptions{Level: &level}))
 	slog.SetDefault(logger)
 	if levelErr != nil {
@@ -108,7 +108,8 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		startupError("configuration unavailable", root, err)
 		return false, errServerStopped
 	}
-	level.Set(c.Settings.LogLevel())
+	// A fatal startup failure must reach the launcher or Docker console, even in silent mode.
+	level.Set(min(c.Settings.LogLevel(), slog.LevelError))
 	desktop := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 	listeners, err := config.ResolveListeners(root, c.PortRange, desktop)
 	ports := listeners.Extra
@@ -191,7 +192,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		eng.Copy = engine.FixtureCopy(binary, env("ANTENNARR_FIXTURES", "/opt/antennarr/fixtures"), eng.Copy)
 	}
 	fixture := stream.FixtureRunner(binary, env("ANTENNARR_FIXTURES", "/opt/antennarr/fixtures"))
-	m = stream.New(c.Settings.MaxOutgoingStreams, time.Duration(c.GraceSeconds)*time.Second, func(ctx context.Context, id string, emit func([]byte)) error {
+	m = stream.NewTransport(c.Settings.MaxOutgoingStreams, time.Duration(c.GraceSeconds)*time.Second, func(ctx context.Context, id string, emit func([]byte)) error {
 		if id == "720" && os.Getenv("ANTENNARR_TEST_FAILOVER") == "1" {
 			return eng.Run(ctx, "test-1", emit)
 		}
@@ -243,7 +244,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return m.Status().Viewers > 0, state == "checking" || state == "discovering"
 	})
 	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState}
-	s := tuner.Server{Guard: guard, ChannelList: channelList, BeforeTune: checks.Preempt, Admin: &admin.API{TunerPorts: ports, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
+	s := tuner.Server{Guard: guard, ChannelList: channelList, Admin: &admin.API{TunerPorts: ports, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
 		restartRequested.Store(true)
 		stop()
 	}, Activity: work, ReadSettings: func() (config.Settings, error) { v, e := config.Load(root); return v.Settings, e }, SaveSettings: func(v config.Settings) error {
@@ -332,6 +333,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return false, errServerStopped
 	}
 	defer primaryListener.Close()
+	level.Set(c.Settings.LogLevel())
 	if report != nil {
 		// The first count confirms this server owns every requested listener.
 		done := make(chan struct{})
@@ -390,7 +392,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.1.2", "schema", 9, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.1.3", "schema", 9, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

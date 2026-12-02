@@ -2500,5 +2500,45 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.1.3": {
+    "reviewed_on": "2026-12-02",
+    "decision": "The maintainer accepted these exact four findings for v1.1.3 if both final Linux image scans match. This records the security review. Publication remains on hold. Wolfi glibc 2.44-r31 includes upstream fixes for the three glibc findings. FFmpeg 9.1 has an outstanding low-severity decoder issue. The proposed fix is still under upstream review. The desktop packages also bundle FFmpeg 9.1.",
+    "findings": [
+      {
+        "id": "CVE-2026-121758",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-124024",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-126765",
+        "package": "glibc-2.44",
+        "version": "2.44-r31",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r0",
+        "severity": "Low"
+      }
+    ],
+    "references": [
+      "https://github.com/wolfi-dev/os/blob/87a9d47d6f/glibc-2.44.yaml",
+      "https://gitlab.com/gnutools/glibc/-/commit/625054f30f0e7a961519f045f2364aa3ca6c1c6b",
+      "https://gitlab.com/gnutools/glibc/-/commit/18d998ebe1af122188e5b08f6904f38a0d2ec217",
+      "https://gitlab.com/gnutools/glibc/-/commit/809fd7179d4391debd553459e58c414ef59a32c8",
+      "https://www.cve.org/CVERecord?id=CVE-2026-137076",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211",
+      "https://github.com/wolfi-dev/os/commit/ca21158da9e1"
+    ],
+    "require_exact": true
   }
 }

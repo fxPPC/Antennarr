@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-Antennarr 1.1.2 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+Antennarr 1.1.3 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
 
 ## Start a fresh installation
 
@@ -13,7 +13,7 @@ docker run -d --name antennarr --restart unless-stopped \
   -e ANTENNARR_BASE_URL=http://YOUR_SERVER_LAN_IP \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
   -v /YOUR/APPDATA/antennarr:/data \
-  antennarr/antennarr:v1.1.2
+  antennarr/antennarr:v1.1.3
 ```
 
 Open `http://YOUR_SERVER_LAN_IP:39192`, sign in with `admin/admin`, and change the login under **Admin**. Use the wizard under **Status** to choose a city and import authorised accounts. In Plex **Live TV & DVR**, enter the tuner address from the wizard and select its local guide. Open **Tuners** to add more cities or edit channels. A channel is ready to play once it has a working feed. [Tuner and guide settings](MULTI-TUNER.md)
@@ -23,19 +23,19 @@ Open `http://YOUR_SERVER_LAN_IP:39192`, sign in with `admin/admin`, and change t
 Choose Docker Compose 2.24.4 or later for the range overlay. Clone the release and copy the example environment file.
 
 ```sh
-git clone --branch v1.1.2 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.1.3 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 cp portable.env.example .env
 ```
 
-In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.1.2`, `ANTENNARR_DATA_DIR` to your appdata directory, and `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address. Then start the published image.
+In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.1.3`, `ANTENNARR_DATA_DIR` to your appdata directory, and `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address. Then start the published image.
 
 ```sh
 docker compose -f compose.portable.yaml -f compose.range.yaml pull
 docker compose -f compose.portable.yaml -f compose.range.yaml up -d --no-build
 ```
 
-The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
+For Plex on a shared Docker network, set `PLEX_NETWORK` to the existing network and `ANTENNARR_PLEX_HOST=antennarr`. Add `-f compose.network.yaml` **before** `-f compose.range.yaml` in both commands. The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
 
 ### Plex on a shared Docker network
 
@@ -46,7 +46,7 @@ docker run -d --name antennarr --network YOUR_PLEX_NETWORK --restart unless-stop
   -p 127.0.0.1:39192:39192 \
   -e ANTENNARR_PORT_RANGE=39192-39198 -e ANTENNARR_BASE_URL=http://antennarr \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
-  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.2
+  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
 ```
 
 Open the web UI on the Docker host at `http://127.0.0.1:39192`. For the first tuner, Plex on that network uses `http://antennarr:39193`.
@@ -66,7 +66,7 @@ Set `ANTENNARR_TRUSTED_PROXIES` to the proxy IP address Antennarr sees. The prox
 ## Upgrade
 
 1. Download a full backup under **Admin → Backup & restore** and save a copy of the deployment configuration.
-2. Stop playback. Change only the image to `antennarr/antennarr:v1.1.2`. Keep the existing data mount, Docker network and aliases, listener variables, port mappings, and advertised Plex address.
+2. Stop playback. Change only the image to `antennarr/antennarr:v1.1.3`. Keep the existing data mount, Docker network and aliases, listener variables, port mappings, and advertised Plex address.
 3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project as before. Verify each enabled tuner’s address and lineup in Plex.
 
 The 1.0 upgrade migrates schema 8 to 9 before workers start. The existing primary tuner keeps its identity. Returning to the previous US-only release, v1.0.9, requires restoring your matching 1.0 backup. [Previous installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)

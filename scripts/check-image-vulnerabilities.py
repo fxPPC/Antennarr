@@ -21,8 +21,11 @@ def approved_finding(match, approvals):
     return identity in approvals
 
 
-def exact_review(matches, approvals):
+def exact_review(report, approvals):
     from collections import Counter
+    if report.get('ignoredMatches'):
+        return False
+    matches = report['matches']
     expected = Counter((r['id'], r['package'], r['version'], r['severity']) for r in approvals)
     actual = Counter((m['vulnerability']['id'], m['artifact']['name'], m['artifact']['version'],
                       m['vulnerability']['severity']) for m in matches)
@@ -53,7 +56,7 @@ if __name__ == '__main__':
         approvals = review.get('findings', [])
     report = json.load(sys.stdin)
     blocked = blocking_findings(report, args.require_clean, approvals)
-    if args.require_clean and review.get('require_exact') and not exact_review(report['matches'], approvals):
+    if args.require_clean and review.get('require_exact') and not exact_review(report, approvals):
         sys.exit('The complete scan differs from the approved release findings')
     for match in blocked:
         v, package = match['vulnerability'], match['artifact']

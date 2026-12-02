@@ -150,13 +150,24 @@ func (m channelMatcher) conflictingStation(key string) bool {
 	return false
 }
 
+// Alternative IDs seen for these same-market services. These only confirm a
+// display name or a manual association; an ID alone never assigns a stream.
+var marketGuideAliases = map[channelLabel]string{
+	{"tipiktv", "be"}:         "tipik",
+	{"discoverchannel", "br"}: "discovery",
+	{"retequattro", "it"}:     "rete4",
+	{"tvpuls2", "pl"}:         "puls2",
+	{"panda", "pt"}:           "canalpanda",
+	{"cnn", "uk"}:             "cnninternational",
+}
+
 // Only exact normalised guide identities count. Numeric/opaque provider IDs
 // remain usable, and a prefix such as NBC must never match CNBC or NBC News.
 func (m channelMatcher) identifiesGuide(guide channelLabel) bool {
 	if guide.key == "" || !m.compatible(sourceLabel{channelLabel: guide}) {
 		return false
 	}
-	if m.guideKeys[strings.ReplaceAll(guide.key, " ", "")] {
+	if m.guideKeys[strings.ReplaceAll(guide.key, " ", "")] || m.guideKeys[marketGuideAliases[guide]] {
 		return true
 	}
 	if m.channel.Station == "" {
