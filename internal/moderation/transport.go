@@ -58,6 +58,14 @@ type Transport struct {
 	ObserveOnly bool
 }
 
+type transferCheckKey struct{}
+
+// WithTransferCheck revalidates request ownership after provider pacing and
+// before a transfer. A local change must never count as a provider failure.
+func WithTransferCheck(ctx context.Context, check func(context.Context) error) context.Context {
+	return context.WithValue(ctx, transferCheckKey{}, check)
+}
+
 type transferTimeoutKey struct{}
 
 // WithTransferTimeout bounds the HTTP transfer after pacing admits a request.
@@ -130,6 +138,11 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	} else if t.Store.ProviderDeferred(key, time.Now().UnixMilli()) {
 		return deferred()
+	}
+	if check, ok := r.Context().Value(transferCheckKey{}).(func(context.Context) error); ok {
+		if err := check(r.Context()); err != nil {
+			return nil, err
+		}
 	}
 	response, e := t.transfer(r)
 	if e != nil {

@@ -118,6 +118,7 @@ type job struct {
 	names                       map[string]map[string]bool
 	scope                       map[string]bool
 	targets                     map[string]bool
+	owner                       *catalog.GuideRoster
 	short                       *catalog.GuideRoster
 	extended                    bool
 	alternate                   bool
@@ -310,6 +311,7 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 			}
 			if j.account == 0 {
 				j.account = r.Account
+				j.owner = &r
 				j.limit = r.Limit
 				j.budgetProvider = host
 			}
@@ -330,15 +332,18 @@ func (s *Service) xmltvURL(account int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return accountXMLTV(sec), nil
+}
+func accountXMLTV(sec ingest.Entry) string {
 	u, err := url.Parse(strings.TrimRight(sec.Endpoint, "/") + "/xmltv.php")
 	if err != nil || netguard.URL(u) != nil || sec.Username == "" || sec.Password == "" {
-		return "", nil
+		return ""
 	}
 	q := u.Query()
 	q.Set("username", sec.Username)
 	q.Set("password", sec.Password)
 	u.RawQuery = q.Encode()
-	return u.String(), nil
+	return u.String()
 }
 func (j *job) addRoster(c *channelInput, r catalog.GuideRoster) {
 	c.available = true
@@ -398,6 +403,31 @@ func (s *Service) getSource(ctx context.Context, raw string) (*http.Response, er
 	return netguard.Request(ctx, &client, http.MethodGet, raw)
 }
 
+func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideRoster) (catalog.GuideSubscription, error) {
+	subscription, err := s.store.GuideSubscription(ctx, *owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		s.Trigger()
+		return subscription, errGuideChanged
+	}
+	if err != nil {
+		return subscription, err
+	}
+	if j.short == nil {
+		raw := subscription.Advertised
+		if raw == "" && owner.Kind == "xtream" {
+			raw = accountXMLTV(subscription.Account)
+		}
+		if j.url != raw {
+			s.Trigger()
+			return subscription, errGuideChanged
+		}
+	}
+	if subscription.Limit < 1 {
+		return subscription, errGuideBusy
+	}
+	return subscription, nil
+}
+
 func (s *Service) fetch(ctx context.Context, j *job, now int64) (map[string]*station, string, error) {
 	timeout := 35 * time.Second
 	if j.short != nil {
@@ -410,8 +440,41 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64) (map[string]*sta
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	limit := j.limit
+	var subscription catalog.GuideSubscription
+	owner := j.owner
+	if j.short != nil {
+		owner = j.short
+	}
+	if owner != nil {
+		var err error
+		subscription, err = s.guideAccess(ctx, j, owner)
+		if err != nil {
+			return nil, "", err
+		}
+		limit = subscription.Limit
+		if _, paced := s.client.Transport.(*moderation.Transport); paced {
+			ctx = moderation.WithTransferCheck(ctx, func(admitted context.Context) error {
+				current, err := s.guideAccess(admitted, j, owner)
+				if err != nil {
+					return err
+				}
+				// A station request URL has already been built using its
+				// credential pair. Release it if the subscription was renewed.
+				before, after := subscription.Account, current.Account
+				if before.Endpoint != after.Endpoint || before.Username != after.Username || before.Password != after.Password {
+					s.Trigger()
+					return errGuideChanged
+				}
+				if s.Budget != nil && s.Budget.AccountUsage(owner.Account) > current.Limit {
+					return errGuideBusy
+				}
+				return nil
+			})
+		}
+	}
 	if s.Budget != nil {
-		account, limit := j.account, j.limit
+		account := j.account
 		if account == 0 {
 			account = -1
 			limit = 1
@@ -427,7 +490,7 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64) (map[string]*sta
 		defer release()
 	}
 	if j.short != nil {
-		return s.shortGuide(ctx, j, now)
+		return s.shortGuide(ctx, j, subscription.Account, now)
 	}
 	resp, e := s.getSource(ctx, j.url)
 	if e != nil {
@@ -486,9 +549,15 @@ type refreshRun struct {
 
 const noGuideReason = "No verified source advertises a usable guide. Add an XMLTV feed or a source with guide data."
 
-var errGuideBusy = errors.New("Guide deferred while the source is busy.")
-
 var errNoReadableGuide = errors.New("no guide source could be read")
+
+type guideDeferred string
+
+func (err guideDeferred) Error() string    { return string(err) }
+func (guideDeferred) TemporaryCheck() bool { return true }
+
+const errGuideChanged guideDeferred = "The source changed before its guide request. A fresh check is queued."
+const errGuideBusy guideDeferred = "Guide deferred while the source is busy."
 
 func (s *Service) Refresh(parent context.Context) (result error) {
 	s.mu.Lock()

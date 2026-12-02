@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"antennarr/internal/catalog"
+	"antennarr/internal/ingest"
 	"antennarr/internal/netguard"
 )
 
@@ -104,7 +105,7 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 		if err != nil {
 			return err
 		}
-		j := &job{alternate: true, url: raw, account: o.account, limit: rows[0].Limit, origin: host, budgetProvider: host}
+		j := &job{alternate: true, owner: &rows[0], url: raw, account: o.account, limit: rows[0].Limit, origin: host, budgetProvider: host}
 		for _, r := range rows {
 			j.addRoster(run.in.channels[r.ChannelID], r)
 		}
@@ -252,8 +253,8 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 	msg := ""
 	if err == nil {
 		run.successes++
-	} else if errors.Is(err, errGuideBusy) {
-		msg = errGuideBusy.Error()
+	} else if errors.Is(err, errGuideBusy) || errors.Is(err, errGuideChanged) {
+		msg = err.Error()
 		run.deferred = true
 	} else {
 		run.failures++
@@ -285,7 +286,7 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 			c.reason = msg
 			c.noteIssue(j.origin, msg)
 		}
-		if j.short != nil && !errors.Is(err, errGuideBusy) {
+		if j.short != nil && !errors.Is(err, errGuideBusy) && !errors.Is(err, errGuideChanged) {
 			c.old.ExtendedPending = false
 			c.old.ShortChecked = run.now
 			c.old.LastStream = j.short.StreamID
@@ -335,12 +336,8 @@ func epgText(raw string, limit int) string {
 	return bounded(raw, limit)
 }
 
-func (s *Service) shortGuide(ctx context.Context, j *job, now int64) (map[string]*station, string, error) {
+func (s *Service) shortGuide(ctx context.Context, j *job, account ingest.Entry, now int64) (map[string]*station, string, error) {
 	row := j.short
-	account, err := s.store.GuideSubscription(ctx, *row)
-	if err != nil {
-		return nil, "", errors.New("guide subscription unavailable")
-	}
 	u, err := url.Parse(strings.TrimRight(account.Endpoint, "/") + "/player_api.php")
 	if err != nil || netguard.URL(u) != nil || u.User != nil || catalog.ProviderKey(u.Host) != j.budgetProvider || account.Username == "" || account.Password == "" {
 		return nil, "", errors.New("invalid guide subscription")

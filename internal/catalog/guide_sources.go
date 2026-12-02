@@ -46,7 +46,7 @@ func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
  CASE WHEN json_valid(CAST(s.secret AS TEXT)) THEN coalesce(json_extract(CAST(s.secret AS TEXT),'$.GuideURL'),'') ELSE '' END
  FROM sources r JOIN streams s ON s.id=r.stream_id JOIN accounts a ON a.id=r.account_id
  JOIN active_channels c ON c.id=r.channel_id AND s.account_id=r.account_id
- WHERE c.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked')
+ WHERE c.enabled=1 AND s.enabled=1 AND s.state NOT IN ('retired','manually_blocked','portal_unsubscribed') AND a.state NOT IN ('inactive','retired','manually_blocked')
  AND (a.expires=0 OR a.expires>unixepoch()) ORDER BY r.mapped_only,max(0,a.connection_limit-a.external_connections) DESC,a.id,r.channel_id,s.tvg_id`)
 	if e != nil {
 		return nil, e
@@ -73,25 +73,42 @@ func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
 	return list, rows.Err()
 }
 
-// GuideSubscription rechecks the membership immediately before a per-stream
-// guide request. A refresh may have been pre-empted while an operator removed
-// an account, revoked a source, or reassigned a channel.
-func (s *Store) GuideSubscription(ctx context.Context, roster GuideRoster) (ingest.Entry, error) {
-	var entry ingest.Entry
+// GuideSubscription rechecks the exact source, credentials, and capacity before
+// a queued guide request. Playback may have interrupted refresh while the
+// subscription changed or the operator withdrew its channel.
+type GuideSubscription struct {
+	Account    ingest.Entry
+	Advertised string
+	Limit      int
+}
+
+func (s *Store) GuideSubscription(ctx context.Context, roster GuideRoster) (GuideSubscription, error) {
+	var access GuideSubscription
+	var kind string
 	var secret []byte
-	query := `SELECT a.secret FROM roster r
-        JOIN accounts a ON a.id=r.account_id JOIN streams s ON s.id=r.stream_id AND s.account_id=a.id
+	const fields = `SELECT a.kind, a.secret, max(0,a.connection_limit-a.external_connections),
+       CASE WHEN json_valid(CAST(s.secret AS TEXT)) THEN coalesce(json_extract(CAST(s.secret AS TEXT),'$.GuideURL'),'') ELSE '' END `
+	query := fields + `FROM roster r JOIN accounts a ON a.id=r.account_id JOIN streams s ON s.id=r.stream_id AND s.account_id=a.id
         JOIN active_channels c ON c.id=r.channel_id WHERE r.channel_id=? AND r.stream_id=? AND r.account_id=?
-        AND c.enabled=1 AND s.enabled=1 AND a.kind='xtream' AND a.state NOT IN ('inactive','retired','manually_blocked') AND (a.expires=0 OR a.expires>unixepoch())`
+        AND c.enabled=1 AND s.enabled=1 AND s.state NOT IN ('retired','manually_blocked','portal_unsubscribed')
+        AND a.state NOT IN ('inactive','retired','manually_blocked') AND (a.expires=0 OR a.expires>unixepoch())`
 	if roster.MappedOnly {
-		query = `SELECT a.secret FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id
+		query = fields + `FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id
         JOIN active_channels c ON c.id=m.channel_id WHERE c.enabled=1 AND m.channel_id=? AND m.stream_id=? AND a.id=? AND ` + confirmedGuideMapping
 	}
-	err := s.DB.QueryRowContext(ctx, query, roster.ChannelID, roster.StreamID, roster.Account).Scan(&secret)
-	if err == nil {
-		err = json.Unmarshal(secret, &entry)
+	err := s.DB.QueryRowContext(ctx, query, roster.ChannelID, roster.StreamID, roster.Account).Scan(&kind, &secret, &access.Limit, &access.Advertised)
+	if err != nil {
+		return access, err
 	}
-	return entry, err
+	switch kind {
+	case "xtream":
+		err = json.Unmarshal(secret, &access.Account)
+	case "portal":
+		var portal ingest.PortalAccount
+		err = json.Unmarshal(secret, &portal)
+		access.Advertised = portal.XMLTV()
+	}
+	return access, err
 }
 
 // GuideAllowed applies the same explicit market, station and timeshift
