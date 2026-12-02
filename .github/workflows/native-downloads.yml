@@ -11,7 +11,7 @@ on:
       - '.github/workflows/native-downloads.yml'
       - 'packaging/*native*'
       - 'packaging/build-windows-installer.ps1'
-      - 'packaging/build-macos-universal.py'
+      - 'packaging/*macos-universal.py'
       - 'packaging/native/**'
       - 'cmd/antennarr/**'
       - 'internal/desktopapp/**'
@@ -87,6 +87,8 @@ jobs:
           pattern: payload-macos-*
           merge-multiple: true
           path: downloads
+      - name: Test the universal Mac packager
+        run: python3 -B packaging/test-macos-universal.py
       - name: Combine the Intel and Apple silicon apps into one disk image
         run: |
           version=$(sed -n 's/^ARG VERSION=//p' Dockerfile)
