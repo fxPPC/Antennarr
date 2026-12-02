@@ -362,16 +362,9 @@ func attribute(tag xml.StartElement, name string) string {
 }
 
 func normaliseStation(s *station, now int64) error {
-	valid := s.programmes[:0]
-	for _, p := range s.programmes {
-		if programmeNotice(p) {
-			s.skippedNotice = true
-			continue
-		}
-		valid = append(valid, p)
-	}
-	clear(s.programmes[len(valid):])
-	s.programmes = valid
+	count := len(s.programmes)
+	s.programmes = cleanProgrammes(s.programmes)
+	s.skippedNotice = s.skippedNotice || len(s.programmes) < count
 
 	sort.SliceStable(s.programmes, func(i, j int) bool { return programmeOrder(s.programmes[i], s.programmes[j]) })
 	fixed := s.programmes[:0]
