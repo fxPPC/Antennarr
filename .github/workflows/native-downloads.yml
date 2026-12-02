@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  build-macos:
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -27,11 +27,9 @@ jobs:
         include:
           - {target: macos-arm64, runner: macos-15}
           - {target: macos-amd64, runner: macos-15-intel}
-          - {target: windows-arm64, runner: ubuntu-24.04}
-          - {target: windows-amd64, runner: ubuntu-24.04}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -74,9 +72,20 @@ jobs:
           retention-days: 2
           compression-level: 0
           if-no-files-found: error
+  build-windows:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-arm64, runner: ubuntu-24.04}
+          - {target: windows-amd64, runner: ubuntu-24.04}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps: *build-steps
   macos-universal:
     name: Package the universal Mac app
-    needs: build
+    needs: build-macos
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +111,7 @@ jobs:
           if-no-files-found: error
   windows-installer:
     name: Package the universal Windows installer
-    needs: build
+    needs: build-windows
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,30 +137,22 @@ jobs:
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
-  smoke:
+  smoke-macos:
     name: Test ${{ matrix.target }} on ${{ matrix.runner }}${{ matrix.repeat }}
-    needs: [macos-universal, windows-installer]
+    needs: macos-universal
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Every runner for an OS installs the same published file.
           - {target: macos-arm64, runner: macos-15}
           - {target: macos-arm64, runner: macos-15, repeat: ' (second machine)'}
           - {target: macos-arm64, runner: macos-15, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
           - {target: macos-amd64, runner: macos-15-intel, baseline: v1.2.0-beta.1}
           - {target: macos-arm64, runner: macos-26, baseline: v1.1.2}
           - {target: macos-amd64, runner: macos-26-intel, baseline: v1.1.2}
-          - {target: windows-arm64, runner: windows-11-arm, baseline: v1.1.2}
-          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (clean install)'}
-          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
-          - {target: windows-amd64, runner: windows-2025, baseline: v1.1.2}
-          - {target: windows-amd64, runner: windows-2025, repeat: ' (clean install)'}
-          - {target: windows-amd64, runner: windows-2025, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
-          - {target: windows-amd64, runner: windows-2022, baseline: v1.1.0-beta.2}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    steps:
+    steps: &smoke-steps
       - name: Start the Mac firewall before installing the app
         if: runner.os == 'macOS'
         shell: bash
@@ -201,3 +202,20 @@ jobs:
           firewall=/usr/libexec/ApplicationFirewall/socketfilterfw
           sudo -n "$firewall" --setglobalstate off
           "$firewall" --getglobalstate | grep -qi disabled
+  smoke-windows:
+    name: Test ${{ matrix.target }} on ${{ matrix.runner }}${{ matrix.repeat }}
+    needs: windows-installer
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-arm64, runner: windows-11-arm, baseline: v1.1.2}
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (clean install)'}
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
+          - {target: windows-amd64, runner: windows-2025, baseline: v1.1.2}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (clean install)'}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
+          - {target: windows-amd64, runner: windows-2022, baseline: v1.1.0-beta.2}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps: *smoke-steps
