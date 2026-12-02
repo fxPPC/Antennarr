@@ -1,9 +1,9 @@
 # Build Antennarr
 
-Use the same tag on each build machine. The commands below build v1.2.0-beta.1. Keep build output outside the checkout so it stays out of the Docker build context.
+Use the same tag on each build machine. The commands below build v1.2.0-beta.2. Keep build output outside the checkout so it stays out of the Docker build context.
 
 ```sh
-git clone --branch v1.2.0-beta.1 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.0-beta.2 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
