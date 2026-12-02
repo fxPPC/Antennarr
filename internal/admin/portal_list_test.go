@@ -33,14 +33,18 @@ func TestMACSourcesViaListJob(t *testing.T) {
 		case "lists.example":
 			body = list.Load().(string)
 		case "subscriber.example":
-			if r.URL.Path != "/account.m3u" || r.URL.RawQuery != "ticket=sample" {
+			ticket := r.URL.Query().Get("ticket")
+			if r.URL.Path != "/account.m3u" || (ticket != "sample" && ticket != "renewed") {
 				t.Error("unexpected subscriber endpoint")
 			}
 			downloads.Add(1)
-			if denied.Load() {
+			if denied.Load() && ticket == "sample" {
 				return &http.Response{StatusCode: 403, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 			}
 			body = "#EXTM3U x-tvg-url=\"https://guide.example/current.xml\"\n#EXTINF:-1 tvg-id=\"one\",One\nhttps://media.example/one.ts"
+			if ticket == "renewed" {
+				body = strings.Replace(body, "current.xml", "renewed.xml", 1)
+			}
 		default:
 			t.Error("unexpected destination")
 		}
@@ -113,6 +117,18 @@ func TestMACSourcesViaListJob(t *testing.T) {
 	saved, err = store.PortalAccount(id)
 	if err != nil || saved.XMLTV() != "https://guide.example/current.xml" {
 		t.Fatal("failed replacement removed working guide")
+	}
+	renewed := strings.Replace(playlist, "ticket=sample", "ticket=renewed", 1)
+	if state, summary := submit(portalBase + renewed); state != "imported" || !strings.Contains(summary, `"accounts_existing":1`) {
+		t.Fatal(state, summary)
+	}
+	saved, err = store.PortalAccount(id)
+	if err != nil || saved.XMLTV() != "https://guide.example/renewed.xml" || !strings.HasSuffix(saved.PlaylistURL, "ticket=renewed") {
+		t.Fatal("renewal did not replace the export and its guide on the existing account")
+	}
+	page, err = store.InputPage("", 0)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].Streams != 1 {
+		t.Fatal("renewal duplicated the account or its station")
 	}
 	if _, err = store.DB.Exec("UPDATE accounts SET state='manually_blocked' WHERE id=?", id); err != nil {
 		t.Fatal(err)
