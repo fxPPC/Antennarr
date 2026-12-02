@@ -1,19 +1,18 @@
-; Build from the extracted native ZIP so portable and installed copies use the same binaries.
+; Both native payloads come from the desktop ZIPs built for this release.
 #ifndef AppVersion
   #error AppVersion is required (e.g. v1.1.0-beta.1)
 #endif
-#ifndef PayloadDir
-  #error PayloadDir must point to the extracted Windows ZIP
+#ifndef Amd64PayloadDir
+  #error Amd64PayloadDir is required
+#endif
+#ifndef Arm64PayloadDir
+  #error Arm64PayloadDir is required
+#endif
+#ifndef CommonPayloadDir
+  #error CommonPayloadDir is required
 #endif
 #ifndef OutputDir
   #error OutputDir is required
-#endif
-#if AppArch == "amd64"
-  #define NativeArch "x64os"
-#elif AppArch == "arm64"
-  #define NativeArch "arm64"
-#else
-  #error AppArch must be amd64 or arm64
 #endif
 
 ; Keep the original identity and install location for in-place desktop upgrades.
@@ -23,16 +22,16 @@ AppName=Antennarr
 AppVersion={#AppVersion}
 AppPublisher=Antennarr
 AppPublisherURL=https://github.com/fxPPC/Antennarr
-ArchitecturesAllowed={#NativeArch}
-ArchitecturesInstallIn64BitMode={#NativeArch}
+ArchitecturesAllowed=x64os or arm64
+ArchitecturesInstallIn64BitMode=x64os or arm64
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Antennarr Beta
 DefaultGroupName=Antennarr
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\Antennarr.ico
-SetupIconFile={#PayloadDir}\Antennarr.ico
+SetupIconFile={#CommonPayloadDir}\Antennarr.ico
 OutputDir={#OutputDir}
-OutputBaseFilename=antennarr-{#AppVersion}-windows-{#AppArch}-setup
+OutputBaseFilename=antennarr-{#AppVersion}-windows-universal-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -49,7 +48,9 @@ Name: "startlogin"; Description: "Start Antennarr when I sign in"; Flags: unchec
 Name: "lanfirewall"; Description: "Allow Plex to reach the tuner on my private local network (requires administrator approval)"; Flags: unchecked
 
 [Files]
-Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#CommonPayloadDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Amd64PayloadDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: IsX64OS
+Source: "{#Arm64PayloadDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: IsArm64
 
 [InstallDelete]
 Type: files; Name: "{group}\Antennarr Beta.lnk"

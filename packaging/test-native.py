@@ -470,9 +470,22 @@ def diagnose_mac_request(base, admin, pid):
 
 
 
+def windows_host_arch():
+    # Check the OS even when the test interpreter is running under emulation.
+    import ctypes
+    process, native = ctypes.c_ushort(), ctypes.c_ushort()
+    if not ctypes.windll.kernel32.IsWow64Process2(ctypes.c_void_p(-1), ctypes.byref(process), ctypes.byref(native)):
+        raise ctypes.WinError()
+    return {0x8664: "amd64", 0xAA64: "arm64"}[native.value]
+
+
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.2.0-beta.1": {
+            "amd64": "0462bd3800cadb4e05a2b44be143766c1bfaae636517c5f297e2bb92ba07ea41",
+            "arm64": "d9be9cc02f78cee8c9063fa44ddb471ef6cba119baf26feafeb7a043af3d165a",
+        },
         "v1.1.2": {
             "amd64": "7f001e19622be621e0a33e828d6329955db4e0f60dd14a711832e70ad18879e8",
             "arm64": "38d63c1a7c20d631f64143e80e3ce9487caf56608b032f6d158aa8d5ddddfcd0",
@@ -484,7 +497,7 @@ def windows_reference_installer(root, version):
     }
     if version not in digests:
         raise ValueError("Unsupported Windows upgrade fixture")
-    arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
+    arch = windows_host_arch()
     url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
@@ -731,12 +744,19 @@ def seed_mac_upgrade(previous, root, arch):
     return env, base, saved, device
 
 
+def valid_archive_name(name, system, arch):
+    version = r"v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?"
+    installer = r"\.dmg" if system == "macos" else r"-setup\.exe"
+    return re.fullmatch(rf"antennarr-{version}-{system}-(?:{arch}\.zip|(?:{arch}|universal){installer})", name) is not None
+
+
 def smoke(archive, root, previous_macos=None):
     os_name = {"Darwin": "macos", "Windows": "windows"}[platform.system()]
-    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
-    ext = r"(?:\.zip|\.dmg)" if os_name == "macos" else r"(?:\.zip|-setup\.exe)"
-    match = re.fullmatch(r"antennarr-v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
-    assert match, f"Expected a release for {os_name}-{arch}, received {archive.name}"
+    if os_name == "windows":
+        arch = windows_host_arch()
+    else:
+        arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
+    assert valid_archive_name(archive.name, os_name, arch), f"Expected a release for {os_name}-{arch}, received {archive.name}"
     if previous_macos:
         assert os_name == "macos" and archive.suffix == ".dmg"
         env, base, saved, device = seed_mac_upgrade(previous_macos, root, arch)
