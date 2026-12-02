@@ -17,10 +17,21 @@ func guideNotice(title string) bool {
 	switch key {
 	case "no epg", "no epg data", "no epg data available", "no epg information", "no epg information available", "epg not available", "epg unavailable",
 		"no programme information available", "no program information available", "no programming information available", "no guide data available",
-		"programme information unavailable", "program information unavailable":
+		"programme information unavailable", "program information unavailable", "channel no longer available":
 		return true
 	}
 	return renewalNotice.MatchString(key)
+}
+
+// Some genuine works are called "To Be Announced". Only withhold that
+// title when the provider explicitly describes an unannounced slot.
+func programmeNotice(p Programme) bool {
+	if guideNotice(p.Title) {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(p.Title), "To Be Announced") &&
+		strings.EqualFold(strings.TrimRight(strings.TrimSpace(p.Description), "."), "Programming to be announced") &&
+		p.Subtitle == "" && p.Episode == ""
 }
 
 const noticeReason = "The guide supplied an account notice or a missing-data message in place of a programme."
@@ -34,7 +45,7 @@ func (s *snapshot) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	count := len(data.Schedule)
-	data.Schedule = slices.DeleteFunc(data.Schedule, func(p Programme) bool { return guideNotice(p.Title) })
+	data.Schedule = slices.DeleteFunc(data.Schedule, programmeNotice)
 	if count != 0 && len(data.Schedule) == 0 {
 		data.Conflict = false
 		data.LastSuccess = 0
@@ -48,10 +59,10 @@ func (s *snapshot) UnmarshalJSON(raw []byte) error {
 }
 
 func removeCandidateNotices(c Candidate) Candidate {
-	if c.Now != nil && guideNotice(c.Now.Title) {
+	if c.Now != nil && programmeNotice(*c.Now) {
 		c.Now = nil
 	}
-	if c.Next != nil && guideNotice(c.Next.Title) {
+	if c.Next != nil && programmeNotice(*c.Next) {
 		c.Next = nil
 	}
 	return c

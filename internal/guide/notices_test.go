@@ -61,3 +61,22 @@ func TestPreviouslyConfirmedRenewalNoticeCannotReachClients(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscontinuedChannelAndUnannouncedSlotAreNotProgrammes(t *testing.T) {
+	rows := []Programme{
+		{Start: 100, Stop: 200, Title: "Channel No Longer Available", Description: "This channel is no longer available.", State: "confirmed"},
+		{Start: 200, Stop: 300, Title: "To Be Announced", Description: "Programming to be announced."},
+		{Start: 300, Stop: 400, Title: "To Be Announced", Description: "A documentary about film premieres."},
+		{Start: 400, Stop: 500, Title: "Paid Programming"},
+	}
+	st := station{programmes: append([]Programme(nil), rows...)}
+	if err := normaliseStation(&st, 100); err != nil || !st.skippedNotice || len(st.programmes) != 2 || st.programmes[0] != rows[2] || st.programmes[1] != rows[3] {
+		t.Fatalf("fresh guide: %+v %v", st, err)
+	}
+	cv := Candidate{Now: &rows[0], Next: &rows[1]}
+	raw, _ := json.Marshal(snapshot{Schedule: rows, Candidates: []Candidate{cv}})
+	var saved snapshot
+	if err := json.Unmarshal(raw, &saved); err != nil || len(saved.Schedule) != 2 || saved.Schedule[0] != rows[2] || saved.Schedule[1] != rows[3] || saved.Candidates[0].Now != nil || saved.Candidates[0].Next != nil {
+		t.Fatalf("cached guide: %+v %v", saved, err)
+	}
+}

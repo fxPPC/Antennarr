@@ -364,7 +364,7 @@ func attribute(tag xml.StartElement, name string) string {
 func normaliseStation(s *station, now int64) error {
 	valid := s.programmes[:0]
 	for _, p := range s.programmes {
-		if guideNotice(p.Title) {
+		if programmeNotice(p) {
 			s.skippedNotice = true
 			continue
 		}
