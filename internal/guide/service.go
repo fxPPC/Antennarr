@@ -141,6 +141,7 @@ type inputs struct {
 	alternates map[int64][]catalog.GuideRoster
 	labels     map[string]map[string][]string
 	knownIDs   map[string]map[string][]string
+	localIDs   map[stationHintKey][]string
 	pins       map[string][]string
 }
 
@@ -323,6 +324,14 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 			in.alternates[r.Account] = append(in.alternates[r.Account], r)
 		}
 		j.addRoster(c, r)
+	}
+
+	if len(in.jobs) > 0 {
+		hints, err := s.store.GuideStationHints(ctx)
+		if err != nil {
+			return in, err
+		}
+		in.addStationHints(hints)
 	}
 
 	return in, nil
@@ -726,7 +735,7 @@ func (run *refreshRun) accountStations(j *job) stationSelector {
 				return true
 			}
 			for p := range j.scope {
-				if len(run.in.labels[p][key]) != 0 || len(run.in.knownIDs[p][key]) != 0 {
+				if len(run.in.labels[p][key]) != 0 || len(run.in.stationTargets(j.budgetProvider, p, key)) != 0 {
 					return true
 				}
 			}
@@ -802,7 +811,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 					targets[ids[0]] = true
 				}
 				if key == norm(id) {
-					ids = in.knownIDs[profile][key]
+					ids = in.stationTargets(j.budgetProvider, profile, key)
 					if len(ids) == 1 && catalog.CrossRosterGuide(in.channels[ids[0]].ch, id, st.displayName()) {
 						targets[ids[0]] = true
 					}

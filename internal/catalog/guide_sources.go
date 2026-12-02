@@ -23,11 +23,44 @@ type GuideRoster struct {
 
 // In addition to rostered streams, a guide can consult an enabled mapping
 // recently decoded on a current, checked subscription that is already in use.
-const confirmedGuideMapping = `m.enabled=1 AND s.enabled=1 AND s.state='healthy'
+const recentGuideMapping = `m.enabled=1 AND s.enabled=1 AND s.state='healthy'
  AND s.last_success>=unixepoch()-7*86400 AND a.kind='xtream' AND a.state='healthy'
  AND a.catalogue_checked>0 AND a.last_check>=unixepoch()-7*86400
- AND (a.expires=0 OR a.expires>unixepoch())
+ AND (a.expires=0 OR a.expires>unixepoch())`
+
+const confirmedGuideMapping = recentGuideMapping + `
  AND a.id IN (SELECT live.account_id FROM roster live JOIN active_channels enabled ON enabled.id=live.channel_id WHERE enabled.enabled=1)`
+
+type GuideStationHint struct {
+	ChannelID, Provider, Station, Name string
+}
+
+// These are identity hints only. No URL, credentials, or stream IDs from an
+// off-roster subscription are returned or used to contact it.
+func (s *Store) GuideStationHints(ctx context.Context) ([]GuideStationHint, error) {
+	rows, err := s.DB.QueryContext(ctx, `WITH recent AS (
+	  SELECT m.channel_id,a.provider,s.tvg_id,s.name,max(s.last_success) AS last_seen
+	  FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id
+	  JOIN active_channels c ON c.id=m.channel_id
+	  WHERE c.enabled=1 AND length(trim(s.tvg_id)) BETWEEN 1 AND 256 AND `+recentGuideMapping+`
+	  GROUP BY m.channel_id,a.provider,s.tvg_id,s.name
+	), ranked AS (
+	  SELECT *,row_number() OVER (PARTITION BY channel_id,provider ORDER BY last_seen DESC,tvg_id,name) AS position FROM recent
+	) SELECT channel_id,provider,tvg_id,name FROM ranked WHERE position<=8`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var hints []GuideStationHint
+	for rows.Next() {
+		var h GuideStationHint
+		if err := rows.Scan(&h.ChannelID, &h.Provider, &h.Station, &h.Name); err != nil {
+			return nil, err
+		}
+		hints = append(hints, h)
+	}
+	return hints, rows.Err()
+}
 
 func (s *Store) GuideRosters(ctx context.Context) ([]GuideRoster, error) {
 	rows, e := s.DB.QueryContext(ctx, `WITH per_account AS (
@@ -142,4 +175,10 @@ func CrossRosterGuide(ch Channel, id, name string) bool {
 		return false
 	}
 	return regionCountry(ch.Region) == "" || ch.Station != "" || label.country != "" || label.guide.country != ""
+}
+
+// PortableGuideID requires the station ID itself to identify this service
+// and its market, independent of any display name supplied with a feed.
+func PortableGuideID(ch Channel, id string) bool {
+	return sourceLabelWithID(id, "", id).guide.country != "" && CrossRosterGuide(ch, id, id)
 }
