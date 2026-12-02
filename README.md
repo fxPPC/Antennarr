@@ -2,7 +2,7 @@
 
 # Antennarr
 
-Bring authorised IPTV streams into Plex Live TV & DVR, or into Jellyfin Live TV with the 1.2 beta. Pick a city, import your account list, and let Antennarr find and test feeds for each channel.
+Bring IPTV streams into Plex Live TV & DVR, or into Jellyfin Live TV with the 1.2 beta. Pick a city, import account lists, and let Antennarr find and test feeds for each channel.
 
 ## Try Antennarr 1.2 beta 2
 
