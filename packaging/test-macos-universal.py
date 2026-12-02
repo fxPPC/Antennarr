@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the universal packager with small, signed Mach-O bundles."""
+from contextlib import redirect_stderr
 from importlib import import_module
+import io
 from pathlib import Path
 import plistlib
 import shutil
@@ -8,8 +10,63 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 builder = import_module("build-macos-universal")
+
+
+class DiskImageTests(unittest.TestCase):
+    def test_create_retries_only_a_busy_image_and_preserves_verified_output(self):
+        busy = "hdiutil: create failed - Resource busy\n"
+        denied = "hdiutil: create failed - Permission denied\n"
+        cases = [
+            ([busy, None], False, [5]),
+            ([busy + "hdiutil: WARNING: deprecated option\n", None], False, [5]),
+            ([busy, busy, None], False, [5, 10]),
+            ([busy, busy, busy], False, [5, 10]),
+            ([denied], False, []),
+            ([busy + denied], False, []),
+            ([None], True, []),
+        ]
+        for failures, bad_checksum, delays in cases:
+            with self.subTest(failures=failures, bad_checksum=bad_checksum), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                layout = root / "layout"
+                layout.mkdir()
+                image = root / "final.dmg"
+                image.write_bytes(b"previous verified image")
+                errors = iter(failures)
+                commands = []
+
+                def hdiutil(args, **kwargs):
+                    self.assertEqual(args[0], "/usr/bin/hdiutil")
+                    commands.append(args[1])
+                    candidate = args[-1]
+                    self.assertNotEqual(candidate, image)
+                    if args[1] == "create":
+                        self.assertFalse(candidate.exists(), "a retry reused partial image data")
+                        error = next(errors)
+                        candidate.write_bytes(b"partial" if error else b"complete")
+                        return subprocess.CompletedProcess(args, 1 if error else 0, stderr=error or "")
+                    self.assertEqual(args[1], "verify")
+                    self.assertEqual(candidate.read_bytes(), b"complete")
+                    if bad_checksum:
+                        raise subprocess.CalledProcessError(1, args)
+
+                with mock.patch.object(subprocess, "run", side_effect=hdiutil), \
+                        mock.patch.object(builder.native.time, "sleep") as sleep, redirect_stderr(io.StringIO()) as log:
+                    if failures[-1] or bad_checksum:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            builder.native.create_mac_disk_image(layout, image)
+                        self.assertEqual(image.read_bytes(), b"previous verified image")
+                    else:
+                        builder.native.create_mac_disk_image(layout, image)
+                        self.assertEqual(image.read_bytes(), b"complete")
+                self.assertEqual(commands, ["create"] * len(failures) + ([] if failures[-1] else ["verify"]))
+                self.assertEqual(sleep.call_args_list, [mock.call(delay) for delay in delays])
+                for failure in filter(None, failures):
+                    self.assertIn(failure, log.getvalue())
+                self.assertEqual(set(root.iterdir()), {image, layout})
 
 
 @unittest.skipUnless(sys.platform == "darwin", "Apple's codesign and lipo are required")
