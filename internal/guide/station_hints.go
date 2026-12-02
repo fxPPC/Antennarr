@@ -92,13 +92,29 @@ func (in *inputs) displayTargets(j *job, st *station) []string {
 	if j.short != nil || j.owner == nil || st.namesTruncated || len(st.names) == 0 || len(in.displayIndex) == 0 {
 		return nil
 	}
-	first := in.displayIndex[catalog.GuideDisplayKey(st.names[0])]
+	// A panel may list an abbreviated name before its full service name.
+	nominated := map[string]string{}
+	keys := make([]string, len(st.names))
+	for i, name := range st.names {
+		keys[i] = catalog.GuideDisplayKey(name)
+		for profile, ids := range in.displayIndex[keys[i]] {
+			if !j.scope[profile] {
+				continue
+			}
+			previous, seen := nominated[profile]
+			if len(ids) != 1 || (seen && previous != ids[0]) {
+				nominated[profile] = ""
+			} else {
+				nominated[profile] = ids[0]
+			}
+		}
+	}
 	var targets []string
-	for profile, ids := range first {
-		if len(ids) != 1 || !j.scope[profile] {
+	for profile, id := range nominated {
+		if id == "" {
 			continue
 		}
-		c := in.channels[ids[0]]
+		c := in.channels[id]
 		if !c.available {
 			continue
 		}
@@ -110,13 +126,28 @@ func (in *inputs) displayTargets(j *job, st *station) []string {
 			(len(shared) > 0 && (len(shared) != 1 || shared[0] != ch.ID)) {
 			continue
 		}
-		match := true
-		for _, name := range st.names {
-			other := in.displayIndex[catalog.GuideDisplayKey(name)][profile]
-			if len(other) != 1 || other[0] != ch.ID || !catalog.GuideDisplayMatches(ch, st.id, name) {
-				match = false
-				break
+		// Missing punctuation is corroboration only when the full sibling
+		// label has the same feed variant, including East, West, and delays.
+		var withoutPlus []string
+		if strings.HasSuffix(ch.Name, "+") && len(st.names) > 1 {
+			for i, name := range st.names {
+				ids := in.displayIndex[keys[i]][profile]
+				if len(ids) == 1 && ids[0] == ch.ID && strings.Count(name, "+") == 1 && catalog.GuideDisplayMatches(ch, st.id, name) {
+					withoutPlus = append(withoutPlus, catalog.GuideDisplayKey(strings.Replace(name, "+", "", 1)))
+				}
 			}
+		}
+		match := true
+		for i, name := range st.names {
+			ids := in.displayIndex[keys[i]][profile]
+			if len(ids) == 1 && ids[0] == ch.ID && catalog.GuideDisplayMatches(ch, st.id, name) {
+				continue
+			}
+			if len(ids) == 0 && slices.Contains(withoutPlus, keys[i]) && catalog.GuideDisplayAbbreviation(ch, st.id, name) {
+				continue
+			}
+			match = false
+			break
 		}
 		if match {
 			targets = append(targets, ch.ID)

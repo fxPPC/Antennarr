@@ -42,6 +42,11 @@ func TestDecoratedAccountStations(t *testing.T) {
 		main, drive bool
 	}{
 		{"country and quality", map[string][]string{"mgm1.us": {"USA MGM+ East UHD"}, "mgmplusdrivein.us": {"US | MGM+ Drive-In HD"}}, true, true},
+		{"unconfirmed feed variant", map[string][]string{"mgm1.us": {"USA MGM", "USA MGM+ East UHD"}}, false, false},
+		{"punctuation omitted on East label", map[string][]string{"mgm.us": {"US | MGM+ East HD", "US | MGM East FHD"}}, true, false},
+		{"abbreviation alone", map[string][]string{"mgm.us": {"USA MGM East FHD"}}, false, false},
+		{"different brand ID", map[string][]string{"unknown.us": {"USA MGM", "USA MGM+ East UHD"}}, false, false},
+		{"conflicting abbreviation", map[string][]string{"mgm.us": {"USA MGM+ East UHD", "US | MGM West FHD"}}, false, false},
 		{"other country", map[string][]string{"mgm1.ca": {"CA | MGM+ East HD"}}, false, false},
 		{"west feed", map[string][]string{"mgm1.us": {"USA MGM+ West UHD"}}, false, false},
 		{"mixed descriptors", map[string][]string{"mgm1.us": {"USA MGM+ East UHD", "US | MGM+ Drive-In HD"}}, false, false},
@@ -72,5 +77,12 @@ func TestDecoratedAccountStations(t *testing.T) {
 				t.Fatalf("unexpected schedules %+v, err %v", rows, err)
 			}
 		})
+	}
+}
+
+func TestPlusAbbreviationCannotTakeAnotherService(t *testing.T) {
+	ch := catalog.Channel{Name: "AMC+", Region: "US"}
+	if catalog.GuideDisplayAbbreviation(ch, "amc.us", "US | AMC HD") {
+		t.Fatal("AMC and AMC+ are distinct services")
 	}
 }
