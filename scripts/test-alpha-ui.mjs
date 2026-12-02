@@ -252,7 +252,9 @@ async function runReal(admin) {
     await tuner.getByText('Guide refresh requested.').waitFor();
     await row.locator(':scope > summary').click();
     await tuner.getByText('Programme guide settings',{exact:true}).click();
-    const imageDir=process.env.ANTENNARR_UI_SCREENSHOTS;
+    const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
+      ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
+      : null;
     if (imageDir) await mkdir(imageDir,{recursive:true});
     for(const size of viewportSizes) {
       await page.setViewportSize(size);
@@ -272,5 +274,5 @@ try {
 } finally { await browser.close(); }
 if (!server) {
   const runner=fileURLToPath(new URL('./alpha12/browser.py',import.meta.url));
-  execFileSync('python3',['-B',runner,process.execPath],{stdio:'inherit'});
+  execFileSync('python3',['-B',runner],{stdio:'inherit'});
 }

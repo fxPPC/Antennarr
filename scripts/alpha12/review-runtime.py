@@ -1,6 +1,6 @@
 """Verify the ARM64 runtime to which the alpha's glibc review applies.
 
-Read a flattened Docker export on stdin and the signed Wolfi update APK as argv[1].
+Read a flattened Docker export on stdin and verify the matching pinned APK from the build context.
 """
 import hashlib
 import io
@@ -37,4 +37,5 @@ def check_runtime(apk, rootfs):
 
 
 if __name__ == '__main__':
-    print(json.dumps(check_runtime(Path(sys.argv[1]).read_bytes(), sys.stdin.buffer), indent=2))
+    apk = Path(__file__).resolve().parents[2] / 'packaging/runtime/wolfi-updates/aarch64/glibc-2.44-2.44-r29.apk'
+    print(json.dumps(check_runtime(apk.read_bytes(), sys.stdin.buffer), indent=2))

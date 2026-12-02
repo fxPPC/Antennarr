@@ -56,7 +56,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.55.1
           "$RUNNER_TEMP/ui-deps/node_modules/.bin/playwright" install --with-deps chromium
-          ANTENNARR_UI_SCREENSHOTS="$RUNNER_TEMP/screenshots" PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" node scripts/test-alpha-ui.mjs
+          ANTENNARR_UI_SCREENSHOTS=1 PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" node scripts/test-alpha-ui.mjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" python3 scripts/test-tuner-loading.py
       - name: Inspect Go source and run race tests
         run: |
@@ -67,7 +67,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: alpha12-browser
-          path: ${{ runner.temp }}/screenshots/
+          path: .artifacts/alpha12-screenshots/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
       - name: Verify the original Plex identity when upgrading and restoring 1.0.9
@@ -144,8 +145,7 @@ jobs:
         run: |
           cid=$(docker create "$ANTENNARR_TEST_IMAGE")
           trap 'docker rm "$cid" >/dev/null' EXIT
-          docker export "$cid" | python3 scripts/alpha12/review-runtime.py \
-            packaging/runtime/wolfi-updates/aarch64/glibc-2.44-2.44-r29.apk > "$RUNNER_TEMP/runtime-review.json"
+          docker export "$cid" | python3 scripts/alpha12/review-runtime.py > "$RUNNER_TEMP/runtime-review.json"
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           image: ${{ env.ANTENNARR_TEST_IMAGE }}
