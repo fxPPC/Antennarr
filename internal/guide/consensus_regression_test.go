@@ -144,6 +144,29 @@ func TestPinCorrectionDropsListingsFromPreviousStation(t *testing.T) {
 	if p := get(); len(p) != 1 || p[0].Title != "Sport" {
 		t.Fatalf("same-pin outage erased listings: %+v", p)
 	}
+
+	if err = svc.SetPin(ctx, "primary", id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(); len(p) != 0 {
+		t.Fatalf("automatic guide still advertises released station: %+v", p)
+	}
+	// Reopening the service during an outage must not revive that station.
+	svc, err = New(db, svc.client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.Refresh(ctx); err == nil {
+		t.Fatal("expected unavailable guide source")
+	}
+	if p := get(); len(p) != 0 {
+		t.Fatalf("released station returned after refresh: %+v", p)
+	}
+	code = 200
+	refresh()
+	if p := get(); len(p) != 2 || p[0].Title != "Original bulletin" {
+		t.Fatalf("automatic station did not return: %+v", p)
+	}
 }
 
 func TestStationReassignmentDuringGuideFetch(t *testing.T) {
