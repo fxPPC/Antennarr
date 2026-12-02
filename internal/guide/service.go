@@ -22,18 +22,20 @@ import (
 )
 
 type Service struct {
-	store             *catalog.Store
-	client            *http.Client
-	Budget            *budget.Budget
-	wake              chan struct{}
-	mu                sync.Mutex
-	cancel            context.CancelFunc
-	retryNeeded       bool
-	networkDone       chan struct{}
-	resume            *refreshRun
-	generation        uint64
-	alternateSequence uint64
-	alternateAttempts map[int64]uint64
+	lastGuideWarning   string
+	lastGuideWarningAt time.Time
+	store              *catalog.Store
+	client             *http.Client
+	Budget             *budget.Budget
+	wake               chan struct{}
+	mu                 sync.Mutex
+	cancel             context.CancelFunc
+	retryNeeded        bool
+	networkDone        chan struct{}
+	resume             *refreshRun
+	generation         uint64
+	alternateSequence  uint64
+	alternateAttempts  map[int64]uint64
 }
 
 func New(store *catalog.Store, client *http.Client) (*Service, error) {
@@ -474,6 +476,7 @@ type refreshRun struct {
 	stationRequests     int
 	scheduledAlternates bool
 	successes, failures int
+	failureClasses      map[string]int
 	deferred            bool
 	backlog             bool
 	cooldown            map[string]bool
@@ -485,7 +488,9 @@ const noGuideReason = "No verified source advertises a usable guide. Add an XMLT
 
 var errGuideBusy = errors.New("Guide deferred while the source is busy.")
 
-func (s *Service) Refresh(parent context.Context) error {
+var errNoReadableGuide = errors.New("no guide source could be read")
+
+func (s *Service) Refresh(parent context.Context) (result error) {
 	s.mu.Lock()
 	if s.networkDone != nil {
 		s.mu.Unlock()
@@ -500,6 +505,11 @@ func (s *Service) Refresh(parent context.Context) error {
 	generation := s.generation
 	s.resume = nil
 	s.mu.Unlock()
+	defer func() {
+		if parent.Err() == nil {
+			s.logRefresh(run, result, time.Now())
+		}
+	}()
 	var finished sync.Once
 	releaseNetwork := func() { finished.Do(func() { close(networkDone) }) }
 	defer func() {
@@ -623,7 +633,7 @@ func (s *Service) Refresh(parent context.Context) error {
 	s.retryNeeded = run.deferred || run.backlog
 	s.mu.Unlock()
 	if run.failures > 0 && run.successes == 0 {
-		return errors.New("no guide source could be read")
+		return errNoReadableGuide
 	}
 	return nil
 }

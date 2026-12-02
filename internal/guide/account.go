@@ -257,6 +257,10 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 		run.deferred = true
 	} else {
 		run.failures++
+		if run.failureClasses == nil {
+			run.failureClasses = make(map[string]int)
+		}
+		run.failureClasses[guideFailureClass(err)]++
 		msg = "Guide source could not be read."
 		var status guideHTTPStatus
 		if errors.As(err, &status) {
