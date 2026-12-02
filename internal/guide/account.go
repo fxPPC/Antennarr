@@ -55,26 +55,16 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 			delete(s.alternateAttempts, id)
 		}
 	}
+	// A full alternate package can be large. Search these only for channels
+	// missing part of the next day. Station requests can look further ahead.
+	priority := map[string]int{}
+	for id, c := range run.in.channels {
+		priority[id] = dayPriority(run.coverageDepth(c))
+	}
 	for account, rows := range run.in.alternates {
 		count := 0
 		for _, r := range rows {
-			c := run.in.channels[r.ChannelID]
-			covered := coversDay(c.old.Schedule, run.now)
-			on, _ := nowNext(c.old.Schedule, run.now)
-			hasCurrent := on != nil
-			for _, candidate := range run.choices[r.ChannelID] {
-				if c.pin != "" && c.pin != candidate.ID {
-					continue
-				}
-				covered = covered || coversDay(candidate.programmes, run.now)
-				hasCurrent = hasCurrent || candidate.Now != nil
-			}
-			if !covered {
-				count++
-			}
-			if !hasCurrent {
-				count++
-			}
+			count += priority[r.ChannelID]
 		}
 		if count > 0 {
 			accounts = append(accounts, option{account, count})
@@ -121,26 +111,47 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 	return nil
 }
 
-func coversDay(rows []Programme, now int64) bool {
+// A rolling one-day feed can end just after tomorrow's current time at
+// refresh and fall short before its next update. Seek twelve hours of margin.
+const daySeconds = 24 * 60 * 60
+const refillDepth = daySeconds + 12*60*60
+
+func dayPriority(depth int64) int {
+	switch {
+	case depth == 0:
+		return 2
+	case depth <= daySeconds: // Stop is exclusive.
+		return 1
+	default:
+		return 0
+	}
+}
+
+func continuousDepth(rows []Programme, now int64) int64 {
 	end := now
 	for _, p := range rows {
 		if p.Start > end {
 			break
 		}
-		if p.Stop > end {
-			end = p.Stop
-		}
-		if end >= now+86400 {
-			return true
+		end = max(end, p.Stop)
+	}
+	return end - now
+}
+
+func (run *refreshRun) coverageDepth(c *channelInput) int64 {
+	depth := continuousDepth(c.old.Schedule, run.now)
+	for _, candidate := range run.choices[c.ch.ID] {
+		if c.pin == "" || c.pin == candidate.ID {
+			depth = max(depth, continuousDepth(candidate.programmes, run.now))
 		}
 	}
-	return false
+	return depth
 }
 
 func (s *Service) addShortJobs(run *refreshRun) {
 	type need struct {
-		c       *channelInput
-		missing bool
+		c     *channelInput
+		depth int64
 	}
 	// A user can select another known station on the same tuner. Include
 	// its subscribed stream when looking up listings for a pinned channel.
@@ -160,35 +171,37 @@ func (s *Service) addShortJobs(run *refreshRun) {
 		}
 	}
 	var needs []need
-	for id, c := range run.in.channels {
+	for _, c := range run.in.channels {
+		if len(c.short) == 0 {
+			continue
+		}
+		depth := run.coverageDepth(c)
+		if depth >= refillDepth {
+			continue
+		}
 		interval := int64(15 * 60)
+		if depth > daySeconds {
+			// This channel already covers tomorrow. Allow less frequent
+			// searches for extra listings while other channels catch up.
+			interval = 2 * 60 * 60
+		}
 		if c.old.ExtendedPending {
 			interval = 60
 		}
-		if len(c.short) == 0 || c.old.ShortChecked > run.now-interval {
-			continue
-		}
-		on, _ := nowNext(c.old.Schedule, run.now)
-		hasNow := on != nil
-		hasFuture := coversDay(c.old.Schedule, run.now)
-		for _, v := range run.choices[id] {
-			if c.pin != "" && c.pin != v.ID {
-				continue
-			}
-			hasNow = hasNow || v.Now != nil
-			hasFuture = hasFuture || coversDay(v.programmes, run.now)
-		}
-		if !hasNow || !hasFuture {
-			needs = append(needs, need{c, !hasNow})
+		if c.old.ShortChecked <= run.now-interval {
+			needs = append(needs, need{c, depth})
 		}
 	}
 	sort.Slice(needs, func(i, j int) bool {
 		a, b := needs[i], needs[j]
-		if a.missing != b.missing {
-			return a.missing
+		if ap, bp := dayPriority(a.depth), dayPriority(b.depth); ap != bp {
+			return ap > bp
 		}
 		if a.c.old.ShortChecked != b.c.old.ShortChecked {
 			return a.c.old.ShortChecked < b.c.old.ShortChecked
+		}
+		if a.depth != b.depth {
+			return a.depth < b.depth
 		}
 		return a.c.ch.ID < b.c.ch.ID
 	})
@@ -302,7 +315,7 @@ func (run *refreshRun) considerExtended(j *job, stations map[string]*station, er
 	if err != nil && !errors.Is(err, errInvalidGuideResponse) && !errors.Is(err, guideHTTPStatus(404)) && !errors.Is(err, guideHTTPStatus(405)) {
 		return
 	}
-	if st := stations[shortStation(j.short)]; st != nil && coversDay(st.programmes, run.now) {
+	if st := stations[shortStation(j.short)]; st != nil && continuousDepth(st.programmes, run.now) >= refillDepth {
 		return
 	}
 	for ch := range j.targets {

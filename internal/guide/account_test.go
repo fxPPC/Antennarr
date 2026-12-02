@@ -262,7 +262,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 				response.ContentLength = maxAccountGuideBytes + 1
 				return response, nil
 			}
-			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(32*time.Hour).Format("20060102150405 -0700"))
+			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(40*time.Hour).Format("20060102150405 -0700"))
 			return guideResponse(r, 200, xml), nil
 		}
 		action := q.Get("action")
