@@ -108,6 +108,7 @@ type snapshot struct {
 	Reason          string      `json:"reason,omitempty"`
 	ShortChecked    int64       `json:"short_checked,omitempty"`
 	LastStream      int64       `json:"last_stream,omitempty"`
+	TriedStreams    []int64     `json:"tried_streams,omitempty"`
 	ExtendedPending bool        `json:"extended_pending,omitempty"`
 }
 type job struct {

@@ -207,23 +207,9 @@ func (s *Service) addShortJobs(run *refreshRun) {
 	})
 	for index, n := range needs {
 		c := n.c
-		// Use the next verified account on successive attempts. A service may
-		// carry the video but have no listings for its stream.
-		start := 0
-		for i, r := range c.short {
-			if r.StreamID == c.old.LastStream {
-				if c.old.ExtendedPending {
-					start = i
-				} else {
-					start = (i + 1) % len(c.short)
-				}
-				break
-			}
-		}
 		busy := false
 		selected := false
-		for k := range c.short {
-			row := c.short[(start+k)%len(c.short)]
+		for _, row := range run.stationAccounts(c) {
 			host := catalog.ProviderKey(row.Provider)
 			origin := run.origins[host]
 			if origin == "" {
@@ -300,6 +286,12 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 		if j.short != nil && !errors.Is(err, errGuideBusy) && !errors.Is(err, errGuideChanged) {
 			c.old.ExtendedPending = false
 			c.old.ShortChecked = run.now
+			if !j.extended {
+				if slices.Contains(c.old.TriedStreams, j.short.StreamID) {
+					c.old.TriedStreams = nil // All currently available alternatives had their turn.
+				}
+				c.old.TriedStreams = append(c.old.TriedStreams, j.short.StreamID)
+			}
 			c.old.LastStream = j.short.StreamID
 		}
 	}
