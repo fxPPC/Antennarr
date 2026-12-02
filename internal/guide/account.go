@@ -111,10 +111,11 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 	return nil
 }
 
-// A rolling one-day feed can end just after tomorrow's current time at
-// refresh and fall short before its next update. Seek twelve hours of margin.
 const daySeconds = 24 * 60 * 60
-const refillDepth = daySeconds + 12*60*60
+
+// Some bulk guides end at the second broadcast day even when the same
+// account's station table covers a week. Leave headroom over three days.
+const refillDepth = 3*daySeconds + 12*60*60
 
 func dayPriority(depth int64) int {
 	switch {
@@ -180,9 +181,10 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			continue
 		}
 		interval := int64(15 * 60)
-		if depth > daySeconds {
-			// This channel already covers tomorrow. Allow less frequent
-			// searches for extra listings while other channels catch up.
+		switch {
+		case depth > 36*60*60:
+			interval = 6 * 60 * 60
+		case depth > daySeconds:
 			interval = 2 * 60 * 60
 		}
 		if c.old.ExtendedPending {
@@ -196,6 +198,10 @@ func (s *Service) addShortJobs(run *refreshRun) {
 		a, b := needs[i], needs[j]
 		if ap, bp := dayPriority(a.depth), dayPriority(b.depth); ap != bp {
 			return ap > bp
+		}
+		// Fill tomorrow's rolling margin before searching later days.
+		if nearA, nearB := a.depth <= 36*60*60, b.depth <= 36*60*60; nearA != nearB {
+			return nearA
 		}
 		if a.c.old.ShortChecked != b.c.old.ShortChecked {
 			return a.c.old.ShortChecked < b.c.old.ShortChecked

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"antennarr/internal/catalog"
 )
 
-// An hourly provider snapshot can cover tomorrow at download time and run out
-// before its next refresh. The same subscription's station table stays useful.
+// The bulk feed can cover two broadcast days and the short API a little
+// more. Only the same subscription's full station table covers day three.
 func TestAccountGuideRefillsRollingDay(t *testing.T) {
 	store, err := catalog.Open(t.TempDir())
 	if err != nil {
@@ -34,11 +35,11 @@ func TestAccountGuideRefillsRollingDay(t *testing.T) {
 	var bulk strings.Builder
 	bulk.WriteString(`<tv><channel id="station"/>`)
 	var listings []map[string]any
-	for h := 0; h < 72; h++ {
+	for h := 0; h < 100; h++ {
 		start := base.Add(time.Duration(h) * time.Hour)
 		stop := start.Add(time.Hour)
 		title := fmt.Sprintf("Programme %d", h)
-		if h < 25 {
+		if h < 47 {
 			fmt.Fprintf(&bulk, `<programme channel="station" start="%s" stop="%s"><title>%s</title></programme>`,
 				start.Format("20060102150405 -0700"), stop.Format("20060102150405 -0700"), title)
 		}
@@ -54,7 +55,7 @@ func TestAccountGuideRefillsRollingDay(t *testing.T) {
 		rows := listings
 		switch action {
 		case "get_short_epg":
-			rows = listings[:25]
+			rows = listings[:60]
 		case "get_simple_data_table":
 		default:
 			t.Fatalf("unexpected station action %q", action)
@@ -78,7 +79,7 @@ func TestAccountGuideRefillsRollingDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range []int{24, 25, 36, 48, 71} {
+	for _, h := range []int{24, 47, 48, 60, 72, 84, 99} {
 		on, _ := nowNext(schedule["rolling"], base.Add(time.Duration(h)*time.Hour).Unix())
 		if on == nil || on.Title != fmt.Sprintf("Programme %d", h) {
 			t.Errorf("hour %d: %+v", h, on)
@@ -105,7 +106,7 @@ func TestStationRefillBudgetAndPriority(t *testing.T) {
 	}
 	add("missing", 0, now-30*60)
 	add("day-boundary", 24*3600, now-30*60)
-	add("already-deep", 3*86400, 0)
+	add("already-deep", refillDepth, 0)
 	add("recently-checked-buffer", 26*3600, now-30*60)
 	(&Service{}).addShortJobs(run)
 	if !run.backlog || len(run.in.jobs) != maxShortRequests || run.stationRequests != maxShortRequests {
@@ -118,5 +119,32 @@ func TestStationRefillBudgetAndPriority(t *testing.T) {
 		if j.targets["already-deep"] || j.targets["recently-checked-buffer"] {
 			t.Fatal("unnecessary station request")
 		}
+	}
+}
+
+func TestStationSearchBeyondTwoDayBulk(t *testing.T) {
+	now := int64(1700000000)
+	run := &refreshRun{now: now, in: inputs{channels: map[string]*channelInput{}}}
+	for name, hours := range map[string]int64{"short": 26, "two-days": 48, "three-days": 72, "complete": 84, "recent": 48, "pending": 48} {
+		c := &channelInput{ch: catalog.Channel{ID: name, ProfileID: "primary"}, short: []catalog.GuideRoster{{ChannelID: name, Account: 1, StreamID: 1, StreamNumber: "1", Limit: 1}}}
+		c.old.Schedule = []Programme{{Start: now, Stop: now + hours*3600}}
+		if name == "short" || name == "recent" || name == "pending" {
+			c.old.ShortChecked = now - 3*3600
+		}
+		if name == "pending" {
+			c.old.ExtendedPending, c.old.LastStream = true, 1
+		}
+		run.in.channels[name] = c
+	}
+	(&Service{}).addShortJobs(run)
+	var got []string
+	for _, j := range run.in.jobs {
+		got = append(got, j.short.ChannelID)
+	}
+	if want := []string{"short", "two-days", "three-days", "pending"}; !slices.Equal(got, want) {
+		t.Fatalf("station order %v, want %v", got, want)
+	}
+	if !run.in.jobs[3].extended {
+		t.Fatal("lost the pending full request")
 	}
 }
