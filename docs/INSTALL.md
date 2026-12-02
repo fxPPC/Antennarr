@@ -39,6 +39,12 @@ The base template alone provides the legacy listener layout for existing deploym
 
 ### Plex on a shared Docker network
 
+For Compose on a shared user-defined bridge, set `PLEX_NETWORK` to its existing name and `ANTENNARR_PLEX_HOST=antennarr` in the environment file. Put the range overlay last so discovery advertises the selected tuner port.
+
+```sh
+docker compose -f compose.portable.yaml -f compose.network.yaml -f compose.range.yaml up -d --no-build
+```
+
 If both containers use the same user-defined bridge network, Plex can reach all six tuner ports by container name. For a fresh installation, replace `YOUR_PLEX_NETWORK` with that network’s name and choose a local data directory.
 
 ```sh

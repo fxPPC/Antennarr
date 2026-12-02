@@ -140,6 +140,7 @@ jobs:
       - name: Check image permissions and stream recovery
         run: |
           python3 packaging/test-permissions.py
+          python3 packaging/test-docker-deployment.py
           sh packaging/test-runtime-media.sh
       - name: Verify reviewed libc build and converter inventory in the exact candidate
         run: |
