@@ -18,20 +18,16 @@ REQUIRED = {Path("Contents/MacOS/Antennarr"), Path("Contents/Resources/media/bin
             Path("Contents/Resources/media/bin/ffprobe")}
 
 
-def run(*args):
-    subprocess.run(args, check=True)
-
-
 @contextmanager
 def mounted(image, mount):
     mount.mkdir()
-    run("hdiutil", "verify", "-quiet", image)
-    run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
-        "-mountpoint", mount, image)
+    subprocess.run(["/usr/bin/hdiutil", "verify", "-quiet", image], check=True)
+    subprocess.run(["/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
+                    "-mountpoint", mount, image], check=True)
     try:
         yield mount
     finally:
-        run("hdiutil", "detach", "-quiet", mount)
+        subprocess.run(["/usr/bin/hdiutil", "detach", "-quiet", mount], check=True)
 
 
 def inventory(app):
@@ -40,18 +36,18 @@ def inventory(app):
 
 
 def arches(path):
-    return set(subprocess.check_output(["lipo", "-archs", path], text=True).split())
+    return set(subprocess.check_output(["/usr/bin/lipo", "-archs", path], text=True).split())
 
 
 def sign(path):
-    run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", path], check=True)
 
 
 def merge_apps(arm, intel, out, version):
     number, _, beta = version.removeprefix("v").partition("-beta.")
     build = number + ("b" + beta if beta else "")
     for app in (arm, intel):
-        run("codesign", "--verify", "--deep", "--strict", "--all-architectures", app)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--all-architectures", app], check=True)
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         if (info["CFBundleExecutable"], info["CFBundleIdentifier"], info["CFBundleShortVersionString"],
             info["CFBundleVersion"]) != ("Antennarr", "org.antennarr.desktop.beta", number, build):
@@ -60,7 +56,7 @@ def merge_apps(arm, intel, out, version):
     paths = inventory(arm)
     if paths != inventory(intel) or not REQUIRED <= paths:
         raise ValueError("The two app bundles have different or missing files")
-    run("ditto", arm, out)
+    subprocess.run(["/usr/bin/ditto", arm, out], check=True)
     binaries = set()
     for rel in sorted(paths):
         left, right, dst = arm / rel, intel / rel, out / rel
@@ -82,7 +78,7 @@ def merge_apps(arm, intel, out, version):
             continue
         if arches(left) != {"arm64"} or arches(right) != {"x86_64"}:
             raise ValueError(f"Expected arm64 and x86_64 inputs for {rel}")
-        run("lipo", "-create", left, right, "-output", dst)
+        subprocess.run(["/usr/bin/lipo", "-create", left, right, "-output", dst], check=True)
         if arches(dst) != {"arm64", "x86_64"}:
             raise ValueError(f"Incomplete universal binary at {rel}")
         binaries.add(rel)
@@ -93,19 +89,19 @@ def merge_apps(arm, intel, out, version):
     # executable and binds the finished helper signatures into the resource seal.
     for rel in sorted(binaries - {Path("Contents/MacOS/Antennarr")}):
         sign(out / rel)
-        run("codesign", "--verify", "--strict", "--all-architectures", out / rel)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--all-architectures", out / rel], check=True)
     sign(out)
-    run("codesign", "--verify", "--deep", "--strict", "--all-architectures", out)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--all-architectures", out], check=True)
 
 
 def build(version, inputs, output):
     with native.release_directory(output) as dest, tempfile.TemporaryDirectory(prefix="antennarr-universal-") as tmp:
         work = Path(tmp)
         inputs = inputs.resolve(strict=True)
-        def image(arch):
-            return inputs / f"antennarr-{version}-macos-{arch}.dmg"
-
-        with mounted(image("arm64"), work / "arm64") as arm, mounted(image("amd64"), work / "intel") as intel:
+        # Give system tools private paths, independent of caller-supplied names.
+        for arch in ("arm64", "amd64"):
+            shutil.copyfile(inputs / f"antennarr-{version}-macos-{arch}.dmg", work / f"{arch}.dmg")
+        with mounted(work / "arm64.dmg", work / "arm64") as arm, mounted(work / "amd64.dmg", work / "intel") as intel:
             layout = work / "layout"
             layout.mkdir()
             merge_apps(arm / "Antennarr.app", intel / "Antennarr.app", layout / "Antennarr.app", version)
@@ -115,10 +111,11 @@ def build(version, inputs, output):
                 shutil.copyfile(arm / rel, layout / rel)
             (layout / "Applications").symlink_to("/Applications")
 
-        dmg = work / f"antennarr-{version}-macos-universal.dmg"
-        run("hdiutil", "create", "-quiet", "-volname", "Antennarr", "-fs", "HFS+", "-format", "UDZO",
-            "-srcfolder", layout, dmg)
-        run("hdiutil", "verify", "-quiet", dmg)
+        image = work / "universal.dmg"
+        subprocess.run(["/usr/bin/hdiutil", "create", "-quiet", "-volname", "Antennarr", "-fs", "HFS+", "-format", "UDZO",
+                        "-srcfolder", layout, image], check=True)
+        subprocess.run(["/usr/bin/hdiutil", "verify", "-quiet", image], check=True)
+        dmg = image.rename(work / f"antennarr-{version}-macos-universal.dmg")
         native.publish(dmg, dest)
         print(output / dmg.name)
 
