@@ -81,6 +81,6 @@ Schema 8 is upgraded to 9 before workers start. Keep a manual pre-upgrade backup
 
 ## Account programme guides in 1.2
 
-Open **Tuners**, select the tuner, and filter its channels by **Missing guide** or **Conflicting listings**. Open a channel’s **Compare guide sources** to see the candidate stations, last successful update, and reason for a gap. Use **Find another guide station** to search by name or guide ID. Check the local edition and programme times before choosing **Pin station**.
+Open **Tuners**, select the tuner, and filter its channels by **Missing guide** or **Conflicting listings**. Open a channel’s **Compare guide sources** to see the candidate stations, last successful update, and reason for a gap. Use **Find another guide station** to search by name or guide ID. Check the local edition and programme times before choosing **Pin station**. Choose **Use automatic selection** to clear that station’s listings and let the next refresh repopulate the channel.
 
 Antennarr looks for listings in the subscriptions linked to the tuner. When none supply the station, open **Programme guide settings**, enter an authorised **External XMLTV URL**, choose **Save feed**, then **Refresh listings**. Existing valid listings remain available during an outage. The tuner’s `/guide.xml` exports the available programmes using the channel IDs in its M3U playlist.
