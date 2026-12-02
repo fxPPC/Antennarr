@@ -88,7 +88,7 @@ jobs:
                 and ([.ports[] | [.target, (.published | tonumber)]] | sort)
                     == [range(41000; 41007) | [., .]]'
           done
-      - run: docker build --pull -t antennarr:source-check .
+      - run: docker build --pull --build-arg REVISION="$GITHUB_SHA" -t antennarr:source-check .
       - run: ANTENNARR_TEST_IMAGE=antennarr:source-check python3 packaging/test-permissions.py
       - run: ANTENNARR_TEST_IMAGE=antennarr:source-check ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures sh packaging/test-runtime-media.sh
       - name: Install pinned Grype from the release archive
