@@ -199,3 +199,19 @@ func ConfiguredCallsignIDs(ch Channel) []string {
 	}
 	return ids
 }
+
+// GuideDisplayKey removes the same country and transport labels as catalogue
+// matching. The key only nominates a station. CrossRosterGuide checks its
+// identity, country, and feed variant before it can supply programmes.
+func GuideDisplayKey(name string) string {
+	key, _ := channelKey(name, "")
+	return key
+}
+
+// GuideDisplayMatches requires a country-qualified guide ID for a decorated
+// display name. Numeric IDs on another subscription are provider-local.
+func GuideDisplayMatches(ch Channel, id, name string) bool {
+	key, country := guideKey(id)
+	return country != "" && country == regionCountry(ch.Region) &&
+		strings.Trim(key, "0123456789 ") != "" && CrossRosterGuide(ch, id, name)
+}
