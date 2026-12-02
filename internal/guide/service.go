@@ -135,22 +135,23 @@ type channelInput struct {
 	available bool
 }
 type inputs struct {
-	channels    map[string]*channelInput
-	feeds       map[string]string
-	jobs        []*job
-	alternates  map[int64][]catalog.GuideRoster
-	labels      map[string]map[string][]string
-	knownIDs    map[string]map[string][]string
-	callsignIDs map[string]map[string][]string
-	localIDs    map[stationHintKey][]string
-	pins        map[string][]string
+	channels     map[string]*channelInput
+	feeds        map[string]string
+	jobs         []*job
+	alternates   map[int64][]catalog.GuideRoster
+	labels       map[string]map[string][]string
+	knownIDs     map[string]map[string][]string
+	displayIndex map[string]map[string][]string
+	callsignIDs  map[string]map[string][]string
+	localIDs     map[stationHintKey][]string
+	pins         map[string][]string
 }
 
 func (s *Service) inputs(ctx context.Context) (inputs, error) {
 	in := inputs{
 		channels: map[string]*channelInput{}, feeds: map[string]string{},
 		labels: map[string]map[string][]string{}, knownIDs: map[string]map[string][]string{},
-		callsignIDs: map[string]map[string][]string{}, pins: map[string][]string{}, alternates: map[int64][]catalog.GuideRoster{},
+		displayIndex: map[string]map[string][]string{}, callsignIDs: map[string]map[string][]string{}, pins: map[string][]string{}, alternates: map[int64][]catalog.GuideRoster{},
 	}
 	channels, e := s.store.ActiveChannels()
 	if e != nil {
@@ -176,6 +177,14 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 				name = norm(name)
 				if name != "" && !strings.HasPrefix(name, "-") && name != "@guide" {
 					addLabel(idx, name, ch.ID)
+					if ch.Station == "" && ch.Region != "" {
+						if key := catalog.GuideDisplayKey(name); key != "" {
+							if in.displayIndex[key] == nil {
+								in.displayIndex[key] = map[string][]string{}
+							}
+							addLabel(in.displayIndex[key], ch.ProfileID, ch.ID)
+						}
+					}
 				}
 			}
 		}
@@ -749,6 +758,9 @@ func (run *refreshRun) accountStations(j *job) stationSelector {
 				}
 			}
 		}
+		if len(run.in.displayTargets(j, st)) > 0 {
+			return true
+		}
 		if len(run.in.pins) != 0 {
 			for _, source := range []string{origin, run.origins[j.budgetProvider]} {
 				if len(run.in.pins[stationID(source, st.id)]) != 0 {
@@ -771,9 +783,17 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 	}
 	// Cross-roster matches require a station label unique both within the
 	// supplied guide and within this enabled tuner's channel list.
+	named := map[string]string{} // channel to unique guide station
 	unique := map[string]string{}
 	if j.short == nil && len(j.scope) > 0 {
 		for id, st := range stations {
+			for _, ch := range in.displayTargets(j, st) {
+				if previous, ok := named[ch]; ok && previous != id {
+					named[ch] = ""
+				} else if !ok {
+					named[ch] = id
+				}
+			}
 			for _, label := range append([]string{id}, st.names...) {
 				key := norm(label)
 				if previous, ok := unique[key]; ok && previous != id {
@@ -784,11 +804,20 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 			}
 		}
 	}
+	namesByStation := map[string][]string{}
+	for ch, id := range named {
+		if id != "" {
+			namesByStation[id] = append(namesByStation[id], ch)
+		}
+	}
 	for id, st := range stations {
 		sid := stationID(origin, id)
 		n, next := nowNext(st.programmes, now)
 		candidate := Candidate{ID: sid, Source: origin, Station: id, Name: st.displayName(), Now: n, Next: next, programmes: st.programmes}
 		targets := map[string]bool{}
+		for _, ch := range namesByStation[id] {
+			targets[ch] = true
+		}
 		for c := range j.ids[id] {
 			targets[c] = true
 		}
