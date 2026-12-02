@@ -33,6 +33,9 @@ Data and updates
   the installation to a different path, then enable it again from the new copy.
 
 Troubleshooting
+  desktop.log rotates at about 2 MiB and retains the previous file as desktop.log.old.
+  If the log file becomes unwritable, the launcher uses stderr and retries.
+
   If startup fails, check desktop.log in the data folder and make sure another
   Antennarr instance is not using the ports. If a media tool is missing, reinstall
   the complete release. To use another compatible pair, set
