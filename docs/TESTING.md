@@ -56,3 +56,17 @@ using `--release-version VERSION`. Changed packages, severities, new findings, o
 newly available fixes require another review. Reports are retained when a
 candidate fails; an upstream advisory is a release blocker, not an excuse to
 remove package metadata or suppress a result.
+
+## Plex one-off DVR recordings
+
+Use a signed-in Plex Media Server with DVR access. In a dedicated test library, book a single episode on an enabled mapped channel. Check the booking, tuner request, and completed file independently. The subscription response confirms that Plex saved the rule. A scheduled recording operation confirms that Plex selected a device.
+
+1. Read `GET /livetv/dvrs` to identify the enabled device, channel mapping, and EPG provider. Use that provider’s directory to find the episode. Check that the programme GUID, channel identifier, and airing times match the intended broadcast.
+2. Obtain the single-episode template from `GET /media/subscriptions/template?guid=…`. Preserve the encoding of its parameters when submitting `POST /media/subscriptions`. Include the test library and its location. With `includeGrabs=1`, check every returned operation’s episode, channel, time, and device against the selection. Read `GET /media/subscriptions/scheduled` as the programme starts. The immediate active-grabs list can be empty while the schedule already shows a recording in progress. [Plex Media Server API](https://developer.plex.tv/pms/)
+3. Confirm that Antennarr reports a viewer, Plex writes its temporary capture, the operation completes, and the finished file decodes with picture and sound. Remove the test rule and library after checking that they belong to this run. Confirm their recording directory and any remaining test grabs are gone.
+
+On Plex Media Server 1.43.5 with two guide providers, the guide returned an encoded programme GUID as its rating key. Decoding it before sending the booking caused the scheduler’s metadata request to return HTTP 404. An authenticated lookup of the guide’s correctly encoded metadata path returned the intended programme.
+
+Four bookings of the same future episode isolated the failure. The stock template’s rating key produced zero scheduled operations with either “Any” or the explicit station. The selected guide’s numeric episode key, with that same station selected, produced one operation with the correct device, episode, channel, and start time. The numeric key with “Any” also booked an unrelated programme on the other DVR. Each test rule was removed before airtime. A separate in-progress one-off using the numeric key recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding, with diagnostics.
+
+For an isolated diagnostic, the operator can read the numeric `metadata_items.id` for the exact episode GUID from a read-only copy of the selected Plex EPG database. Confirm `GET /<epgIdentifier>/metadata/<id>` returns that same GUID and airing. The section listing and episode metadata endpoints tested here returned only the encoded GUID as the rating key. A numeric ID can refer to a different programme on another DVR, even when the booking specifies a provider. Keep this technique out of automatic booking logic. Antennarr provides the tuner stream. Plex owns these guide identifiers and its recording schedule.
