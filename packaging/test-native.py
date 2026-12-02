@@ -687,13 +687,51 @@ def tuner_only(base):
             assert exc.code == 404, f"{route}: expected tuner-only 404, got {exc.code}"
 
 
-def smoke(archive, root):
+def seed_mac_upgrade(previous, root, arch):
+    checksums = {
+        "amd64": "bcf024d2e5466e431f15dc115eae89ca8317e92874accb0470aca3ad9e853b20",
+        "arm64": "85c72f903f846214c82f5796c7fe341a90a7dfabfec1f3aa90e9316f42db8db8",
+    }
+    assert hashlib.sha256(previous.read_bytes()).hexdigest() == checksums[arch], "Incorrect v1.1.2 upgrade fixture"
+    stable = root / "Stable installer"
+    stable.mkdir()
+    port = free_port_range()
+    base = f"http://127.0.0.1:{port}"
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("ANTENNARR_", "DYLD_"))}
+    env.update(PATH="/usr/bin:/bin", ANTENNARR_HEADLESS="1", ANTENNARR_DATA=str(root / "Existing Mac data – Zürich"),
+               ANTENNARR_PORT_RANGE=f"{port}-{port + 6}")
+    with installed(previous, stable) as package:
+        launcher = package / "Antennarr.app/Contents/MacOS/Antennarr"
+        with running(launcher, env, base, root / "stable-mac.log"):
+            api(base, "/api/settings", {"scans_paused": True})
+            tuner = api(base, "/api/profiles", {"preset_id": "us-nyc"})
+            api(base, "/api/profiles/" + tuner["id"], {"enabled": True, "name": "Zürich upgrade"})
+            channel = {"id": "upgrade-channel", "profile_id": tuner["id"], "name": "Saved channel", "number": "9789", "enabled": True}
+            api(base, "/api/channels", channel)
+            saved = api(base, "/api/profiles")[0]
+            device = api(saved["tuner_url"], "/discover.json")["DeviceID"]
+    return env, base, saved, device
+
+
+def smoke(archive, root, previous_macos=None):
     os_name = {"Darwin": "macos", "Windows": "windows"}[platform.system()]
     arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     ext = r"(?:\.zip|\.dmg)" if os_name == "macos" else r"(?:\.zip|-setup\.exe)"
     match = re.fullmatch(r"antennarr-v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
     assert match, f"Expected a release for {os_name}-{arch}, received {archive.name}"
+    if previous_macos:
+        assert os_name == "macos" and archive.suffix == ".dmg"
+        env, base, saved, device = seed_mac_upgrade(previous_macos, root, arch)
     with installed(archive, root) as package:
+        if previous_macos:
+            launcher = package / "Antennarr.app/Contents/MacOS/Antennarr"
+            with running(launcher, env, base, root / "upgraded-mac.log"):
+                assert api(base, "/api/settings")["scans_paused"]
+                upgraded, = api(base, "/api/profiles")
+                assert all(upgraded[key] == saved[key] for key in ("id", "name", "device_id", "tuner_url", "enabled"))
+                assert api(upgraded["tuner_url"], "/discover.json")["DeviceID"] == device
+                assert any(c["GuideName"] == "Saved channel" for c in api(upgraded["tuner_url"], "/lineup.json"))
+            print("Mac v1.1.2 upgrade preserved settings, tuner identity, and custom lineup.")
         exercise(package, root, os_name, arch)
     print(f"{archive.name}: install, dependency diagnostic, audio/video, restart, network separation, and menu passed")
 
@@ -823,6 +861,7 @@ def exercise(package, root, os_name, arch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by the published v1.1.2 Mac app")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-native-") as scratch:
-        smoke(args.archive.resolve(), Path(scratch))
+        smoke(args.archive.resolve(), Path(scratch), args.previous_macos_dmg)
