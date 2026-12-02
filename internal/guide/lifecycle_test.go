@@ -38,7 +38,7 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 	expected := "private-old"
 	var waitForTune chan struct{}
 	now := time.Now().UTC()
-	xml := fmt.Sprintf(`<tv><channel id="station"><display-name>Lifecycle news</display-name></channel><programme channel="station" start="%s" stop="%s"><title>Authorised programme</title></programme></tv>`, now.Add(-time.Minute).Format("20060102150405 -0700"), now.Add(26*time.Hour).Format("20060102150405 -0700"))
+	xml := fmt.Sprintf(`<tv><channel id="station"><display-name>Lifecycle news</display-name></channel><programme channel="station" start="%s" stop="%s"><title>Authorised programme</title></programme></tv>`, now.Add(-time.Minute).Format("20060102150405 -0700"), now.Add(40*time.Hour).Format("20060102150405 -0700"))
 	s, _ := New(store, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		calls++
 		if r.URL.Path != "/xmltv.php" || r.URL.Query().Get("password") != expected {

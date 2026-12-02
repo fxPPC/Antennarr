@@ -182,3 +182,20 @@ func CrossRosterGuide(ch Channel, id, name string) bool {
 func PortableGuideID(ch Channel, id string) bool {
 	return sourceLabelWithID(id, "", id).guide.country != "" && CrossRosterGuide(ch, id, id)
 }
+
+// ConfiguredCallsignIDs are guide IDs for a US station explicitly assigned to
+// the output. Providers use either the callsign or a network alias plus callsign.
+func ConfiguredCallsignIDs(ch Channel) []string {
+	call := strings.ToLower(ch.Station)
+	if regionCountry(ch.Region) != "us" || !broadcastCallsign.MatchString(call) {
+		return nil
+	}
+	ids := []string{call + ".us"}
+	for alias := range compileChannel(ch).guideKeys {
+		if strings.Contains(alias, call) {
+			continue
+		}
+		ids = append(ids, alias+call+".us", call+alias+".us")
+	}
+	return ids
+}

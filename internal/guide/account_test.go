@@ -262,7 +262,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 				response.ContentLength = maxAccountGuideBytes + 1
 				return response, nil
 			}
-			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(32*time.Hour).Format("20060102150405 -0700"))
+			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(40*time.Hour).Format("20060102150405 -0700"))
 			return guideResponse(r, 200, xml), nil
 		}
 		action := q.Get("action")
@@ -294,8 +294,9 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "256 MiB") {
 		t.Fatal("lost XMLTV size diagnostic after fallback", w.Body.String())
 	}
-	for _, key := range []string{"fixture1", "fixture2", "get_short_epg", "get_simple_data_table"} {
-		if calls[key] != 1 {
+	// The first account exceeds the limit for both its requested and default windows.
+	for key, want := range map[string]int{"fixture1": 2, "fixture2": 1, "get_short_epg": 1, "get_simple_data_table": 1} {
+		if calls[key] != want {
 			t.Fatal(calls)
 		}
 	}

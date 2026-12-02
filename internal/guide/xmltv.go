@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 	"io"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,11 +37,12 @@ const errXMLTVSchedule = xmltvLimit("XMLTV exceeds the 4,096-programme limit for
 const horizon = 8 * 24 * time.Hour
 
 type station struct {
-	skippedNotice bool
-	id            string
-	names         []string
-	programmes    []Programme
-	nextStart     int64 // First valid listing beyond the published window.
+	skippedNotice  bool
+	namesTruncated bool
+	id             string
+	names          []string
+	programmes     []Programme
+	nextStart      int64 // First valid listing beyond the published window.
 }
 
 func (s *station) displayName() string {
@@ -255,9 +257,19 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 				}
 				if st := get(x.ID); st != nil {
 					for _, name := range x.Names {
-						if v := bounded(name, 256); v != "" && len(st.names) < 8 {
-							st.names = append(st.names, v)
+						v := strings.TrimSpace(name)
+						if len(v) > 256 {
+							st.namesTruncated = true
+							continue
 						}
+						if v == "" || slices.Contains(st.names, v) {
+							continue
+						}
+						if len(st.names) >= 8 {
+							st.namesTruncated = true
+							continue
+						}
+						st.names = append(st.names, v)
 					}
 					if selectStation != nil {
 						skip[x.ID] = !selectStation(*origin, st)

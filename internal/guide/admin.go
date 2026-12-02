@@ -104,6 +104,7 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		snap.ExtendedPending = false
 		snap.ShortChecked = 0
 		snap.LastStream = 0
+		snap.TriedStreams = nil
 		data, err := json.Marshal(snap)
 		if err != nil {
 			return err

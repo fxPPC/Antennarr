@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 
 	"strings"
 	"sync"
@@ -107,6 +108,7 @@ type snapshot struct {
 	Reason          string      `json:"reason,omitempty"`
 	ShortChecked    int64       `json:"short_checked,omitempty"`
 	LastStream      int64       `json:"last_stream,omitempty"`
+	TriedStreams    []int64     `json:"tried_streams,omitempty"`
 	ExtendedPending bool        `json:"extended_pending,omitempty"`
 }
 type job struct {
@@ -135,21 +137,22 @@ type channelInput struct {
 	available bool
 }
 type inputs struct {
-	channels   map[string]*channelInput
-	feeds      map[string]string
-	jobs       []*job
-	alternates map[int64][]catalog.GuideRoster
-	labels     map[string]map[string][]string
-	knownIDs   map[string]map[string][]string
-	localIDs   map[stationHintKey][]string
-	pins       map[string][]string
+	channels    map[string]*channelInput
+	feeds       map[string]string
+	jobs        []*job
+	alternates  map[int64][]catalog.GuideRoster
+	labels      map[string]map[string][]string
+	knownIDs    map[string]map[string][]string
+	callsignIDs map[string]map[string][]string
+	localIDs    map[stationHintKey][]string
+	pins        map[string][]string
 }
 
 func (s *Service) inputs(ctx context.Context) (inputs, error) {
 	in := inputs{
 		channels: map[string]*channelInput{}, feeds: map[string]string{},
 		labels: map[string]map[string][]string{}, knownIDs: map[string]map[string][]string{},
-		pins: map[string][]string{}, alternates: map[int64][]catalog.GuideRoster{},
+		callsignIDs: map[string]map[string][]string{}, pins: map[string][]string{}, alternates: map[int64][]catalog.GuideRoster{},
 	}
 	channels, e := s.store.ActiveChannels()
 	if e != nil {
@@ -158,6 +161,14 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 	for _, ch := range channels {
 		if ch.Enabled {
 			in.channels[ch.ID] = &channelInput{ch: ch}
+			if ids := catalog.ConfiguredCallsignIDs(ch); len(ids) > 0 {
+				if in.callsignIDs[ch.ProfileID] == nil {
+					in.callsignIDs[ch.ProfileID] = map[string][]string{}
+				}
+				for _, id := range ids {
+					addLabel(in.callsignIDs[ch.ProfileID], id, ch.ID)
+				}
+			}
 			idx := in.labels[ch.ProfileID]
 			if idx == nil {
 				idx = map[string][]string{}
@@ -438,6 +449,16 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 }
 
 func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation stationSelector) (map[string]*station, string, error) {
+	windowed := j.short == nil && j.owner != nil && j.owner.Kind == "xtream" && j.owner.PlaylistGuide == "" && len(j.profiles) == 0
+	stations, origin, err := s.fetchOnce(ctx, j, now, selectStation, windowed)
+	if windowed && ctx.Err() == nil && retryDefaultXMLTV(err) {
+		// Recheck the subscription, pacing, and connection budget for the smaller request.
+		return s.fetchOnce(ctx, j, now, selectStation, false)
+	}
+	return stations, origin, err
+}
+
+func (s *Service) fetchOnce(ctx context.Context, j *job, now int64, selectStation stationSelector, windowed bool) (map[string]*station, string, error) {
 	timeout := 35 * time.Second
 	if j.short != nil {
 		timeout = 7 * time.Second
@@ -501,7 +522,20 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation st
 	if j.short != nil {
 		return s.shortGuide(ctx, j, subscription.Account, now)
 	}
-	resp, e := s.getSource(ctx, j.url)
+	raw := j.url
+	if windowed {
+		// guideAccess has verified this automatically generated account URL.
+		u, err := url.Parse(raw)
+		if err != nil {
+			return nil, "", errInvalidGuideResponse
+		}
+		q := u.Query()
+		q.Set("prev_days", "1")
+		q.Set("next_days", strconv.Itoa(int(horizon/(24*time.Hour))))
+		u.RawQuery = q.Encode()
+		raw = u.String()
+	}
+	resp, e := s.getSource(ctx, raw)
 	if e != nil {
 		return nil, "", e
 	}
@@ -520,7 +554,21 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation st
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
 	}
 	stations, e := parseSelectedSource(contextReader{ctx, resp.Body}, now, &origin, selectStation)
+	if e != nil && windowed && ctx.Err() == nil {
+		return nil, "", errors.Join(errInvalidGuideResponse, e)
+	}
 	return stations, origin, e
+}
+
+// Some panels reject the window parameters or produce a guide over the parser limits.
+// Access denials, provider cooldowns, and cancellation keep their normal handling.
+func retryDefaultXMLTV(err error) bool {
+	var limit xmltvLimit
+	var status guideHTTPStatus
+	if errors.As(err, &status) {
+		return status == 400 || status == 404 || status == 405 || status == 413 || status == 422
+	}
+	return errors.As(err, &limit) || errors.Is(err, errInvalidGuideResponse) || errors.Is(err, context.DeadlineExceeded)
 }
 
 type contextReader struct {
@@ -735,7 +783,7 @@ func (run *refreshRun) accountStations(j *job) stationSelector {
 				return true
 			}
 			for p := range j.scope {
-				if len(run.in.labels[p][key]) != 0 || len(run.in.stationTargets(j.budgetProvider, p, key)) != 0 {
+				if len(run.in.labels[p][key]) != 0 || len(run.in.stationTargets(j.budgetProvider, p, key, st)) != 0 {
 					return true
 				}
 			}
@@ -811,7 +859,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 					targets[ids[0]] = true
 				}
 				if key == norm(id) {
-					ids = in.stationTargets(j.budgetProvider, profile, key)
+					ids = in.stationTargets(j.budgetProvider, profile, key, st)
 					if len(ids) == 1 && catalog.CrossRosterGuide(in.channels[ids[0]].ch, id, st.displayName()) {
 						targets[ids[0]] = true
 					}
