@@ -35,7 +35,7 @@ docker compose -f compose.portable.yaml -f compose.range.yaml pull
 docker compose -f compose.portable.yaml -f compose.range.yaml up -d --no-build
 ```
 
-The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
+For Plex on a shared Docker network, set `PLEX_NETWORK` to the existing network and `ANTENNARR_PLEX_HOST=antennarr`. Add `-f compose.network.yaml` **before** `-f compose.range.yaml` in both commands. The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
 
 ### Plex on a shared Docker network
 

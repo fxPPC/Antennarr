@@ -2,8 +2,8 @@
 services:
   antennarr:
     environment:
-      ANTENNARR_ADMIN_LISTEN: !reset null
-      ANTENNARR_TUNER_PORTS: !reset null
+      ANTENNARR_ADMIN_LISTEN: ""
+      ANTENNARR_TUNER_PORTS: ""
       ANTENNARR_PORT_RANGE: ${ANTENNARR_PORT_RANGE:-39192-39198}
       ANTENNARR_BASE_URL: http://${ANTENNARR_PLEX_HOST:-127.0.0.1}
     ports: !override
