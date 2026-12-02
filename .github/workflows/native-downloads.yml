@@ -148,6 +148,7 @@ jobs:
         shell: bash
         env:
           ANTENNARR_TEST_FIREWALL: '1'
+          ANTENNARR_TEST_WINDOWS_BASELINE: ${{ matrix.runner == 'windows-2022' && 'v1.1.0-beta.2' || 'v1.1.2' }}
           MAC_UPGRADE_TARGET: ${{ (matrix.runner == 'macos-26' || matrix.runner == 'macos-26-intel') && matrix.target || '' }}
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi

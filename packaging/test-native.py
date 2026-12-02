@@ -470,19 +470,27 @@ def diagnose_mac_request(base, admin, pid):
 
 
 
-def windows_beta_installer(root):
+def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
-        "amd64": "4857dfe12659ec9a71e603e577d38b40651f53908e0d8d764f04c028cbf8b7cc",
-        "arm64": "da6919a55ca743cbc23fd76e5dc64571b1fae45a9e81beb472cbc53addf07a85",
+        "v1.1.2": {
+            "amd64": "7f001e19622be621e0a33e828d6329955db4e0f60dd14a711832e70ad18879e8",
+            "arm64": "38d63c1a7c20d631f64143e80e3ce9487caf56608b032f6d158aa8d5ddddfcd0",
+        },
+        "v1.1.0-beta.2": {
+            "amd64": "4857dfe12659ec9a71e603e577d38b40651f53908e0d8d764f04c028cbf8b7cc",
+            "arm64": "da6919a55ca743cbc23fd76e5dc64571b1fae45a9e81beb472cbc53addf07a85",
+        },
     }
+    if version not in digests:
+        raise ValueError("Unsupported Windows upgrade fixture")
     arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
-    url = f"https://github.com/fxPPC/Antennarr/releases/download/v1.1.0-beta.2/antennarr-v1.1.0-beta.2-windows-{arch}-setup.exe"
+    url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
         shutil.copyfileobj(response, output)
-    if hashlib.sha256(dest.read_bytes()).hexdigest() != digests[arch]:
-        raise RuntimeError("Published Windows beta installer checksum mismatch")
+    if hashlib.sha256(dest.read_bytes()).hexdigest() != digests[version][arch]:
+        raise RuntimeError(f"Published Windows {version} installer checksum mismatch")
     return dest
 
 
@@ -592,7 +600,8 @@ def installed(archive, root):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        first = windows_beta_installer(root) if active_firewall_test else archive
+        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.1.2")
+        first = windows_reference_installer(root, baseline) if active_firewall_test else archive
         try:
             invalid = subprocess.run([archive, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
                                      timeout=60, env=install_env)
@@ -609,9 +618,12 @@ def installed(archive, root):
                 verify_windows_rule(server, 39192)
             if active_firewall_test:
                 # The released installer uses a per-user Start folder and Run value.
-                group = windows_programs_folder() / "Antennarr Beta"
+                group_name = "Antennarr Beta" if baseline == "v1.1.0-beta.2" else "Antennarr"
+                group = windows_programs_folder() / group_name
                 legacy = group / "Antennarr Beta.lnk"
-                assert legacy.is_file()
+                assert (group / (group_name + ".lnk")).is_file()
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as entry:
+                    assert winreg.QueryValueEx(entry, "DisplayVersion")[0] == baseline
                 run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as run:
                     login = winreg.QueryValueEx(run, "Antennarr Beta")[0]
@@ -620,8 +632,11 @@ def installed(archive, root):
                 with running(server, install_env, base_url, root / "beta.log"):
                     api(base_url, "/api/settings", {"scans_paused": True})
                     profile = api(base_url, "/api/profiles", {"preset_id": "in-mumbai"})
-                    api(base_url, "/api/profiles/" + profile["id"], {"name": "Beta upgrade tuner", "enabled": True})
+                    api(base_url, "/api/profiles/" + profile["id"], {"name": "Saved Windows tuner", "enabled": True})
                     saved = api(base_url, "/api/profiles")[0]
+                    api(base_url, "/api/channels", {"id": "upgrade-channel", "profile_id": saved["id"], "number": "9789",
+                                                    "name": "Saved channel", "enabled": True})
+                    device = api(saved["tuner_url"], "/discover.json")["DeviceID"]
                 # No directory or task overrides: Setup must find the previous installation itself.
                 subprocess.run([archive, *flags], check=True, timeout=120, env=install_env)
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as entry:
@@ -635,7 +650,9 @@ def installed(archive, root):
                     assert api(base_url, "/api/settings")["scans_paused"]
                     upgraded = api(base_url, "/api/profiles")[0]
                     assert all(upgraded[k] == saved[k] for k in ("id", "device_id", "tuner_url", "enabled", "name"))
-                print("Beta 2 in-place upgrade preserved the tuner, settings, login entry, and private firewall rule.")
+                    assert api(upgraded["tuner_url"], "/discover.json")["DeviceID"] == device
+                    assert any(c["GuideName"] == "Saved channel" for c in api(upgraded["tuner_url"], "/lineup.json"))
+                print(f"Windows {baseline} in-place upgrade preserved the tuner, custom channel, settings, login entry, and firewall rule.")
             base = free_port_range()
             selected = f"{base}-{base + 6}"
             subprocess.run([archive, *flags, "/LOG=" + str(root / "range.log"), "/PORTRANGE=" + selected,
