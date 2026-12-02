@@ -176,6 +176,7 @@ func (f *feed) unhealthy(now time.Time) bool {
 // History and operational-event writes run separately so storage cannot stall
 // live delivery. Cancellation closes the shared output and every upstream.
 func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) error {
+	// Only a newly admitted channel starts Run. Joining viewers share its upstream.
 	if e.Preempt != nil {
 		e.Preempt()
 	}
