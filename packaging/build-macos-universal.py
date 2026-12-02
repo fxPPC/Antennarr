@@ -111,8 +111,8 @@ def build(version, inputs, output):
                 shutil.copyfile(arm / rel, layout / rel)
             (layout / "Applications").symlink_to("/Applications")
 
-        dmg = work / f"antennarr-{version}-macos-universal.dmg"
-        native.create_mac_disk_image(layout, dmg)
+        image = native.create_mac_disk_image(layout, work)
+        dmg = image.rename(work / f"antennarr-{version}-macos-universal.dmg")
         native.publish(dmg, dest)
         print(output / dmg.name)
 

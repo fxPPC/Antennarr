@@ -85,9 +85,9 @@ def publish(asset, output_fd):
     os.fsync(output_fd)
 
 
-def create_mac_disk_image(layout, image):
-    with tempfile.TemporaryDirectory(prefix="antennarr-dmg-", dir=image.parent) as work:
-        candidate = Path(work) / "image.dmg"
+def create_mac_disk_image(layout, work):
+    with tempfile.TemporaryDirectory(prefix="antennarr-dmg-", dir=work) as staging:
+        candidate = Path(staging) / "image.dmg"
         for delay in (5, 10, 0):
             result = subprocess.run(["/usr/bin/hdiutil", "create", "-quiet", "-volname", "Antennarr", "-fs", "HFS+",
                                      "-format", "UDZO", "-srcfolder", layout, candidate], stderr=subprocess.PIPE,
@@ -102,7 +102,7 @@ def create_mac_disk_image(layout, image):
             print(f"Retrying disk image creation in {delay} seconds.", file=sys.stderr, flush=True)
             time.sleep(delay)
         subprocess.run(["/usr/bin/hdiutil", "verify", "-quiet", candidate], check=True)
-        candidate.replace(image)
+        return candidate.replace(work / "verified.dmg")
 
 
 def build(target, version, output, output_fd, media):
@@ -216,8 +216,7 @@ def build(target, version, output, output_fd, media):
             (layout / "Applications").symlink_to("/Applications")
             shutil.copyfile(ASSETS / "finder-layout.bin", layout / ".DS_Store")
             shutil.copyfile(stage / "README.txt", layout / "Read Me.txt")
-            image = archive.with_suffix(".dmg")
-            create_mac_disk_image(layout, image)
+            image = create_mac_disk_image(layout, Path(work)).rename(archive.with_suffix(".dmg"))
             publish(image, output_fd)
             print(output / image.name, flush=True)
 
