@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 
 	"strings"
 	"sync"
@@ -438,6 +439,16 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 }
 
 func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation stationSelector) (map[string]*station, string, error) {
+	windowed := j.short == nil && j.owner != nil && j.owner.Kind == "xtream" && j.owner.PlaylistGuide == "" && len(j.profiles) == 0
+	stations, origin, err := s.fetchOnce(ctx, j, now, selectStation, windowed)
+	if windowed && ctx.Err() == nil && retryDefaultXMLTV(err) {
+		// Recheck the subscription, pacing, and connection budget for the smaller request.
+		return s.fetchOnce(ctx, j, now, selectStation, false)
+	}
+	return stations, origin, err
+}
+
+func (s *Service) fetchOnce(ctx context.Context, j *job, now int64, selectStation stationSelector, windowed bool) (map[string]*station, string, error) {
 	timeout := 35 * time.Second
 	if j.short != nil {
 		timeout = 7 * time.Second
@@ -501,7 +512,20 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation st
 	if j.short != nil {
 		return s.shortGuide(ctx, j, subscription.Account, now)
 	}
-	resp, e := s.getSource(ctx, j.url)
+	raw := j.url
+	if windowed {
+		// guideAccess has verified this automatically generated account URL.
+		u, err := url.Parse(raw)
+		if err != nil {
+			return nil, "", errInvalidGuideResponse
+		}
+		q := u.Query()
+		q.Set("prev_days", "1")
+		q.Set("next_days", strconv.Itoa(int(horizon/(24*time.Hour))))
+		u.RawQuery = q.Encode()
+		raw = u.String()
+	}
+	resp, e := s.getSource(ctx, raw)
 	if e != nil {
 		return nil, "", e
 	}
@@ -520,7 +544,21 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation st
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
 	}
 	stations, e := parseSelectedSource(contextReader{ctx, resp.Body}, now, &origin, selectStation)
+	if e != nil && windowed && ctx.Err() == nil {
+		return nil, "", errors.Join(errInvalidGuideResponse, e)
+	}
 	return stations, origin, e
+}
+
+// Some panels reject the window parameters or produce a guide over the parser limits.
+// Access denials, provider cooldowns, and cancellation keep their normal handling.
+func retryDefaultXMLTV(err error) bool {
+	var limit xmltvLimit
+	var status guideHTTPStatus
+	if errors.As(err, &status) {
+		return status == 400 || status == 404 || status == 405 || status == 413 || status == 422
+	}
+	return errors.As(err, &limit) || errors.Is(err, errInvalidGuideResponse) || errors.Is(err, context.DeadlineExceeded)
 }
 
 type contextReader struct {
