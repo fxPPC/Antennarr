@@ -215,3 +215,27 @@ func GuideDisplayMatches(ch Channel, id, name string) bool {
 	return country != "" && country == regionCountry(ch.Region) &&
 		strings.Trim(key, "0123456789 ") != "" && CrossRosterGuide(ch, id, name)
 }
+
+// A secondary label on a confirmed station can lose a brand's '+' sign.
+// A bare spelling cannot nominate a station or override a separate service.
+func GuideDisplayAbbreviation(ch Channel, id, name string) bool {
+	brand, plus := strings.CutSuffix(ch.Name, "+")
+	if !plus || brand == "" {
+		return false
+	}
+	key, country := guideKey(id)
+	base := GuideDisplayKey(brand)
+	if country == "" || country != regionCountry(ch.Region) || (key != base && key != base+"1") {
+		return false
+	}
+	label := sourceLabelWithID(name, "", id)
+	if !GuideAllowed(ch, id, name) {
+		return false
+	}
+	for _, other := range referenceGuideMatchers() {
+		if !strings.EqualFold(other.channel.Name, ch.Name) && regionCountry(other.channel.Region) == country && other.nameMatches(label) {
+			return false
+		}
+	}
+	return true
+}
