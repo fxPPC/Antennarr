@@ -2,7 +2,7 @@
 
 Beta 2 improves programme listings, station matching, and background checks for single- and multi-tuner installations. Back up your appdata before upgrading. Existing tuner addresses, channel numbers, and saved selections carry forward.
 
-- **Programme guides.** Antennarr requests a longer XMLTV window from Xtream accounts and checks individual station schedules when coverage falls short of three days. It favours verified subscriptions that carry listings for the station. Actual coverage depends on the provider.
+- **Programme guides.** Antennarr requests a longer XMLTV window from Xtream accounts and checks individual station schedules when coverage falls short of three days. It favours verified subscriptions that carry listings for the station. When one provider is busy, other city tuners can use the available guide requests. Actual coverage depends on the provider.
 - **Station identity.** Account guides can identify local US stations such as WNET by callsign. National station matches also accept country-qualified IDs with corroborating display names. Conflicting station names, regional editions, subchannels, and delayed feeds remain distinct.
 - **Guide corrections.** Programme comparisons ignore provider airing flags. Releasing a manual station pin clears the previous station’s schedule before automatic matching resumes.
 - **City rosters.** The matcher recognises additional verified service names and market tags across the city presets. Large roster refreshes reuse each tuner’s matching rules to reduce memory allocation.
