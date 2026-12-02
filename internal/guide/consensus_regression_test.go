@@ -88,11 +88,12 @@ func TestEpisodeSystemsAreDistinctNamespaces(t *testing.T) {
 	}
 }
 func TestPinCorrectionDropsListingsFromPreviousStation(t *testing.T) {
-	db, err := catalog.Open(t.TempDir())
+	root := t.TempDir()
+	db, err := catalog.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	id, err := db.SaveChannel(catalog.Channel{ID: "guide-pin-fixture", Name: "News", Number: "500", Enabled: true, ProfileID: "primary"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +152,15 @@ func TestPinCorrectionDropsListingsFromPreviousStation(t *testing.T) {
 	if p := get(); len(p) != 0 {
 		t.Fatalf("automatic guide still advertises released station: %+v", p)
 	}
-	// Reopening the service during an outage must not revive that station.
+	// A restart during an outage must not revive that station.
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := catalog.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = reopened
 	svc, err = New(db, svc.client)
 	if err != nil {
 		t.Fatal(err)
