@@ -114,6 +114,8 @@ Antennarr can request a stream’s short or full schedule to cover the next thre
 
 The channel response includes `checked` (last guide check), `last_success` (last accepted fresh programme data), and `reason` when a source is missing, a provider failed or deferred the request, or a station supplied no listings. The channel inspector also retains up to eight source-specific diagnostics, including oversized XMLTV responses. Search covers station IDs, names, and previously matched account candidates on the selected tuner. If roster data leaves a gap, the guide can also consult up to three mapped alternatives per channel. Each must have decoded successfully within seven days, use an active subscription checked within seven days, and belong to an account already serving an enabled roster. Provider renewal notices and explicit missing-guide messages are filtered from new and cached schedules. Only programmes reported by sources are published. Queued requests recheck the subscription, its current credentials, and its available connections before contacting a provider. When an account changes during a live tune or a pacing delay, the guide discards the superseded request and queues a fresh check.
 
+The guide removes the superscript airing labels `ᴺᵉʷ` and `ᴸᶦᵛᵉ` from the ends of titles before comparing provider listings or serving cached programmes.
+
 `POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
 
 ### Import MAC-based accounts in beta 1

@@ -193,7 +193,7 @@ func (s *Service) Programmes(ctx context.Context, profile string) (map[string][]
 	return out, err
 }
 func currentCandidate(c Candidate, now int64) Candidate {
-	c = removeCandidateNotices(c)
+	c = cleanCandidate(c)
 	var rows []Programme
 	if c.Now != nil {
 		rows = append(rows, *c.Now)

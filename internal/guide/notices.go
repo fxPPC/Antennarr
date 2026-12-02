@@ -3,7 +3,6 @@ package guide
 import (
 	"encoding/json"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -36,8 +35,39 @@ func programmeNotice(p Programme) bool {
 
 const noticeReason = "The guide supplied an account notice or a missing-data message in place of a programme."
 
-// Filter pre-beta schedules immediately, including any previously confirmed
-// placeholder. Cached majority votes do not turn a billing notice into a show.
+// Some guides append superscript airing flags to the title. Plain words such
+// as "Live" in "Saturday Night Live" are part of the programme name.
+func programmeTitle(title string) string {
+	end := strings.TrimRightFunc(title, unicode.IsSpace)
+	for {
+		prefix, ok := strings.CutSuffix(end, "ᴺᵉʷ")
+		if !ok {
+			prefix, ok = strings.CutSuffix(end, "ᴸᶦᵛᵉ")
+		}
+		if !ok {
+			return title
+		}
+		base := strings.TrimRightFunc(prefix, unicode.IsSpace)
+		if base == "" || base == prefix {
+			return title
+		}
+		title, end = base, base
+	}
+}
+
+func cleanProgrammes(rows []Programme) []Programme {
+	valid := rows[:0]
+	for _, p := range rows {
+		p.Title = programmeTitle(p.Title)
+		if !programmeNotice(p) {
+			valid = append(valid, p)
+		}
+	}
+	clear(rows[len(valid):])
+	return valid
+}
+
+// Apply the same rules when serving schedules saved by older releases.
 func (s *snapshot) UnmarshalJSON(raw []byte) error {
 	type stored snapshot
 	var data stored
@@ -45,25 +75,36 @@ func (s *snapshot) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	count := len(data.Schedule)
-	data.Schedule = slices.DeleteFunc(data.Schedule, programmeNotice)
+	data.Schedule = cleanProgrammes(data.Schedule)
 	if count != 0 && len(data.Schedule) == 0 {
 		data.Conflict = false
 		data.LastSuccess = 0
 		data.Reason = noticeReason
 	}
 	for i := range data.Candidates {
-		data.Candidates[i] = removeCandidateNotices(data.Candidates[i])
+		data.Candidates[i] = cleanCandidate(data.Candidates[i])
 	}
 	*s = snapshot(data)
 	return nil
 }
 
-func removeCandidateNotices(c Candidate) Candidate {
-	if c.Now != nil && programmeNotice(*c.Now) {
-		c.Now = nil
-	}
-	if c.Next != nil && programmeNotice(*c.Next) {
-		c.Next = nil
-	}
+func cleanCandidate(c Candidate) Candidate {
+	c.Now = cleanSample(c.Now)
+	c.Next = cleanSample(c.Next)
 	return c
+}
+
+func cleanSample(p *Programme) *Programme {
+	if p == nil {
+		return nil
+	}
+	if title := programmeTitle(p.Title); title != p.Title {
+		row := *p
+		row.Title = title
+		p = &row
+	}
+	if programmeNotice(*p) {
+		return nil
+	}
+	return p
 }
