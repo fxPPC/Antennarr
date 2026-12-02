@@ -10,9 +10,9 @@ Each tuner provides an M3U playlist and an account-sourced XMLTV programme guide
 
 Use `antennarr/antennarr:v1.2.0-beta.2` for Linux AMD64 or ARM64. Back up your data before upgrading. [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) · [Beta release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
 
-## Get Antennarr 1.1.2
+## Get Antennarr 1.1.3
 
-The Linux Docker image supports amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.2` to pin this release.
+The Linux Docker image supports amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.3` to pin this release. [Stable release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3)
 
 ```sh
 docker pull antennarr/antennarr:latest

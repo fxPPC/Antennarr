@@ -2,17 +2,17 @@
 
 The 1.2 beta has one download for each operating system. The Mac app contains Intel and Apple silicon binaries. The Windows installer selects the native x64 or ARM64 app. Both packages include FFmpeg and FFprobe.
 
-| Platform | 1.2 beta 2 | Stable 1.1.2 |
+| Platform | 1.2 beta 2 | Stable 1.1.3 |
 | --- | --- | --- |
-| macOS | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-macos-amd64.dmg) |
-| Windows | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.2/antennarr-v1.1.2-windows-arm64-setup.exe) |
+| macOS | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-amd64.dmg) |
+| Windows | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-arm64-setup.exe) |
 
 ## Install and set up
 
 - On **Mac**, open the disk image, drag **Antennarr** onto **Applications**, eject the disk image, and open Antennarr from Applications. Its icon appears in the menu bar.
 - On **Windows**, run the installer. Open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
 
-The Mac app is signed locally and lacks Apple notarisation. The Windows installers are unsigned. Check the downloaded file against the SHA-256 checksum for its release. [Stable checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.2) · [Beta checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
+The Mac app is signed locally and lacks Apple notarisation. The Windows installers are unsigned. Check the downloaded file against the SHA-256 checksum for its release. [Stable checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3) · [Beta checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
 
 On first run, open **Status** in the web interface. Sign in with `admin` / `admin`, change the password under **Admin**, and use the wizard to add a tuner, import an authorised list, and connect Plex. In the 1.2 beta, **Connect to Jellyfin** also gives you the tuner’s M3U playlist and XMLTV guide URLs. The desktop menu shows active viewers and how many enabled channels have a feed. **Settings** opens web administration. **Start at Login** controls automatic launch for your account. **Quit** stops Antennarr and any active streams.
 
