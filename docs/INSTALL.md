@@ -93,7 +93,7 @@ Stop viewing before uploading a backup. Restore accepts a ZIP up to **1 GiB**, w
 - **Startup reports a permissions error:** verify UID/GID and access to existing appdata contents, not just the top-level folder.
 - **Status looks idle:** full rosters pause recruitment; provider pacing or active playback can defer checks. Read the current task and warnings before assuming the checker stopped.
 
-Use `docker logs --tail 200 antennarr` for recent diagnostics. **Admin → Docker logging** applies None, Normal (warnings/errors), or Debug immediately and saves the choice. Saved settings take precedence after startup; the entrypoint can still report a failure before configuration loads. Docker owns log rotation; the supplied templates and run command bound retained logs.
+Use `docker logs --tail 200 antennarr` for recent diagnostics. **Admin → Application logging** applies None, Normal (warnings and errors), or Debug immediately. At the next launch, startup errors are recorded until all listeners are ready, then the saved level takes effect. Docker owns log rotation; the supplied templates and run command bound retained logs.
 
 Do not post credentials, full backups, Plex tokens, or source URLs in public issues. Event history is bounded, so aggregate removal totals can outlive individual notices.
 

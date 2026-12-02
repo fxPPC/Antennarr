@@ -15,10 +15,7 @@ import (
 func TestRunningLogRotatesOnAllPlatformsAndRecoversFromBlockedRotation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "desktop.log")
 	var fallback bytes.Buffer
-	log, err := openDesktopLog(path, &fallback, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	log := newDesktopLog(path, &fallback, false)
 	defer log.Close()
 	log.limit = 8
 	write := func(s string) {
@@ -63,10 +60,7 @@ func TestRunningLogRotatesOnAllPlatformsAndRecoversFromBlockedRotation(t *testin
 func TestHeadlessLogConcurrentWritesAndClose(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "desktop.log")
 	var stderr bytes.Buffer
-	log, err := openDesktopLog(path, &stderr, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	log := newDesktopLog(path, &stderr, true)
 	var writers sync.WaitGroup
 	for range 8 {
 		writers.Add(1)
@@ -87,5 +81,29 @@ func TestHeadlessLogConcurrentWritesAndClose(t *testing.T) {
 	}
 	if _, err := log.Write(nil); !errors.Is(err, os.ErrClosed) {
 		t.Fatal(err)
+	}
+}
+
+func TestUnavailableLogAtLaunchRecovers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop.log")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var fallback bytes.Buffer
+	log := newDesktopLog(path, &fallback, false)
+	defer log.Close()
+	if _, err := io.WriteString(log, "failed import\n"); err != nil || !strings.Contains(fallback.String(), "failed import") {
+		t.Fatal("first write did not reach stderr", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	log.retryAfter = time.Now().Add(-time.Second)
+	if _, err := io.WriteString(log, "recovered\n"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "recovered\n" {
+		t.Fatal("log file did not recover", err)
 	}
 }

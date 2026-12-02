@@ -1,7 +1,6 @@
 package desktopapp
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,12 +24,8 @@ type desktopLog struct {
 	closed     bool
 }
 
-func openDesktopLog(path string, stderr io.Writer, headless bool) (*desktopLog, error) {
-	l := &desktopLog{path: path, limit: desktopLogLimit, stderr: stderr, headless: headless}
-	if err := l.open(); err != nil {
-		return nil, err
-	}
-	return l, nil
+func newDesktopLog(path string, stderr io.Writer, headless bool) *desktopLog {
+	return &desktopLog{path: path, limit: desktopLogLimit, stderr: stderr, headless: headless}
 }
 
 func (l *desktopLog) open() error {
@@ -109,9 +104,7 @@ func (l *desktopLog) Close() error {
 	if l.file != nil {
 		err := l.file.Close()
 		l.file = nil
-		if !errors.Is(err, os.ErrClosed) {
-			return err
-		}
+		return err
 	}
 	return nil
 }

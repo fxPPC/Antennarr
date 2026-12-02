@@ -144,10 +144,7 @@ func (s *session) start(headless bool, serve Server) error {
 		return err
 	}
 	logPath := filepath.Join(s.data, "desktop.log")
-	log, err := openDesktopLog(logPath, os.Stderr, headless)
-	if err != nil {
-		return fmt.Errorf("cannot write the desktop log: %w", err)
-	}
+	log := newDesktopLog(logPath, os.Stderr, headless)
 	wait, err := s.startServer(dir, log, serve)
 	if err != nil {
 		log.Close()

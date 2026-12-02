@@ -2,7 +2,9 @@ package main
 
 import (
 	"antennarr/internal/catalog"
+	"antennarr/internal/config"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -103,5 +105,40 @@ func TestCatalogueStartupLog(t *testing.T) {
 	}
 	if record["stage"] != "enable WAL" || record["sqlite_code"] != float64(26) || record["errno"] != float64(syscall.EACCES) || strings.Contains(buf.String(), "private filename") || strings.Contains(buf.String(), "private database contents") {
 		t.Fatalf("unexpected startup log: %s", buf.String())
+	}
+}
+
+func TestSilentRuntimeStillExplainsStartupFailure(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ANTENNARR_DATA", root)
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Settings.LoggingLevel = "none"
+	if err := config.Save(root, c); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTENNARR_PORT_RANGE", "40000-40003")
+	// Startup validates the bundled files but never executes them in this case.
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
+		if err := os.WriteFile(filepath.Join(root, name+ext), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ANTENNARR_FFMPEG", filepath.Join(root, "ffmpeg"+ext))
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	var buf bytes.Buffer
+	if _, err := run(context.Background(), &buf, nil); !errors.Is(err, errServerStopped) {
+		t.Fatal("invalid port configuration did not stop startup", err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &record); err != nil || record["msg"] != "invalid tuner listener configuration" || record["level"] != "ERROR" {
+		t.Fatalf("missing startup diagnostic: %q", buf.String())
 	}
 }
