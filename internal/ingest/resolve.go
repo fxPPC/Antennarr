@@ -73,7 +73,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		return nil
 	}
 	total := 0
-	var walk func(string, int) error
+	var walk func(string, int, *url.URL) error
 	add := func(e Entry) error {
 		if len(report.Portals)+len(report.Entries) >= 20000 {
 			return ImportProblem("too many source records")
@@ -87,7 +87,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		report.Entries = append(report.Entries, e)
 		return nil
 	}
-	walk = func(text string, depth int) error {
+	walk = func(text string, depth int, base *url.URL) error {
 		if depth > 5 {
 			return ImportProblem("nested source link limit reached")
 		}
@@ -109,6 +109,13 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			text = remaining
 			if strings.TrimSpace(text) == "" {
 				return nil
+			}
+		}
+		var guide string
+		if base != nil {
+			header, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(text, "\ufeff")), "\n")
+			if fields := strings.Fields(header); len(fields) > 0 && fields[0] == "#EXTM3U" {
+				guide = playlistGuide(base, header, false)
 			}
 		}
 		var rows []Entry
@@ -142,6 +149,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		}
 		for _, entry := range rows {
 			if depth > 0 && (entry.Kind == "xtream" || isMedia(entry.URL) || entry.Name != "Unnamed stream") {
+				entry.GuideURL = guide
 				if e := add(entry); e != nil {
 					return e
 				}
@@ -230,7 +238,11 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				}
 			}
 			body := pageText(b, resp.Header.Get("Content-Type"))
-			walkErr := walk(body, depth+1)
+			finalURL := u
+			if resp.Request != nil && resp.Request.URL != nil {
+				finalURL = resp.Request.URL
+			}
+			walkErr := walk(body, depth+1, finalURL)
 			if walkErr != nil && total > 8<<20 {
 				return walkErr
 			}
@@ -243,7 +255,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 	if len(input) > 2<<20 {
 		return report, ImportProblem("import exceeds 2 MiB")
 	}
-	if err := walk(DecodeLines(input), 0); err != nil {
+	if err := walk(DecodeLines(input), 0, nil); err != nil {
 		return report, err
 	}
 	if len(report.Entries)+len(report.Portals) == 0 {

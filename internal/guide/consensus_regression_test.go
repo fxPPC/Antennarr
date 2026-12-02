@@ -138,7 +138,9 @@ func TestPinCorrectionDropsListingsFromPreviousStation(t *testing.T) {
 	if err = svc.SetPin(ctx, "primary", id, pin); err != nil {
 		t.Fatal(err)
 	}
-	refresh()
+	if err := svc.Refresh(ctx); err == nil {
+		t.Fatal("all feeds failed without an error")
+	}
 	if p := get(); len(p) != 1 || p[0].Title != "Sport" {
 		t.Fatalf("same-pin outage erased listings: %+v", p)
 	}

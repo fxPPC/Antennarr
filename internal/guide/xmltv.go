@@ -14,6 +14,12 @@ import (
 )
 
 const maxGuideBytes = 64 << 20
+
+var errXMLTVBytes = errors.New("XMLTV exceeds the 64 MiB download or decompression limit.")
+var errXMLTVPrograms = errors.New("XMLTV exceeds the 300,000-programme limit.")
+var errXMLTVStations = errors.New("XMLTV exceeds the 25,000-station limit.")
+var errXMLTVSchedule = errors.New("XMLTV exceeds the 4,096-programme limit for one station.")
+
 const horizon = 8 * 24 * time.Hour
 
 type station struct {
@@ -92,7 +98,7 @@ func parseXMLTV(r io.Reader, now int64) (map[string]*station, error) {
 // The optional XMLTV source-data-url / source-info-url identifies a shared
 // listings origin even when separate IPTV providers serve mirrors. These
 // attributes provide provenance only; they are never fetched.
-func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, error) {
+func parseSource(r io.Reader, now int64, origin *string) (result map[string]*station, err error) {
 	raw := &io.LimitedReader{R: r, N: maxGuideBytes + 1}
 	buf := bufio.NewReader(raw)
 	magic, _ := buf.Peek(2)
@@ -106,6 +112,12 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 		stream = gz
 	}
 	boundedStream := &io.LimitedReader{R: stream, N: maxGuideBytes + 1}
+	defer func() {
+		if raw.N == 0 || boundedStream.N == 0 {
+			result = nil
+			err = errXMLTVBytes
+		}
+	}()
 	d := xml.NewDecoder(boundedStream)
 	d.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
 		switch strings.ToLower(strings.TrimSpace(charset)) {
@@ -194,7 +206,7 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 			case "programme":
 				count++
 				if count > 300000 {
-					return nil, errors.New("XMLTV record limit exceeded")
+					return nil, errXMLTVPrograms
 				}
 				var x struct {
 					Station      string    `xml:"channel,attr"`
@@ -239,47 +251,54 @@ func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, e
 				}
 			}
 			if len(out) > 25000 {
-				return nil, errors.New("XMLTV record limit exceeded")
+				return nil, errXMLTVStations
 			}
 		case xml.EndElement:
 			depth--
 		}
 	}
-	if !root || depth != 0 || raw.N == 0 || boundedStream.N == 0 {
-		return nil, errors.New("incomplete or oversized XMLTV")
+	if !root || depth != 0 {
+		return nil, errors.New("incomplete XMLTV")
 	}
 	for id, s := range out {
 		if s.nextStart != 0 && len(s.names) == 0 && len(s.programmes) == 0 {
 			delete(out, id)
 			continue
 		}
-		sort.SliceStable(s.programmes, func(i, j int) bool { return programmeOrder(s.programmes[i], s.programmes[j]) })
-		fixed := s.programmes[:0]
-		for i := 0; i < len(s.programmes); {
-			j := i + 1
-			for j < len(s.programmes) && s.programmes[j].Start == s.programmes[i].Start {
-				j++
-			}
-			next := s.nextStart
-			if j < len(s.programmes) {
-				next = s.programmes[j].Start
-			}
-			p, ok := stationProgramme(s.programmes[i:j], next)
-			i = j
-			if !ok || p.Stop <= now || p.Stop <= p.Start || p.Stop-p.Start > 2*86400 {
-				continue
-			}
-			if len(fixed) > 0 && fixed[len(fixed)-1].Stop > p.Start {
-				continue
-			}
-			fixed = append(fixed, p)
+		if err := normaliseStation(s, now); err != nil {
+			return nil, err
 		}
-		if len(fixed) > 4096 {
-			return nil, errors.New("XMLTV station exceeds schedule limit")
-		}
-		s.programmes = fixed
 	}
 	return out, nil
+}
+
+func normaliseStation(s *station, now int64) error {
+	sort.SliceStable(s.programmes, func(i, j int) bool { return programmeOrder(s.programmes[i], s.programmes[j]) })
+	fixed := s.programmes[:0]
+	for i := 0; i < len(s.programmes); {
+		j := i + 1
+		for j < len(s.programmes) && s.programmes[j].Start == s.programmes[i].Start {
+			j++
+		}
+		next := s.nextStart
+		if j < len(s.programmes) {
+			next = s.programmes[j].Start
+		}
+		p, ok := stationProgramme(s.programmes[i:j], next)
+		i = j
+		if !ok || p.Stop <= now || p.Stop <= p.Start || p.Stop-p.Start > 2*86400 {
+			continue
+		}
+		if len(fixed) > 0 && fixed[len(fixed)-1].Stop > p.Start {
+			continue
+		}
+		fixed = append(fixed, p)
+	}
+	if len(fixed) > 4096 {
+		return errXMLTVSchedule
+	}
+	s.programmes = fixed
+	return nil
 }
 
 // Repeated XMLTV rows describe a single station's ballot. Keep compatible

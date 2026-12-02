@@ -254,20 +254,7 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 	if fields := strings.Fields(lines[0]); len(fields) == 0 || fields[0] != "#EXTM3U" {
 		return nil, errors.New("portal export is not an extended M3U playlist")
 	}
-	var advertisedGuide string
-	for _, m := range attr.FindAllStringSubmatch(lines[0], -1) {
-		if m[1] == "x-tvg-url" || m[1] == "url-tvg" {
-			for _, candidate := range strings.Split(m[2], ",") {
-				if u, err := exportReference(base, strings.TrimSpace(candidate)); err == nil && validGuide(u.String()) {
-					advertisedGuide = u.String()
-					break
-				}
-			}
-			if advertisedGuide != "" {
-				break
-			}
-		}
-	}
+	advertisedGuide := playlistGuide(base, lines[0], true)
 	var out []PortalChannel
 	seen := map[string]int{}
 	ambiguous := map[string]bool{}
