@@ -33,7 +33,7 @@ class DiskImageTests(unittest.TestCase):
                 root = Path(tmp)
                 layout = root / "layout"
                 layout.mkdir()
-                image = root / "final.dmg"
+                image = root / "verified.dmg"
                 image.write_bytes(b"previous verified image")
                 errors = iter(failures)
                 commands = []
@@ -57,10 +57,10 @@ class DiskImageTests(unittest.TestCase):
                         mock.patch.object(builder.native.time, "sleep") as sleep, redirect_stderr(io.StringIO()) as log:
                     if failures[-1] or bad_checksum:
                         with self.assertRaises(subprocess.CalledProcessError):
-                            builder.native.create_mac_disk_image(layout, image)
+                            builder.native.create_mac_disk_image(layout, root)
                         self.assertEqual(image.read_bytes(), b"previous verified image")
                     else:
-                        builder.native.create_mac_disk_image(layout, image)
+                        self.assertEqual(builder.native.create_mac_disk_image(layout, root), image)
                         self.assertEqual(image.read_bytes(), b"complete")
                 self.assertEqual(commands, ["create"] * len(failures) + ([] if failures[-1] else ["verify"]))
                 self.assertEqual(sleep.call_args_list, [mock.call(delay) for delay in delays])
