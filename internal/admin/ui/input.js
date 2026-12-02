@@ -112,9 +112,11 @@ async function queue() {
     }
     const row = el('div', undefined, 'roster-row');
     row.dataset.accountId = a.id;
-    const title=el('strong');title.append(idLink('account',a.id),document.createTextNode(' · '+a.state));
+    const title=el('strong');title.append(idLink('account',a.id),document.createTextNode(' · '+(a.state === 'needs_playlist' ? 'Needs subscriber playlist' : a.state)));
     row.append(title, el('small', `Added ${date(a.created)} · ${a.streams} known streams · ${a.roster} roster places`));
-    if (a.kind === 'portal') {
+    if (a.kind === 'portal' && a.state === 'needs_playlist') {
+      row.append(el('small', 'Add an operator playlist URL or subscriber REST credentials to this MAC record and import the list again.'));
+    } else if (a.kind === 'portal') {
       const result = el('p','','save-status'); result.setAttribute('role','status');
       row.append(button('Refresh portal channels', async () => {
         try {
