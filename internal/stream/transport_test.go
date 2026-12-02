@@ -97,12 +97,28 @@ func TestDecoderStartRequiresParametersBeforeIDR(t *testing.T) {
 		good, bad []byte
 	}{
 		{0x1b, makePES(7, 8, 5), makePES(7, 5, 8)},
-		{0x24, makePES(32<<1, 33<<1, 34<<1, 19<<1), makePES(33<<1, 34<<1, 19<<1)},
 	} {
 		if !decoderStart(tc.codec, tc.good) || decoderStart(tc.codec, tc.bad) {
 			t.Fatalf("codec %#x", tc.codec)
 		}
 	}
+	// HEVC can carry its VPS/SPS/PPS once per encoder. Later IRAPs must
+	// recover the same configuration without altering an existing viewer.
+	var f transportFrames
+	f.tables = make([]byte, 2*tsPacket)
+	f.frame = makePES(32<<1, 33<<1, 34<<1, 19<<1)
+	if got := f.hevcTables(); len(got) != len(f.tables) || len(f.hevcConfig) == 0 {
+		t.Fatal("missing HEVC configuration")
+	}
+	f.frame = makePES(19 << 1)
+	if got := f.hevcTables(); len(got) != 3*tsPacket || got[2*tsPacket+3]&15 != 15 {
+		t.Fatal("IRAP was not preceded by the cached parameter PES")
+	}
+	f.frame = makePES(33<<1, 34<<1, 19<<1)
+	if got := f.hevcTables(); got != nil || f.hevcConfig != nil {
+		t.Fatal("mixed new and stale HEVC parameters")
+	}
+
 }
 
 func TestFullViewerByteBudgetRecoversWhenDrained(t *testing.T) {
@@ -115,5 +131,27 @@ func TestFullViewerByteBudgetRecoversWhenDrained(t *testing.T) {
 	<-sub
 	if !v.offer(sub, data) {
 		t.Fatal("reader did not recover space")
+	}
+}
+
+func TestHEVCConfigPESContinuesIntoOriginalPicture(t *testing.T) {
+	for _, n := range []int{1, 173, 174, 175, 176, 700} {
+		parameters := bytes.Repeat([]byte{0xaa}, n)
+		packets := appendConfigPES(nil, parameters, 0)
+		if len(packets)%tsPacket != 0 {
+			t.Fatal("partial packet")
+		}
+		var restored []byte
+		for i := 0; i < len(packets); i += tsPacket {
+			p := packets[i : i+tsPacket]
+			wantCC := byte((i/tsPacket - len(packets)/tsPacket) & 15)
+			if p[0] != 0x47 || p[2] != 0 || (p[1]&0x40 != 0) != (i == 0) || p[3]&15 != wantCC {
+				t.Fatalf("invalid TS header at %d for %d bytes", i, n)
+			}
+			restored = append(restored, packetPayload(p)...)
+		}
+		if len(restored) < 9 || int(restored[4])*256+int(restored[5]) != n+3 || !bytes.Equal(restored[9:], parameters) {
+			t.Fatalf("parameter PES changed for %d bytes", n)
+		}
 	}
 }

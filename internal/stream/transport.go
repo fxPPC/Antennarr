@@ -15,6 +15,7 @@ type transportFrames struct {
 	frame             []byte
 	pat, pmt          []byte
 	tables            []byte
+	hevcConfig        []byte
 	videoType         byte
 	haveVideo, random bool
 }
@@ -64,6 +65,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 		if p[0] != 0x47 || p[1]&0x80 != 0 {
 			f.haveVideo = false
 			f.frame = f.frame[:0]
+			f.hevcConfig = nil
 			reset()
 			continue
 		}
@@ -77,6 +79,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 			if f.videoType != 0 && codec != f.videoType {
 				f.haveVideo = false
 				f.frame = f.frame[:0]
+				f.hevcConfig = nil
 				reset()
 			}
 			f.videoType = codec
@@ -84,11 +87,16 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 		case pid == 256 && first:
 			discontinuity := p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x80 != 0
 			if discontinuity {
+				f.hevcConfig = nil
 				reset()
 			} else if f.haveVideo {
 				var tables []byte
-				if f.random && len(f.tables) > 0 && decoderStart(f.videoType, f.frame) {
-					tables = f.tables
+				if f.random && len(f.tables) > 0 {
+					if f.videoType == 0x24 {
+						tables = f.hevcTables()
+					} else if decoderStart(f.videoType, f.frame) {
+						tables = f.tables
+					}
 				}
 				emit(f.frame, tables)
 			}
@@ -107,6 +115,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 		if len(f.frame)+tsPacket > maxFrame {
 			f.haveVideo = false
 			f.frame = nil
+			f.hevcConfig = nil
 			reset()
 			continue
 		}
@@ -119,25 +128,11 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 // parameter sets to IDR pictures. Inspect the resulting Annex B stream across
 // packet boundaries, after any MP4-to-Annex-B conversion.
 func decoderStart(codec byte, frame []byte) bool {
-	if codec != 0x1b && codec != 0x24 && codec != 1 && codec != 2 {
+	if codec != 0x1b && codec != 1 && codec != 2 {
 		return codec != 0
 	}
-	var elementary []byte
-	for i := 0; i+tsPacket <= len(frame); i += tsPacket {
-		p := frame[i : i+tsPacket]
-		if p[1]&31 != 1 || p[2] != 0 {
-			continue
-		}
-		b := packetPayload(p)
-		if p[1]&0x40 != 0 {
-			if len(b) < 9 || !bytes.HasPrefix(b, []byte{0, 0, 1}) || 9+int(b[8]) > len(b) {
-				return false
-			}
-			b = b[9+int(b[8]):]
-		}
-		elementary = append(elementary, b...)
-	}
-	var sequence, picture, video bool
+	elementary := videoPayload(frame)
+	var sequence, picture bool
 	for {
 		i := bytes.Index(elementary, []byte{0, 0, 1})
 		if i < 0 || i+3 >= len(elementary) {
@@ -156,20 +151,7 @@ func decoderStart(codec byte, frame []byte) bool {
 			case 1:
 				return false
 			}
-		case 0x24:
-			n := (elementary[0] >> 1) & 63
-			switch n {
-			case 32:
-				video = true
-			case 33:
-				sequence = true
-			case 34:
-				picture = true
-			default:
-				if n <= 31 {
-					return n >= 16 && n <= 21 && video && sequence && picture
-				}
-			}
+
 		default:
 			switch elementary[0] {
 			case 0xb3:
@@ -180,4 +162,23 @@ func decoderStart(codec byte, frame []byte) bool {
 		}
 		elementary = elementary[1:]
 	}
+}
+
+func videoPayload(frame []byte) []byte {
+	var elementary []byte
+	for i := 0; i+tsPacket <= len(frame); i += tsPacket {
+		p := frame[i : i+tsPacket]
+		if p[1]&31 != 1 || p[2] != 0 {
+			continue
+		}
+		b := packetPayload(p)
+		if p[1]&0x40 != 0 {
+			if len(b) < 9 || !bytes.HasPrefix(b, []byte{0, 0, 1}) || 9+int(b[8]) > len(b) {
+				return nil
+			}
+			b = b[9+int(b[8]):]
+		}
+		elementary = append(elementary, b...)
+	}
+	return elementary
 }
