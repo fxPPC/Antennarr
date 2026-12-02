@@ -102,7 +102,7 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 	rejectQueued := func(step string, want error) {
 		t.Helper()
 		n := calls
-		_, _, err := s.fetch(ctx, queued, now.Unix())
+		_, _, err := s.fetch(ctx, queued, now.Unix(), nil)
 		if !errors.Is(err, want) || n != calls {
 			t.Fatalf("%s: superseded request sent or failed incorrectly, calls=%d", step, calls-n)
 		}
@@ -172,7 +172,7 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 		}
 		return config.Settings{}
 	}}})
-	go func() { _, _, err := paced.fetch(ctx, queued, now.Unix()); done <- err }()
+	go func() { _, _, err := paced.fetch(ctx, queued, now.Unix(), nil); done <- err }()
 	select {
 	case <-admitted:
 	case <-time.After(3 * time.Second):

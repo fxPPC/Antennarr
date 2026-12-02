@@ -259,7 +259,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 			calls[user]++
 			if user == "fixture1" {
 				response := guideResponse(r, 200, "oversized feed")
-				response.ContentLength = maxGuideBytes + 1
+				response.ContentLength = maxAccountGuideBytes + 1
 				return response, nil
 			}
 			xml := fmt.Sprintf(`<tv><channel id="a"><display-name>Package service</display-name></channel><programme channel="a" start="%s" stop="%s"><title>Package schedule</title></programme></tv>`, now.Format("20060102150405 -0700"), now.Add(32*time.Hour).Format("20060102150405 -0700"))
@@ -291,7 +291,7 @@ func TestAlternatePackageAndExtendedAccountListings(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	s.Admin(w, httptest.NewRequest("GET", "/api/guide/channel?profile_id=primary&id=test-1", nil))
-	if !strings.Contains(w.Body.String(), "64 MiB") {
+	if !strings.Contains(w.Body.String(), "256 MiB") {
 		t.Fatal("lost XMLTV size diagnostic after fallback", w.Body.String())
 	}
 	for _, key := range []string{"fixture1", "fixture2", "get_short_epg", "get_simple_data_table"} {

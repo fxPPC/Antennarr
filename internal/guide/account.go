@@ -267,11 +267,9 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 		if errors.As(err, &status) {
 			msg = status.Error()
 		}
-		for _, limit := range []error{errXMLTVBytes, errXMLTVPrograms, errXMLTVStations, errXMLTVSchedule} {
-			if errors.Is(err, limit) {
-				msg = limit.Error()
-				break
-			}
+		var limit xmltvLimit
+		if errors.As(err, &limit) {
+			msg = limit.Error()
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			msg = "Guide source timed out."

@@ -12,13 +12,13 @@ import (
 // details to the logger. One pass may read several feeds for the same station.
 func guideFailureClass(err error) string {
 	var status guideHTTPStatus
+	var limit xmltvLimit
 	switch {
 	case errors.As(err, &status):
 		return "http_" + strconv.Itoa(int(status))
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
-	case errors.Is(err, errXMLTVBytes), errors.Is(err, errXMLTVPrograms),
-		errors.Is(err, errXMLTVStations), errors.Is(err, errXMLTVSchedule):
+	case errors.As(err, &limit):
 		return "feed_limit"
 	default:
 		return "source_error"

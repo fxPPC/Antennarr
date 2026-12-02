@@ -428,7 +428,7 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 	return subscription, nil
 }
 
-func (s *Service) fetch(ctx context.Context, j *job, now int64) (map[string]*station, string, error) {
+func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation stationSelector) (map[string]*station, string, error) {
 	timeout := 35 * time.Second
 	if j.short != nil {
 		timeout = 7 * time.Second
@@ -500,14 +500,17 @@ func (s *Service) fetch(ctx context.Context, j *job, now int64) (map[string]*sta
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", guideHTTPStatus(resp.StatusCode)
 	}
-	if resp.ContentLength > maxGuideBytes {
+	if selectStation != nil && resp.ContentLength > maxAccountGuideBytes {
+		return nil, "", errAccountGuideBytes
+	}
+	if selectStation == nil && resp.ContentLength > maxGuideBytes {
 		return nil, "", errXMLTVBytes
 	}
 	origin := j.origin
 	if resp.Request != nil && resp.Request.URL != nil {
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
 	}
-	stations, e := parseSource(contextReader{ctx, resp.Body}, now, &origin)
+	stations, e := parseSelectedSource(contextReader{ctx, resp.Body}, now, &origin, selectStation)
 	return stations, origin, e
 }
 
@@ -643,7 +646,7 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 		case j.short != nil && run.refused[j.account]:
 			err = guideHTTPStatus(http.StatusForbidden)
 		default:
-			stations, origin, err = s.fetch(ctx, j, run.now)
+			stations, origin, err = s.fetch(ctx, j, run.now, run.accountStations(j))
 		}
 		if ctx.Err() != nil {
 			break
@@ -705,6 +708,38 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 		return errNoReadableGuide
 	}
 	return nil
+}
+
+// The parser can discard programme bodies for unrelated stations before
+// retaining them. collect still checks uniqueness, station identity, and market.
+func (run *refreshRun) accountStations(j *job) stationSelector {
+	if j.short != nil || j.owner == nil || len(j.profiles) != 0 {
+		return nil
+	}
+	return func(origin string, st *station) bool {
+		if len(j.ids[st.id]) != 0 {
+			return true
+		}
+		for _, label := range append([]string{st.id}, st.names...) {
+			key := norm(label)
+			if len(j.names[key]) != 0 {
+				return true
+			}
+			for p := range j.scope {
+				if len(run.in.labels[p][key]) != 0 || len(run.in.knownIDs[p][key]) != 0 {
+					return true
+				}
+			}
+		}
+		if len(run.in.pins) != 0 {
+			for _, source := range []string{origin, run.origins[j.budgetProvider]} {
+				if len(run.in.pins[stationID(source, st.id)]) != 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
 }
 
 func (run *refreshRun) collect(j *job, stations map[string]*station, origin string) {

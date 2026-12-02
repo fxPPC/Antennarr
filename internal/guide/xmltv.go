@@ -3,6 +3,7 @@ package guide
 import (
 	"bufio"
 	"compress/gzip"
+	"context"
 	"encoding/xml"
 	"errors"
 	"golang.org/x/text/encoding/charmap"
@@ -13,12 +14,24 @@ import (
 	"time"
 )
 
-const maxGuideBytes = 64 << 20
+const (
+	maxGuideBytes          = 64 << 20
+	maxAccountGuideBytes   = 256 << 20
+	maxAccountElementBytes = 1 << 20
+)
 
-var errXMLTVBytes = errors.New("XMLTV exceeds the 64 MiB download or decompression limit.")
-var errXMLTVPrograms = errors.New("XMLTV exceeds the 300,000-programme limit.")
-var errXMLTVStations = errors.New("XMLTV exceeds the 25,000-station limit.")
-var errXMLTVSchedule = errors.New("XMLTV exceeds the 4,096-programme limit for one station.")
+type xmltvLimit string
+
+func (limit xmltvLimit) Error() string { return string(limit) }
+
+const errXMLTVBytes = xmltvLimit("XMLTV exceeds the 64 MiB download or decompression limit.")
+const errAccountGuideBytes = xmltvLimit("Account XMLTV exceeds the 256 MiB download or decompression limit.")
+const errAccountElementBytes = xmltvLimit("Account XMLTV exceeds the 1 MiB per-element limit.")
+const errAccountGuidePrograms = xmltvLimit("Account XMLTV exceeds the 1,200,000-programme scan limit.")
+const errGuideSelectedBytes = xmltvLimit("Selected XMLTV listings exceed the 64 MiB retention limit.")
+const errXMLTVPrograms = xmltvLimit("XMLTV exceeds the 300,000-programme limit.")
+const errXMLTVStations = xmltvLimit("XMLTV exceeds the 25,000-station limit.")
+const errXMLTVSchedule = xmltvLimit("XMLTV exceeds the 4,096-programme limit for one station.")
 
 const horizon = 8 * 24 * time.Hour
 
@@ -99,8 +112,25 @@ func parseXMLTV(r io.Reader, now int64) (map[string]*station, error) {
 // The optional XMLTV source-data-url / source-info-url identifies a shared
 // listings origin even when separate IPTV providers serve mirrors. These
 // attributes provide provenance only; they are never fetched.
-func parseSource(r io.Reader, now int64, origin *string) (result map[string]*station, err error) {
-	raw := &io.LimitedReader{R: r, N: maxGuideBytes + 1}
+func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, error) {
+	return parseSelectedSource(r, now, origin, nil)
+}
+
+type stationSelector func(origin string, s *station) bool
+
+func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation stationSelector) (result map[string]*station, err error) {
+	limit := int64(maxGuideBytes)
+	scanLimit := 300000
+	sizeError, countError := errXMLTVBytes, errXMLTVPrograms
+	if selectStation != nil {
+		if origin == nil {
+			origin = new(string)
+		}
+		limit = maxAccountGuideBytes
+		scanLimit = 1200000
+		sizeError, countError = errAccountGuideBytes, errAccountGuidePrograms
+	}
+	raw := &io.LimitedReader{R: r, N: limit + 1}
 	buf := bufio.NewReader(raw)
 	magic, _ := buf.Peek(2)
 	var stream io.Reader = buf
@@ -112,14 +142,23 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 		defer gz.Close()
 		stream = gz
 	}
-	boundedStream := &io.LimitedReader{R: stream, N: maxGuideBytes + 1}
+	boundedStream := &io.LimitedReader{R: stream, N: limit + 1}
+	var element *io.LimitedReader
+	var decoded io.Reader = boundedStream
+	if selectStation != nil {
+		element = &io.LimitedReader{R: boundedStream}
+		decoded = element
+	}
 	defer func() {
 		if raw.N == 0 || boundedStream.N == 0 {
 			result = nil
-			err = errXMLTVBytes
+			err = sizeError
+		} else if element != nil && element.N == 0 {
+			result = nil
+			err = errAccountElementBytes
 		}
 	}()
-	d := xml.NewDecoder(boundedStream)
+	d := xml.NewDecoder(decoded)
 	d.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
 		switch strings.ToLower(strings.TrimSpace(charset)) {
 		case "iso-8859-1", "latin1":
@@ -145,13 +184,30 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 	depth := 0
 	root := false
 	count := 0
+	var selectedBytes int64
+	var selectedCount int
+	// All descriptors stay available for ambiguity checks. A programme before its
+	// descriptor keeps the old behaviour, subject to the same retention budget.
+	skip := make(map[string]bool)
 	end := now + int64(horizon.Seconds())
+	var offset int64
 	for {
+		if element != nil {
+			// The decoder may already have buffered bytes from the next tag.
+			if d.InputOffset()-offset > maxAccountElementBytes {
+				return nil, errAccountElementBytes
+			}
+			element.N = maxAccountElementBytes
+		}
+		offset = d.InputOffset()
 		t, e := d.Token()
 		if e == io.EOF {
 			break
 		}
 		if e != nil {
+			if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
+				return nil, e
+			}
 			return nil, errors.New("invalid XMLTV")
 		}
 		switch tag := t.(type) {
@@ -203,11 +259,24 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 							st.names = append(st.names, v)
 						}
 					}
+					if selectStation != nil {
+						skip[x.ID] = !selectStation(*origin, st)
+						if skip[x.ID] {
+							st.programmes = nil
+							st.nextStart = 0
+						}
+					}
 				}
 			case "programme":
 				count++
-				if count > 300000 {
-					return nil, errXMLTVPrograms
+				if count > scanLimit {
+					return nil, countError
+				}
+				if selectStation != nil && skip[attribute(tag, "channel")] {
+					if e := d.Skip(); e != nil {
+						return nil, e
+					}
+					continue
 				}
 				var x struct {
 					Station      string    `xml:"channel,attr"`
@@ -241,6 +310,16 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 				}
 				if st := get(x.Station); st != nil {
 					if start <= end {
+						if selectStation != nil {
+							selectedBytes += d.InputOffset() - offset
+							selectedCount++
+							if selectedBytes > maxGuideBytes {
+								return nil, errGuideSelectedBytes
+							}
+							if selectedCount > 300000 {
+								return nil, errXMLTVPrograms
+							}
+						}
 						st.programmes = append(st.programmes, p)
 					} else if st.nextStart == 0 || start < st.nextStart {
 						st.nextStart = start
@@ -271,6 +350,15 @@ func parseSource(r io.Reader, now int64, origin *string) (result map[string]*sta
 		}
 	}
 	return out, nil
+}
+
+func attribute(tag xml.StartElement, name string) string {
+	for _, attr := range tag.Attr {
+		if attr.Name.Space == "" && attr.Name.Local == name {
+			return attr.Value
+		}
+	}
+	return ""
 }
 
 func normaliseStation(s *station, now int64) error {
