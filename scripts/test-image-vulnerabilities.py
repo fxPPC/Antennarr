@@ -34,9 +34,10 @@ class GateTests(unittest.TestCase):
         approvals = [{'id': 'CVE-test', 'package': 'pkg', 'version': '1', 'severity': 'Low'}]
         match = {'vulnerability': {'id': 'CVE-test', 'severity': 'Low', 'fix': {'versions': ['2']}},
                  'artifact': {'name': 'pkg', 'version': '1'}}
-        self.assertTrue(gate.exact_review([match], approvals))
-        self.assertFalse(gate.exact_review([], approvals))
-        self.assertFalse(gate.exact_review([match, match], approvals))
+        self.assertTrue(gate.exact_review({'matches': [match]}, approvals))
+        self.assertFalse(gate.exact_review({'matches': [match], 'ignoredMatches': [match]}, approvals))
+        self.assertFalse(gate.exact_review({'matches': []}, approvals))
+        self.assertFalse(gate.exact_review({'matches': [match, match]}, approvals))
         self.assertEqual(gate.blocking_findings({'matches': [match]}, True, approvals), [match])
 
     def test_incomplete_report_fails_closed(self):
