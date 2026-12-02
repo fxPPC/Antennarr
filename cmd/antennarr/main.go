@@ -76,7 +76,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	var initialLevel slog.Level
 	levelErr := initialLevel.UnmarshalText([]byte(env("ANTENNARR_LOG_LEVEL", "DEBUG")))
 	var level slog.LevelVar
-	level.Set(initialLevel)
+	level.Set(min(initialLevel, slog.LevelError))
 	logger := slog.New(slog.NewJSONHandler(logOutput, &slog.HandlerOptions{Level: &level}))
 	slog.SetDefault(logger)
 	if levelErr != nil {
@@ -108,7 +108,8 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		startupError("configuration unavailable", root, err)
 		return false, errServerStopped
 	}
-	level.Set(c.Settings.LogLevel())
+	// A fatal startup failure must reach the launcher or Docker console, even in silent mode.
+	level.Set(min(c.Settings.LogLevel(), slog.LevelError))
 	desktop := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 	listeners, err := config.ResolveListeners(root, c.PortRange, desktop)
 	ports := listeners.Extra
@@ -332,6 +333,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return false, errServerStopped
 	}
 	defer primaryListener.Close()
+	level.Set(c.Settings.LogLevel())
 	if report != nil {
 		// The first count confirms this server owns every requested listener.
 		done := make(chan struct{})

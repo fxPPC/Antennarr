@@ -2,7 +2,10 @@ package main
 
 import (
 	"antennarr/internal/catalog"
+	"antennarr/internal/config"
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -22,6 +25,29 @@ func TestStartupReason(t *testing.T) {
 		if got := startupReason(tc.err); !strings.Contains(got, tc.want) {
 			t.Fatalf("got %q want %q", got, tc.want)
 		}
+	}
+}
+
+func TestCatalogueStartupReasons(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("CREATE TABLE example(id INTEGER)"); err == nil || !strings.Contains(startupReason(err), "catalogue is read-only") {
+		t.Fatalf("expected a read-only catalogue diagnostic, got %v", err)
+	}
+	missing, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "absent", "catalogue.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer missing.Close()
+	if err = missing.Ping(); err == nil || !strings.Contains(startupReason(err), "cannot open the catalogue") {
+		t.Fatalf("expected a database directory diagnostic, got %v", err)
 	}
 }
 
@@ -103,5 +129,40 @@ func TestCatalogueStartupLog(t *testing.T) {
 	}
 	if record["stage"] != "enable WAL" || record["sqlite_code"] != float64(26) || record["errno"] != float64(syscall.EACCES) || strings.Contains(buf.String(), "private filename") || strings.Contains(buf.String(), "private database contents") {
 		t.Fatalf("unexpected startup log: %s", buf.String())
+	}
+}
+
+func TestSilentRuntimeStillExplainsStartupFailure(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ANTENNARR_DATA", root)
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Settings.LoggingLevel = "none"
+	if err := config.Save(root, c); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTENNARR_PORT_RANGE", "40000-40003")
+	// Startup validates the bundled files but never executes them in this case.
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
+		if err := os.WriteFile(filepath.Join(root, name+ext), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ANTENNARR_FFMPEG", filepath.Join(root, "ffmpeg"+ext))
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	var buf bytes.Buffer
+	if _, err := run(context.Background(), &buf, nil); !errors.Is(err, errServerStopped) {
+		t.Fatal("invalid port configuration did not stop startup", err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &record); err != nil || record["msg"] != "invalid tuner listener configuration" || record["level"] != "ERROR" {
+		t.Fatalf("missing startup diagnostic: %q", buf.String())
 	}
 }
