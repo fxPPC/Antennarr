@@ -108,7 +108,7 @@ func compactQualityToken(t string) string {
 	return compactQuality.ReplaceAllString(t, "$1")
 }
 
-var quality = regexp.MustCompile(`^(?:sd|hd|fhd|uhd|4k|8k|hevc|h264|h265|raw|backup|vip|1080[pi]?|720p?|480p?|2160[pi]?|[0-9]+fps|(?:1080|720|2160)[pi][0-9]+(?:fps)?|hdr|hfr|avc|hvec|50hz|60hz)$`)
+var quality = regexp.MustCompile(`^(?:sd|hd|fhd|uhd|4k|8k|hevc|h264|h265|raw|backup|vip|vɪp|1080[pi]?|720p?|480p?|2160[pi]?|[0-9]+fps|(?:1080|720|2160)[pi][0-9]+(?:fps)?|hdr|hfr|avc|hvec|50hz|60hz)$`)
 
 // Repeated separators usually mark catalogue sections, not playable feeds.
 var catalogueHeading = regexp.MustCompile(`^\s*[#=*]{3,}.*[#=*]{3,}\s*$`)
@@ -191,6 +191,7 @@ var indianCategory = regexp.MustCompile(`(?i)^\s*(?:hindi|marathi)\s*[-|:]\s*(?:
 
 type sourceLabel struct {
 	channelLabel
+	confirmedName       string
 	guide               channelLabel
 	hasGuide            bool
 	argentinaIdentified bool
@@ -221,7 +222,18 @@ func parseSourceLabel(name, region string) sourceLabel {
 // Accept those spellings for Switzerland only with a confirming .ch guide ID.
 var swissProviderPrefix = regexp.MustCompile(`(?i)^\s*[|[(]*\s*(sws|swiss|sui|sw|sh)\s*(?:\|+|[:»\]]| - )\s*`)
 
+// Providers use superscript BE as a country tag; after Unicode normalisation it
+// looks identical to the ordinary word "be". Retain that distinction.
+var belgianTag = regexp.MustCompile(`(^|[[:space:]])ᴮᴱ[[:space:]]*$`)
+var frenchCanadianPrefix = regexp.MustCompile(`(?i)^\s*CAFR\s*(?:[|:]| - )\s*`)
+
 func sourceLabelWithID(name, region, id string) sourceLabel {
+	if strings.Contains(name, "ᴮᴱ") {
+		name = belgianTag.ReplaceAllString(name, "${1}[BE]")
+	}
+	if strings.HasSuffix(strings.ToLower(id), ".ca") {
+		name = frenchCanadianPrefix.ReplaceAllString(name, "CA | ")
+	}
 	if tag := swissProviderPrefix.FindStringSubmatchIndex(name); tag != nil {
 		switch strings.ToLower(name[tag[2]:tag[3]]) {
 		case "sw", "sh":
@@ -235,6 +247,18 @@ func sourceLabelWithID(name, region, id string) sourceLabel {
 	label := parseSourceLabel(name, region)
 	k, country := guideKey(id)
 	label.guide = channelLabel{k, country}
+	// Shortened names need the independently supplied station ID, including its market.
+	switch {
+	case label.guide == (channelLabel{"canaldelcongreso", "mx"}) && label.key == "congreso":
+		label.confirmedName = "canal del congreso"
+	case label.guide == (channelLabel{"tvpuls2", "pl"}) && label.key == "tv puls 2":
+		label.confirmedName = "puls 2"
+	case label.country == "uk" && label.guide == (channelLabel{"cnn", "uk"}) && label.key == "cnn":
+		label.confirmedName = "cnn international"
+	case country == "us" && strings.HasPrefix(label.key, "ny new york ") &&
+		broadcastCallsign.MatchString(k) && strings.Contains(" "+label.key+" ", " "+k+" "):
+		label.confirmedName = strings.TrimPrefix(label.key, "ny new york ")
+	}
 	label.hasGuide = strings.TrimSpace(id) != ""
 	if country == "ar" && strings.HasSuffix(strings.ToLower(strings.TrimSpace(id)), ".ar") {
 		label.argentinaIdentified = true
@@ -339,7 +363,7 @@ func (m channelMatcher) nameMatches(label sourceLabel) bool {
 		if p.key == "" || p.country != "" && label.country != "" && p.country != label.country {
 			continue
 		}
-		if p.key == label.key || p.country == "in" && p.key == label.indianService.key &&
+		if p.key == label.key || p.key == label.confirmedName || p.country == "in" && p.key == label.indianService.key &&
 			(label.indianService.country == "" || label.indianService.country == "in") {
 			return true
 		}
