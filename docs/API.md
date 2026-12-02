@@ -106,6 +106,10 @@ Each private tuner listener serves `GET /playlist.m3u` and `GET /guide.xml`. The
 
 The authenticated administration API accepts `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, and `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` to configure an XMLTV URL, `POST /api/guide/pin` to select or clear a channel’s guide station, and `POST /api/guide/refresh` to queue a refresh. All changes require the existing administration request header.
 
+Beta 1 also reads the XMLTV guide advertised by a user-supplied M3U playlist. It matches rostered Xtream and portal stations by guide ID or station name. A unique station elsewhere in the same tuner's account feed can supply listings when its identity and market agree. For a rostered Xtream stream missing coverage, Antennarr can request the subscription's short EPG and its extended station schedule. It uses the stream ID supplied by the account, respects connection limits and provider pacing, and gives live tuning priority.
+
+The channel response includes `checked` (last guide check), `last_success` (last accepted fresh programme data), and `reason` when a source is missing, a provider failed or deferred the request, or a station supplied no listings. The channel inspector also retains up to eight source-specific diagnostics, including oversized XMLTV responses. Search covers station IDs, names, and previously matched account candidates on the selected tuner. Only programmes reported by sources are published.
+
 `POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
 
 ### Import MAC-based accounts in beta 1

@@ -144,7 +144,9 @@ func TestExternalGuideCachePinAndScopedOutput(t *testing.T) {
 		t.Fatal(p)
 	}
 	code = 503
-	refresh()
+	if err := s.Refresh(ctx); err == nil {
+		t.Fatal("all feeds failed without an error")
+	}
 	other, _ := New(db, client)
 	s = other
 	if p := schedule(); p.Title != "Local sport" || p.State != "cached" {

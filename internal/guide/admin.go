@@ -48,10 +48,21 @@ func (s *Service) SetFeed(ctx context.Context, profile, raw string) error {
 		return e
 	}
 	if e = tx.Commit(); e == nil {
-		s.Trigger()
+		s.changed()
 	}
 	return e
 }
+
+// The external feed index includes every advertised station. Verified account
+// candidates are already stored in channel snapshots, including pre-beta data.
+const tunerStations = `WITH stations AS (
+ SELECT id,station,name,sample FROM guide_stations WHERE profile_id=?1
+ UNION ALL
+ SELECT v.value->>'id',v.value->>'station',v.value->>'name',v.value
+ FROM channels c JOIN guide_channels g ON g.channel_id=c.id,
+ json_each(g.snapshot,'$.candidates') v
+ WHERE c.profile_id=?1 AND c.enabled=1 AND v.type='object') `
+
 func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) error {
 	tx, e := s.store.DB.BeginTx(ctx, nil)
 	if e != nil {
@@ -77,7 +88,7 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		}
 		if !found {
 			var match int
-			e = tx.QueryRowContext(ctx, "SELECT 1 FROM guide_stations WHERE profile_id=? AND id=?", profile, candidate).Scan(&match)
+			e = tx.QueryRowContext(ctx, tunerStations+"SELECT 1 FROM stations WHERE id=?2 LIMIT 1", profile, candidate).Scan(&match)
 			if e != nil {
 				return errors.New("station is unavailable on this tuner")
 			}
@@ -87,6 +98,12 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		snap.Schedule = nil
 		snap.Conflict = false
 		snap.Checked = 0
+		snap.LastSuccess = 0
+		snap.Reason = ""
+		snap.SourceIssues = nil
+		snap.ExtendedPending = false
+		snap.ShortChecked = 0
+		snap.LastStream = 0
 		data, err := json.Marshal(snap)
 		if err != nil {
 			return err
@@ -98,24 +115,27 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		return e
 	}
 	if e = tx.Commit(); e == nil {
-		s.Trigger()
+		s.changed()
 	}
 	return e
 }
 
 type summary struct {
-	State      string      `json:"state"`
-	Pin        string      `json:"pin"`
-	Now        *Programme  `json:"now,omitempty"`
-	Next       *Programme  `json:"next,omitempty"`
-	Until      int64       `json:"until"`
-	Origins    int         `json:"origins"`
-	Candidates []Candidate `json:"candidates,omitempty"`
-	Checked    int64       `json:"checked,omitempty"`
+	SourceIssues []string    `json:"source_issues,omitempty"`
+	State        string      `json:"state"`
+	Pin          string      `json:"pin"`
+	Now          *Programme  `json:"now,omitempty"`
+	Next         *Programme  `json:"next,omitempty"`
+	Until        int64       `json:"until"`
+	Origins      int         `json:"origins"`
+	Candidates   []Candidate `json:"candidates,omitempty"`
+	Checked      int64       `json:"checked,omitempty"`
+	LastSuccess  int64       `json:"last_success,omitempty"`
+	Reason       string      `json:"reason,omitempty"`
 }
 
 func (snap snapshot) info(pin string, now int64) summary {
-	v := summary{Pin: pin, State: "missing", Checked: snap.Checked}
+	v := summary{SourceIssues: snap.SourceIssues, Pin: pin, State: "missing", Checked: snap.Checked, LastSuccess: snap.LastSuccess, Reason: snap.Reason}
 	v.Now, v.Next = nowNext(snap.Schedule, now)
 	if v.Now != nil {
 		v.State = v.Now.State
@@ -226,7 +246,7 @@ func (s *Service) get(r *http.Request) (any, error) {
 		if term == "" || len(term) > 120 {
 			return nil, errors.New("enter a search term of up to 120 bytes")
 		}
-		rows, e := s.store.DB.QueryContext(ctx, `SELECT sample FROM guide_stations WHERE profile_id=? AND (instr(lower(station),lower(?))>0 OR instr(lower(name),lower(?))>0) ORDER BY name,station LIMIT 50`, profile, term, term)
+		rows, e := s.store.DB.QueryContext(ctx, tunerStations+`SELECT min(sample) FROM stations WHERE id=?2 OR instr(lower(station),lower(?2))>0 OR instr(lower(name),lower(?2))>0 GROUP BY id ORDER BY (id=?2 OR lower(min(station))=lower(?2)) DESC,lower(min(name)),id LIMIT 50`, profile, term)
 		if e != nil {
 			return nil, e
 		}

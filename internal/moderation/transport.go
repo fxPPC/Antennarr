@@ -7,6 +7,7 @@ import (
 	"antennarr/internal/netguard"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -57,6 +58,35 @@ type Transport struct {
 	ObserveOnly bool
 }
 
+type transferTimeoutKey struct{}
+
+// WithTransferTimeout bounds the HTTP transfer after pacing admits a request.
+// The caller's outer context can still interrupt both the queue and the body.
+func WithTransferTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, transferTimeoutKey{}, timeout)
+}
+
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error { defer b.cancel(); return b.ReadCloser.Close() }
+func (t *Transport) transfer(r *http.Request) (*http.Response, error) {
+	timeout, _ := r.Context().Value(transferTimeoutKey{}).(time.Duration)
+	if timeout <= 0 {
+		return t.Base.RoundTrip(r)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	resp, err := t.Base.RoundTrip(r.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{resp.Body, cancel}
+	return resp, nil
+}
+
 func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	key := catalog.ProviderKey(r.URL.Host)
 	deferred := func(failed ...bool) (*http.Response, error) {
@@ -101,7 +131,7 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	} else if t.Store.ProviderDeferred(key, time.Now().UnixMilli()) {
 		return deferred()
 	}
-	response, e := t.Base.RoundTrip(r)
+	response, e := t.transfer(r)
 	if e != nil {
 		if r.Context().Err() != nil {
 			return nil, e

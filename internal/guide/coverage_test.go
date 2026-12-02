@@ -63,8 +63,8 @@ func TestResavingGuideDuringOutagePreservesStationSearch(t *testing.T) {
 	if err := s.SetFeed(ctx, "primary", feed); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Refresh(ctx); err != nil {
-		t.Fatal(err)
+	if err := s.Refresh(ctx); err == nil {
+		t.Fatal("all feeds failed without an error")
 	}
 	id := stationID("operator.example", "other")
 	if err := s.SetPin(ctx, "primary", "coverage", id); err != nil {

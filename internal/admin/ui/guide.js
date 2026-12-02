@@ -99,6 +99,10 @@ export function guideInspector(channel, onChange) {
     };
     const text = data.pin ? 'Guide selection is pinned to one station.' : reason[data.state] || 'Guide selection is automatic.';
     content.replaceChildren(el('p',text));
+    if (data.reason) content.append(el('p',data.reason));
+    for (const issue of data.source_issues || []) content.append(el('small',issue));
+    if (data.checked) content.append(el('small','Last checked ' + when(data.checked,dayFormat) +
+      (data.last_success ? ' · Last listings received ' + when(data.last_success,dayFormat) : '')));
     const candidates = data.candidates || [];
     if (!candidates.length) content.append(el('p', 'No current candidates. Check the tuner’s guide feed or wait for a roster update.', 'muted'));
     const grid = el('div',undefined,'guide-candidates');
