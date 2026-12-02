@@ -1,3 +1,17 @@
+# v1.1.3
+
+This maintenance release brings five fixes from the 1.2 development series to 1.1.
+
+- **Plex playback.** New viewers receive the codec information and complete pictures they need to start decoding, including when joining a channel someone else is already watching.
+- **City stations.** The matcher recognises additional station names when the feed carries confirming identifiers, including WPIX in New York and CNN International in London. Existing catalogues are matched again on upgrade.
+- **Busy tuners.** Joining a shared channel or being turned away by a full tuner no longer interrupts a background roster check. Opening a new upstream still gives playback priority.
+- **Docker ports.** The seven-port range works when the Plex network and port-range Compose files are used together. Apply the range file last. [Installation](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/INSTALL.md)
+- **Mac and Windows logs.** The desktop app rotates its log while running and keeps serving if the log becomes unwritable. Fatal startup errors remain visible in silent mode.
+
+The Docker images and desktop downloads bundle FFmpeg 9.1, which has a low-severity decoder finding with an upstream fix under review. [CVE-2026-137076](https://www.cve.org/CVERecord?id=CVE-2026-137076)
+
+Docker users can recreate the container with `antennarr/antennarr:v1.1.3` and their existing 1.1 appdata, ports, and network. [macOS and Windows downloads](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/NATIVE.md)
+
 # v1.1.2
 
 This stable patch backports two fixes shipped in [v1.2.0-alpha.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-alpha.4).

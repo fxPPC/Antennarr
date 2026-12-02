@@ -54,7 +54,7 @@ docker run -d --name antennarr --restart unless-stopped \
   -p YOUR_SERVER_LAN_IP:41001-41006:41001-41006 \
   -e ANTENNARR_PORT_RANGE=41000-41006 \
   -e ANTENNARR_BASE_URL=http://YOUR_SERVER_LAN_IP \
-  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.2
+  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
 ```
 
 For Plex on the same private Docker network, set `ANTENNARR_BASE_URL=http://antennarr` and use `antennarr` as a network alias. The app adds the first tuner port. An HTTPS reverse proxy needs only the administration port. Keep all tuner ports on the private network.
