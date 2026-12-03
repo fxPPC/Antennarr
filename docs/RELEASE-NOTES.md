@@ -1,3 +1,13 @@
+# v1.2.0-beta.3
+
+**Save a full backup before upgrading.** Beta 3 migrates the catalogue to schema 11 and preserves channel and stream IDs. Returning to beta 2 or an older version requires a backup from that version.
+
+The live status panel shows time to first output and the output gap across a source switch. Failure events identify whether the primary, standby, or a startup candidate stopped. Repeatedly busy accounts give other eligible accounts a turn, and become eligible again when Antennarr observes a free slot.
+
+Each channel shows how many continuous hours of guide listings remain, when the first gap begins, and whether a busy source deferred the refill. Plex and Jellyfin continue to share upstream playback. Jellyfin uses each tuner’s M3U playlist and XMLTV guide.
+
+Beta 3 bounds admin inputs, migrates stream lookup keys to a per-installation keyed hash, checks database paths, and verifies the Windows installer against the build checksum before the native smoke test runs it.
+
 # v1.2.0-beta.2
 
 Add the tuner’s M3U playlist and XMLTV guide to **Dashboard → Live TV** in Jellyfin. Plex and Jellyfin can share a stream. The lineup shows what’s on now and next, gaps in the guide, and which sources disagree. Antennarr can read account guides and import mixed or Base64-encoded source lists.
