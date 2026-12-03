@@ -4,7 +4,7 @@ Build the image with the root [Dockerfile](../Dockerfile). Publish a tested imag
 
 ## What goes into the image
 
-CI runs the source and race tests on both architectures. The builder compiles a static Go binary and collects corresponding source with `packaging/source-bundle.sh`. The runtime uses a digest-pinned Wolfi base with FFmpeg 9, FFprobe, CA certificates, curl, tini, and util-linux-misc/bins. GNU ownership tools support `PUID`, `PGID`, and Docker’s `--user`. The image includes package metadata for scans, the application, source, and licence notices. The Go toolchain stays in the builder.
+CI runs the source and race tests on both architectures. The builder compiles a static Go binary and collects corresponding source with `packaging/source-bundle.sh`. The runtime uses a digest-pinned Wolfi base with FFmpeg 9.1, FFprobe, CA certificates, curl, tini, and util-linux-misc/bins. GNU ownership tools support `PUID`, `PGID`, and Docker’s `--user`. The image includes package metadata for scans, the application, source, and licence notices. The Go toolchain stays in the builder.
 
 Keep accounts, playable URLs, appdata, private settings, and credentials out of both the Docker build context and the source archive. Update `.dockerignore` and the source allowlist when adding files.
 
