@@ -111,10 +111,7 @@ def build(version, inputs, output):
                 shutil.copyfile(arm / rel, layout / rel)
             (layout / "Applications").symlink_to("/Applications")
 
-        image = work / "universal.dmg"
-        subprocess.run(["/usr/bin/hdiutil", "create", "-quiet", "-volname", "Antennarr", "-fs", "HFS+", "-format", "UDZO",
-                        "-srcfolder", layout, image], check=True)
-        subprocess.run(["/usr/bin/hdiutil", "verify", "-quiet", image], check=True)
+        image = native.create_mac_disk_image(layout, work)
         dmg = image.rename(work / f"antennarr-{version}-macos-universal.dmg")
         native.publish(dmg, dest)
         print(output / dmg.name)

@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,26 @@ def publish(asset, output_fd):
             os.unlink(temporary, dir_fd=output_fd)
         raise
     os.fsync(output_fd)
+
+
+def create_mac_disk_image(layout, work):
+    with tempfile.TemporaryDirectory(prefix="antennarr-dmg-", dir=work) as staging:
+        candidate = Path(staging) / "image.dmg"
+        for delay in (5, 10, 0):
+            result = subprocess.run(["/usr/bin/hdiutil", "create", "-quiet", "-volname", "Antennarr", "-fs", "HFS+",
+                                     "-format", "UDZO", "-srcfolder", layout, candidate], stderr=subprocess.PIPE,
+                                    text=True, env={**os.environ, "LC_ALL": "C"})
+            sys.stderr.write(result.stderr)
+            if result.returncode == 0:
+                break
+            errors = [line for line in result.stderr.splitlines() if line.startswith("hdiutil: create failed")]
+            if not delay or errors != ["hdiutil: create failed - Resource busy"]:
+                result.check_returncode()
+            candidate.unlink(missing_ok=True)
+            print(f"Retrying disk image creation in {delay} seconds.", file=sys.stderr, flush=True)
+            time.sleep(delay)
+        subprocess.run(["/usr/bin/hdiutil", "verify", "-quiet", candidate], check=True)
+        return candidate.replace(work / "verified.dmg")
 
 
 def build(target, version, output, output_fd, media):
@@ -195,10 +216,7 @@ def build(target, version, output, output_fd, media):
             (layout / "Applications").symlink_to("/Applications")
             shutil.copyfile(ASSETS / "finder-layout.bin", layout / ".DS_Store")
             shutil.copyfile(stage / "README.txt", layout / "Read Me.txt")
-            image = archive.with_suffix(".dmg")
-            subprocess.run(["hdiutil", "create", "-volname", "Antennarr", "-fs", "HFS+",
-                            "-format", "UDZO", "-srcfolder", str(layout), str(image)], check=True)
-            subprocess.run(["hdiutil", "verify", "-quiet", str(image)], check=True)
+            image = create_mac_disk_image(layout, Path(work)).rename(archive.with_suffix(".dmg"))
             publish(image, output_fd)
             print(output / image.name, flush=True)
 
