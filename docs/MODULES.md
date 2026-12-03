@@ -1,26 +1,31 @@
 # Module boundaries
 
-The application is a modular monolith. `cmd/antennarr` is the composition root: it creates services and wires narrow callbacks/interfaces. Packages must not reach into Docker, Portainer, or host-specific operational files.
+`cmd/antennarr` connects the services in one Go executable. Packages work through interfaces and callbacks. Keep Docker, Portainer, and host operations outside the app.
 
-- `ingest`: untrusted list/page parsing and Xtream metadata adapters. Produces normalised `Entry` records; never opens a viewing session. `Resolver.ResolveLists` is the current manual-input adapter. A future RSS adapter should produce the same entries and provenance, not another checker.
-- `catalog`: SQLite persistence and current-schema initialisation, channel identity/matching, roster admission, scheduling leases, and saved health. Credentials stay inside this boundary except for explicit authenticated use.
-- `roster`: serial background scheduling. `service.go` selects work; the catalogue persists unique-stream traversal and per-pass access checks in `check_pass.go`; `checks.go` performs account/catalogue/media checks; `recruit.go` prioritises thin rosters and rotates ties; `health.go` reports safe state. Reuses provider pacing and account budgets. Live playback preempts checks.
-- `engine`: primary/ghost selection, live health, replacement, and source switching through `Catalogue`, `CopyFunc`, `InspectFunc`, and `Output` interfaces. It owns one channel's upstream pair, not one pair per viewer.
-- `media`: URL-confined FFmpeg gateway, probing, transport analysis, and codec-copy packaging. It has no UI or Plex configuration responsibility.
-- `stream`: shared subscriptions, viewer limits, cancellation, and stop controls. Cancelling one shared channel cannot corrupt another's counts.
-- `tuner`: current HDHomeRun HTTP adapter. A future output requests shared channel sessions from `stream`; it does not duplicate `engine`.
-- `monitor`: read-only collection boundary. Caches a consistent SQLite read snapshot for five seconds; live playback/work state is sampled on every response. It never causes checks or opens sources.
-- `systeminfo`: bounded host diagnostics and in-memory load samples, classified by actual streaming/checking activity. No subprocess arguments come from requests, and idle time is not presented as background-check load.
-- `admin`: authenticated HTTP/UI, validated settings, and explicit operations. It delegates work rather than implementing alternate media pipelines.
-- `netguard`, `moderation`, `budget`, `access`: shared security and resource policies. New inputs/outputs must not bypass them.
-- `recovery`: bounded, validated, explicit manual backups/restores, and staged factory reset before SQLite opens. Reset retains manual archives. No automatic backups.
+| Package | Responsibility |
+| --- | --- |
+| `ingest` | Parse lists and pages and read Xtream metadata into normalised `Entry` records. `Resolver.ResolveLists` handles manual imports. Future inputs such as RSS should return the same entries and provenance. Ingestion opens no viewing sessions. |
+| `catalog` | Own SQLite, schema migration, channel matching, rosters, leases, health, and stored credentials. Credentials leave only for an explicitly authenticated operation. |
+| `roster` | Schedule background work in `service.go`. The catalogue saves passes in `check_pass.go`. `checks.go` runs account and media checks, `recruit.go` fills thin rosters, and `health.go` reports status. Playback has priority over checks. |
+| `engine` | Choose and switch one primary and backup per channel through `Catalogue`, `CopyFunc`, `InspectFunc`, and `Output`. All viewers share the pair. |
+| `media` | Validate media URLs, run FFmpeg and FFprobe, analyse transport streams, and package video without transcoding. |
+| `stream` | Share subscriptions, enforce viewer limits, and cancel sessions without disturbing another channel’s counts. |
+| `tuner` | Expose each device over HTTP. Output adapters request sessions from `stream` and share the engine. |
+| `guide` | Fetch guide data and serve the listings used by the 1.2 web interface and Jellyfin. |
+| `monitor` | Cache a consistent, read-only SQLite snapshot for five seconds. Sample live playback and work state per request without triggering checks. |
+| `systeminfo` | Sample host load in memory and report it for the actual playback or check activity. Requests cannot supply subprocess arguments. |
+| `admin` | Authenticate the web UI and API, validate settings, and send operations to the owning service. |
+| `netguard`, `moderation`, `budget`, `access` | Apply network, pacing, connection, and access rules across inputs and outputs. |
+| `recovery` | Validate manual backups and restores, and stage factory resets before SQLite opens. A reset keeps manual archives. |
 
 ## Future-compatible data
 
-The application saves configuration at `/data/config/config.json`; normal setup uses the UI and environment variables. `config.example.json` illustrates the structure, not a file to copy over an existing installation: keep each installation's generated device identity.
+Use the UI and environment variables for normal setup. `/data/config/config.json` contains the installation’s device identity. [config.example.json](../config.example.json) shows the structure. Copying it over a live configuration would replace that identity.
 
-Configuration has `format_version`, a stable `profile_id` (`primary`), and an `extensions` object preserved through saves. Unsupported future versions fail rather than being silently rewritten. SQLite schema 9 stores tuner ownership directly in `channels.profile_id`, with numbers unique within a tuner. The schema-8 migration removes the old assignment mirror and triggers, retaining all channel IDs. Accounts remain shared; profiles retain market, country, time zone, guide location, enabled state, and immutable device identity/port offset. `tuner.Fleet` creates a device view per private listener while sharing the stream manager. Presets are registry-backed data copied on addition; they never overwrite saved user edits.
+Config saves retain `format_version`, the `primary` profile ID, and the `extensions` object. Unsupported newer versions stop with an error. In schema 9, `channels.profile_id` owns each channel. Channel numbers need only be unique within one tuner. The schema-8 migration removes the old assignment mirror and triggers while keeping channel IDs.
 
-The original primary DeviceID remains authoritative in configuration; additional device IDs live in profile records. Antennarr routes overlapping channel numbers through distinct device listeners. Real Plex guide and recording behaviour remains a separate acceptance gate.
+Accounts are shared. Profiles store their market, country, time zone, guide location, enabled state, device identity, and port slot. `tuner.Fleet` gives each private listener its own device view and shares the stream manager. Adding a preset copies its definitions. Future preset changes preserve saved edits.
 
-Roster checking uses continuous saved passes. Legacy hours/due fields remain for format compatibility, but no longer schedule roster checks. Complete discovery failures share the configured account deletion policy across worker and manual-refresh paths.
+The primary DeviceID lives in config. Additional device IDs live in profile records. Separate listeners distinguish overlapping channel numbers. Check guide mapping and recording on a real Plex client.
+
+Roster checks resume saved passes. Legacy hours/due fields remain readable for compatibility. Background discovery and manual refresh use the same deletion policy for repeated account failures.

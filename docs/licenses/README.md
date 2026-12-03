@@ -1,12 +1,12 @@
-# Licence inventory
+# Licences
 
-Antennarr's application licence is the root LICENSE: GPL-3.0-or-later.
+Antennarr uses [GPL-3.0-or-later](../../LICENSE). The Go binary bundles the following notices.
 
-Bundled Go binary notices:
+| Component | Notices |
+| --- | --- |
+| Go standard library and toolchain | [Go licence](GOLANG.txt) and [patents](GOLANG-PATENTS.txt) |
+| Go text libraries and Unicode data | [golang.org/x/text](GOLANG-X-TEXT.txt) and [Unicode CLDR](UNICODE-CLDR.txt) |
+| SQLite Go driver | [modernc.org/sqlite BSD licence](modernc-sqlite-LICENSE) |
+| SQLite dependencies, including golang.org/x/sys | [Upstream third-party notices](modernc-THIRD-PARTY.md). Paths in that inventory refer to the dependency. |
 
-- GOLANG.txt and GOLANG-PATENTS.txt: Go standard library/toolchain notices.
-- GOLANG-X-TEXT.txt and UNICODE-CLDR.txt: golang.org/x/text and Unicode material.
-- modernc-sqlite-LICENSE: modernc.org/sqlite's BSD licence.
-- modernc-THIRD-PARTY.md: upstream transitive dependency inventory, including golang.org/x/sys and the indirect modules used by SQLite. The opening licence link points to our bundled SQLite licence; other upstream path references describe that dependency, not Antennarr. This does not change Antennarr's application licence.
-
-The candidate runtime uses Wolfi packages, including FFmpeg. Package licence declarations, exact versions, and source references remain in APK metadata and the generated release SBOM. Upstream package recipes, patches, and source commits are at https://github.com/wolfi-dev/os; FFmpeg's corresponding source recipe is `ffmpeg-9.0.yaml`. Retain the matching recipe and source references with a release, and verify its full licence inventory before publication. This inventory is not a substitute for checking the actual licence terms.
+The Docker image uses Wolfi packages, including FFmpeg. APK metadata and the release’s software bill of materials record the versions, licences, and source references. Keep the matching recipes and sources with each release, and check the licence terms when a dependency changes. [Wolfi recipes and patches](https://github.com/wolfi-dev/os)

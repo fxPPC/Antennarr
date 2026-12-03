@@ -1,34 +1,36 @@
 # Container packaging
 
-The root [Dockerfile](../Dockerfile) builds the application and the runtime image. Official publication uses the manually approved [release workflow](../.github/workflows/release.yml); see [release instructions](../docs/RELEASING.md).
+Build the image with the root [Dockerfile](../Dockerfile). Publish a tested image through the [release workflow](../.github/workflows/release.yml). [Release instructions](../docs/RELEASING.md)
 
 ## What goes into the image
 
-CI runs source and race tests on both architectures. The Go build stage compiles a static application binary, and creates an allowlisted corresponding-source archive with `packaging/source-bundle.sh`. The candidate runtime uses the public, digest-pinned Wolfi base, with FFmpeg 9, FFprobe, CA certificates, curl, tini, and the util-linux-misc/bins packages. GNU ownership tools preserve the existing PUID/PGID and Docker --user behaviour. Package metadata is retained for scanners. It copies the application, source archive, and licence notices; it does not copy the Go toolchain or test executables.
+CI runs the source and race tests on both architectures. The builder compiles a static Go binary and collects corresponding source with `packaging/source-bundle.sh`. The runtime uses a digest-pinned Wolfi base with FFmpeg 9, FFprobe, CA certificates, curl, tini, and util-linux-misc/bins. GNU ownership tools support `PUID`, `PGID`, and Docker’s `--user`. The image includes package metadata for scans, the application, source, and licence notices. The Go toolchain stays in the builder.
 
-The image contains no runtime accounts, playable stream URLs, appdata, private server configuration, or Docker credentials. `.dockerignore` excludes runtime and private files from the build context. The source archive has a separate allowlist. Keep both lists current when adding project files.
+Keep accounts, playable URLs, appdata, private settings, and credentials out of both the Docker build context and the source archive. Update `.dockerignore` and the source allowlist when adding files.
 
-`VERSION` and `REVISION` build arguments set image labels. They do not rewrite application or UI version strings. Official releases build Linux amd64 and ARM64 candidates on native GitHub-hosted runners, test their permissions and fresh defaults, generate SPDX inventories, and publish the approved candidates without rebuilding them.
+`VERSION` and `REVISION` set image labels. The app and web interface have their own version strings. Native Linux amd64 and ARM64 runners test permissions and fresh settings and generate SPDX inventories. The release workflow publishes those same images.
 
 ## Local build and permission tests
 
-Run from the repository root:
+From the repository root, build and test the image.
 
 ```sh
 docker build -t antennarr:permissions-test .
 ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-permissions.py
 ```
 
-These tests create and remove disposable containers and a dedicated volume. They test default/custom IDs, existing-data ownership, explicit non-root launch, limited capabilities, and startup errors. These permission checks run with networking disabled. On a Linux Docker host, run `ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-docker-deployment.py` to check loopback port publishing, peer container DNS, host networking, decoder output, restart persistence, and failure diagnostics. The deployment check generates its own media and uses unique names and disposable appdata.
+The tests create temporary containers and a volume, disable networking, and check default and custom IDs, existing ownership, non-root launch, limited capabilities, and startup errors.
 
-The entrypoint prepares `/data` ownership when started as root, then runs the application as UID/GID 10001 by default. `PUID`/`PGID` select other non-zero IDs. Explicit Docker `--user UID:GID` skips ownership setup; that user must already have access to appdata. See [installation](../docs/INSTALL.md).
+On a Linux Docker host, run `ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-docker-deployment.py` to test loopback ports, container DNS, host networking, decoding, restart persistence, and error reporting. It uses generated media, unique container names, and disposable data.
+
+When started as root, the entrypoint sets ownership on `/data` and runs Antennarr as UID and GID 10001. Use `PUID` and `PGID` for other non-zero IDs. If you set `--user UID:GID`, give that user access to the data directory first. [Installation](../docs/INSTALL.md)
 
 ## Source and licences
 
-The image embeds corresponding source at `/usr/share/doc/antennarr/source.tar.gz`, Antennarr's GPL-3.0-or-later licence, and bundled notices under `/usr/share/doc/antennarr/licenses`. Runtime package licences and source references are recorded in APK metadata and the release SBOM; upstream build recipes are available at https://github.com/wolfi-dev/os. Retain attribution and check the licence inventory whenever dependencies change.
+Find the corresponding source at `/usr/share/doc/antennarr/source.tar.gz` and the bundled notices under `/usr/share/doc/antennarr/licenses`. Antennarr uses GPL-3.0-or-later. APK metadata and the release SBOM list runtime licences and sources. Keep the notices and check the inventory when dependencies change. [Wolfi build recipes](https://github.com/wolfi-dev/os)
 
-The Docker Hub overview is maintained in [docs/DOCKER-HUB.md](../docs/DOCKER-HUB.md). Publishing an image does not update any running installation.
+Edit the [Docker Hub overview](../docs/DOCKER-HUB.md) in this repository. Operators choose when to update their installations.
 
-Run `ANTENNARR_TEST_IMAGE=antennarr:test ANTENNARR_TEST_FIXTURES=/absolute/fixtures sh packaging/test-runtime-media.sh` after building. It tests the actual runtime media binaries using synthetic inputs, with no external network or appdata.
+Test the packaged media tools with `ANTENNARR_TEST_IMAGE=antennarr:test ANTENNARR_TEST_FIXTURES=/absolute/fixtures sh packaging/test-runtime-media.sh`. It uses synthetic inputs and needs no external network or existing appdata.
 
-Publication checks findings at every severity. Any maintainer-approved findings are recorded for an exact release, package version, and severity; new findings or available fixes block publication. The complete reports are retained even when the gate fails. A clean scan is a dated observation, not a guarantee against undiscovered vulnerabilities.
+Scan every severity. A maintainer can approve a specific finding for one release, package version, and severity. Review new findings and available fixes before publishing. Keep the full reports, including failed scans.
