@@ -47,6 +47,9 @@ type Engine struct {
 	live         map[string]Status
 }
 type Status struct {
+	FirstOutputMS    int64  `json:"first_output_ms"`
+	SwitchGapMS      int64  `json:"switch_gap_ms"`
+	MeasuredSwitches int64  `json:"measured_switches"`
 	PrimaryProcess   int    `json:"primary_process,omitempty"`
 	GhostProcess     int    `json:"ghost_process,omitempty"`
 	AudioCodec       string `json:"audio_codec"`
@@ -93,6 +96,7 @@ type chunk struct {
 	data []byte
 }
 type feed struct {
+	role           string
 	process        atomic.Int64
 	bufferDuration time.Duration
 	stallTimeout   time.Duration
@@ -176,6 +180,27 @@ func (f *feed) unhealthy(now time.Time) bool {
 // History and operational-event writes run separately so storage cannot stall
 // live delivery. Cancellation closes the shared output and every upstream.
 func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) error {
+	started := time.Now()
+	var lastOutput, firstOutput, switchGap, measuredSwitches atomic.Int64
+	var handoff atomic.Bool
+	deliver := func(b []byte) {
+		if len(b) == 0 {
+			return
+		}
+		elapsed := time.Since(started)
+		previous := lastOutput.Swap(elapsed.Nanoseconds())
+		switched := handoff.Swap(false)
+		emit(b)
+		if previous == 0 {
+			firstOutput.Store(elapsed.Milliseconds())
+			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed.Milliseconds())
+		} else if switched {
+			gap := (elapsed - time.Duration(previous)).Milliseconds()
+			switchGap.Store(gap)
+			measuredSwitches.Add(1)
+			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", gap)
+		}
+	}
 	// An admitted upstream needs provider capacity. Viewers joining an
 	// existing channel share it without interrupting background checks.
 	if e.Preempt != nil {
@@ -310,7 +335,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if stall == 0 {
 			stall = 1500 * time.Millisecond
 		}
-		f := &feed{bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		f := &feed{role: "startup candidate", bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -377,7 +402,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				// Losing a working feed frees a slot even during pool backoff.
 				lastRecruit = time.Time{}
 			}
-			recordEvent("source_failure", channel, f.candidate.StreamID, reason)
+			recordEvent("source_failure", channel, f.candidate.StreamID, f.role+": "+reason)
 			failedPass[f.candidate.StreamID] = time.Now().Unix()
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
@@ -391,9 +416,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if mux == nil {
 			var err error
 			if e.NewOutput != nil {
-				mux, err = e.NewOutput(ctx, emit, muxVersion)
+				mux, err = e.NewOutput(ctx, deliver, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, emit, muxVersion)
+				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
@@ -575,11 +600,13 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	promote := func(f *feed) error {
 		old := primary
 		primary = f
+		f.role = "primary"
 		if ghost == f {
 			ghost = nil
 		}
 		restart := old != nil && old.info.Codec != f.info.Codec
 		if hadPrimary {
+			handoff.Store(true)
 			failovers++
 			reason := "replacement source ready"
 			if old != nil {
@@ -632,9 +659,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 				} else if ghost == nil && f != primary {
 					ghost = f
+					f.role = "standby"
 				} else if ghost != nil && f != primary && ghost.candidate.UHD != primary.candidate.UHD && f.candidate.UHD == primary.candidate.UHD {
 					old := ghost
 					ghost = f
+					f.role = "standby"
 					remove(old, false, "")
 				}
 				if primary != nil && ghost != nil {
@@ -768,7 +797,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if now.Before(outputRetry) {
 				retrySeconds = int(outputRetry.Sub(now).Seconds()) + 1
 			}
-			status := Status{Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			status := Status{FirstOutputMS: firstOutput.Load(), SwitchGapMS: switchGap.Load(), MeasuredSwitches: measuredSwitches.Load(), Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
 			if primary != nil {
 				status.Primary = primary.candidate.AccountID
 				status.PrimaryProcess = int(primary.process.Load())

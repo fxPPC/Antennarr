@@ -45,7 +45,7 @@ def exercise(root, old, new):
         app.request("/api/settings", {"roster_target": 18})
     db = live / "database" / "antennarr.db"
     with sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
-        compat.check(conn.execute("pragma user_version").fetchone()[0], 10, "migrated schema")
+        compat.check(conn.execute("pragma user_version").fetchone()[0], 11, "migrated schema")
     with subprocess.Popen([old], env=app.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         try:
             log, _ = proc.communicate(timeout=10)

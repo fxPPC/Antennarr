@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"antennarr/internal/ingest"
 	"database/sql"
 	"fmt"
 	"os"
@@ -127,5 +128,62 @@ func TestInterruptedGuideUpgradeCanRetry(t *testing.T) {
 	defer reopened.Close()
 	if err = reopened.DB.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != SchemaVersion {
 		t.Fatal("migration did not resume", version, err)
+	}
+}
+
+func TestBetaTwoStreamIdentityMigration(t *testing.T) {
+	root := t.TempDir()
+	s, e := Open(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	row, e := ingest.FromURL("https://fixture.example/stream.ts?token=private", "One", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Import([]ingest.Entry{row}, "fixture"); e != nil {
+		t.Fatal(e)
+	}
+	var id int64
+	if e = s.DB.QueryRow("SELECT id FROM streams").Scan(&id); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.DB.Exec("UPDATE streams SET identity=?; DELETE FROM settings WHERE name='stream_identity_key'; PRAGMA user_version=10", fingerprint(row.URL)); e != nil {
+		t.Fatal(e)
+	}
+	s.Close()
+	for range 2 {
+		s, e = Open(root)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.Import([]ingest.Entry{row}, "fixture"); e != nil {
+			t.Fatal(e)
+		}
+		var count int
+		var got int64
+		var key string
+		if e = s.DB.QueryRow("SELECT count(*),min(id),min(identity) FROM streams").Scan(&count, &got, &key); e != nil || count != 1 || got != id || key == fingerprint(row.URL) {
+			t.Fatal(count, got, key, e)
+		}
+		s.Close()
+	}
+}
+
+func TestDatabaseFileLinkRefused(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "database"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "existing")
+	if err := os.WriteFile(path, []byte("original"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, filepath.Join(root, "database", "antennarr.db")); err != nil {
+		t.Skip(err)
+	}
+	if s, err := Open(root); err == nil {
+		s.Close()
+		t.Fatal("accepted linked database")
 	}
 }

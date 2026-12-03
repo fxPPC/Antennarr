@@ -3,6 +3,7 @@ package catalog
 import (
 	"antennarr/internal/ingest"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -15,11 +16,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"modernc.org/sqlite"
@@ -32,7 +33,7 @@ var schema string
 //go:embed guide_schema.sql
 var guideSchema string
 
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 type Store struct {
 	// Bulk imports yield between batches so live health writes cannot time out.
@@ -40,6 +41,7 @@ type Store struct {
 	allowUHD        atomic.Bool
 	rosterPolicy    atomic.Pointer[RosterPolicy]
 	DB              *sql.DB
+	streamKey       []byte
 	root            string
 }
 type Account struct {
@@ -152,6 +154,19 @@ func open(root string, defaults bool) (*Store, error) {
 			return nil, &StartupError{"prepare " + dir + " directory", fmt.Errorf("catalogue %s must be a directory under appdata", dir)}
 		}
 	}
+	// Reject file links before SQLite opens the database and its sidecars.
+	for _, name := range []string{"antennarr.db", "antennarr.db-wal", "antennarr.db-shm", "antennarr.db-journal"} {
+		info, err := data.Lstat("database/" + name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, &StartupError{"inspect database file", err}
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &StartupError{"inspect database file", errors.New("expected a regular database file")}
+		}
+	}
 	dbpath := filepath.Join(absolute, "database", "antennarr.db")
 	// SQLite file URIs use forward slashes and a leading slash for drive letters.
 	uriPath := filepath.ToSlash(dbpath)
@@ -232,7 +247,7 @@ func open(root string, defaults bool) (*Store, error) {
 	}
 	// Version 10 adds persistent guide observations and marks portal-capable
 	// catalogues so that a 1.1 binary cannot open them after an upgrade.
-	if version < SchemaVersion {
+	if version < 10 {
 		tx, err := db.Begin()
 		if err != nil {
 			return fail("begin guide migration", err)
@@ -258,10 +273,13 @@ func open(root string, defaults bool) (*Store, error) {
 			return fail("create indexes", e)
 		}
 	}
-	if e = os.Chmod(dbpath, 0600); e != nil {
+	if e = data.Chmod("database/antennarr.db", 0600); e != nil {
 		return fail("set database permissions", e)
 	}
 	store := &Store{DB: db, root: root}
+	if e = store.loadStreamKey(); e != nil {
+		return fail("initialise stream identities", e)
+	}
 	if e = store.ensureAccountDiagnostics(); e != nil {
 		return fail("initialise account diagnostics", e)
 	}
@@ -391,7 +409,7 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string) (int, map
 			return 0, nil, e
 		}
 		if entry.URL != "" {
-			identity := streamIdentity(entry)
+			identity := s.streamIdentity(entry)
 			var oldID int64
 			var oldName, oldTVG, oldRegion string
 			e = tx.QueryRow("SELECT id,name,tvg_id,region FROM streams WHERE identity=?", identity).Scan(&oldID, &oldName, &oldTVG, &oldRegion)
@@ -470,6 +488,8 @@ func (s *Store) channels(profile string, active bool) ([]Channel, error) {
 // SaveChannel retains an existing permanent ID when its display name or number
 // changes. Matching and profile membership follow the committed edit;
 // callers must not replace identity merely to change its Plex presentation.
+var channelNumber = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
 func (s *Store) SaveChannel(c Channel) (string, error) {
 	if c.ProfileID == "" {
 		c.ProfileID = "primary"
@@ -478,12 +498,15 @@ func (s *Store) SaveChannel(c Channel) (string, error) {
 	if !validStation(c.Station) {
 		return "", errors.New("invalid station ID; use up to 32 letters, digits, dots, or hyphens")
 	}
+	if len(c.ID) > 100 || len(c.ProfileID) > 100 || strings.IndexFunc(c.ID+c.ProfileID, unicode.IsControl) >= 0 {
+		return "", errors.New("invalid channel or profile ID")
+	}
 	c.Name = strings.TrimSpace(c.Name)
 	c.Region = strings.TrimSpace(c.Region)
 	if c.Name == "" || utf8.RuneCountInString(c.Name) > 100 || utf8.RuneCountInString(c.Region) > 80 {
 		return "", errors.New("invalid channel name or region")
 	}
-	if _, e := strconv.ParseFloat(c.Number, 64); e != nil || len(c.Number) > 10 || !regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`).MatchString(c.Number) {
+	if len(c.Number) > 10 || !channelNumber.MatchString(c.Number) {
 		return "", errors.New("invalid channel number")
 	}
 	if c.ID == "" {
@@ -692,7 +715,14 @@ func (s *Store) Backup() (string, error) {
 	return name, nil
 }
 
-func streamIdentity(entry ingest.Entry) string {
+// A keyed lookup keeps credential-bearing URLs out of unkeyed digest indexes.
+func (s *Store) streamIdentity(entry ingest.Entry) string {
+	mac := hmac.New(sha256.New, s.streamKey)
+	mac.Write([]byte(streamIdentityMaterial(entry)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func streamIdentityMaterial(entry ingest.Entry) string {
 	if entry.Kind == "xtream" && entry.Username != "" && entry.URL != "" {
 		u, e := url.Parse(entry.URL)
 		if e == nil {
@@ -700,9 +730,9 @@ func streamIdentity(entry ingest.Entry) string {
 			if len(parts) > 0 {
 				id := parts[len(parts)-1]
 				id = strings.TrimSuffix(strings.TrimSuffix(id, ".ts"), ".m3u8")
-				return fingerprint("xtream-stream\x00" + entry.Endpoint + "\x00" + entry.Username + "\x00" + id)
+				return "xtream-stream\x00" + entry.Endpoint + "\x00" + entry.Username + "\x00" + id
 			}
 		}
 	}
-	return fingerprint(entry.URL)
+	return entry.URL
 }

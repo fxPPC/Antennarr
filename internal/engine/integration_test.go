@@ -251,6 +251,14 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		t.Errorf("startup race peak=%d", peak.Load())
 	}
 	time.Sleep(3 * time.Second)
+	if os.Getenv("ANTENNARR_TEST_FAULT") != "ghost" {
+		states := eng.Status()
+		if len(states) != 1 || states[0].MeasuredSwitches == 0 || states[0].FirstOutputMS <= 0 || states[0].SwitchGapMS > 5000 {
+			t.Errorf("missing output or excessive switch gap: %+v", states)
+		} else {
+			t.Logf("first output %d ms, switch output gap %d ms", states[0].FirstOutputMS, states[0].SwitchGapMS)
+		}
+	}
 	cancel()
 	<-done
 	outputMu.Lock()
