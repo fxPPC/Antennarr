@@ -18,6 +18,8 @@ Diagnostics expose categories and status codes. An account retains its last fail
 
 People watching the same channel share a controller. At startup, the controller races eligible feeds within account, provider, and global limits. The first working feed becomes primary. A second receiving feed becomes its hot backup. If the primary fails, the controller promotes a ready backup and looks for another. A failing backup can be replaced independently. Each viewer has a bounded queue so a slow viewer can disconnect without interrupting others. After the last viewer leaves, a short grace period allows a reconnect before closing upstreams.
 
+Playback events label each attempt by its purpose when it began. A startup candidate races to establish the channel. A standby candidate competes for the backup slot while a primary is active. A primary replacement candidate tries to restore the channel after its primary has gone. Once a source takes the primary or standby slot, events identify it by that role.
+
 External media goes through DNS/IP validation and a loopback-only FFmpeg gateway. Antennarr copies the video and encodes stereo AAC at 48 kHz and 128 kbit/s, with one audio encoder thread per channel. It limits RAM, subprocesses, and connections. The host controls Plex scheduling priority.
 
 Transport-stream packaging repairs continuity counters and handles timestamp jumps. Switching sources can change resolution, codecs, or programme parameters. Controlled tests exercise compatible sources. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.

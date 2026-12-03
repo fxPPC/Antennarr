@@ -335,7 +335,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if stall == 0 {
 			stall = 1500 * time.Millisecond
 		}
-		f := &feed{role: "startup candidate", bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		// Keep the purpose of this attempt until it takes an active role.
+		role := "startup candidate"
+		if primary != nil {
+			role = "standby candidate"
+		} else if hadPrimary {
+			role = "primary replacement candidate"
+		}
+		f := &feed{role: role, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -395,7 +402,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		delete(feeds, f.candidate.StreamID)
 		f.cancel()
 		if !failed {
-			recordEvent("source_released", channel, f.candidate.StreamID, "Unused startup candidate released; verified roster retained")
+			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
 		}
 		if failed {
 			if f.ready {
