@@ -2,10 +2,10 @@
 
 Choose the 1.1.3 installer for your processor. The 1.2 beta has one download per OS. The Mac app supports Intel and Apple silicon, and Windows Setup selects x64 or ARM64 automatically. All include FFmpeg and FFprobe.
 
-| Platform | 1.2 beta 2 | Stable 1.1.3 |
+| Platform | Stable 1.1.3 | 1.2 beta 2 |
 | --- | --- | --- |
-| macOS | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-amd64.dmg) |
-| Windows | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-arm64-setup.exe) |
+| macOS | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-amd64.dmg) | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) |
+| Windows | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-arm64-setup.exe) | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) |
 
 ## Install and set up
 

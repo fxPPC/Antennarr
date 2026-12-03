@@ -2,7 +2,7 @@
 
 # Antennarr
 
-Antennarr brings IPTV streams into Plex Live TV & DVR. The 1.2 beta also works with Jellyfin. Pick a city and import your account list. Antennarr finds and tests feeds for each channel. Plex sees an HDHomeRun-compatible tuner and supplies the guide and recordings.
+Bring IPTV streams into Plex Live TV & DVR, or into Jellyfin Live TV with the 1.2 beta. Pick a city, import account lists, and let Antennarr find and test feeds for each channel.
 
 ## Get Antennarr 1.1.3
 
