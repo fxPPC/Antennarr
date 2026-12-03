@@ -233,10 +233,12 @@ def copy_media(media, payload, folder, name):
 
 
 def release_version(tag):
-    match = re.fullmatch(r"v1\.[12]\.(0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?", tag)
-    if len(tag)>64 or not match:
-        raise ValueError("expected a stable or beta 1.1 or 1.2 tag, for example v1.2.0-beta.2")
-    return tag
+    match = re.fullmatch(r"v1\.([12])\.(0|[1-9][0-9]{0,8})(?:-beta\.([1-9][0-9]{0,8}))?", tag)
+    if not match:
+        raise ValueError("expected a stable or beta 1.1 or 1.2 tag")
+    minor, patch, beta = match.groups()
+    version = f"v1.{int(minor)}.{int(patch)}"
+    return f"{version}-beta.{int(beta)}" if beta else version
 
 
 def main():
