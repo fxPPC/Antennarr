@@ -8,6 +8,8 @@ Admin requests have input limits, and stream lookup keys use an installation-spe
 
 Linux images are available for AMD64 and ARM64 under `v1.2.0`, `1.2`, and `latest`. The Mac disk image supports Intel and Apple silicon. Windows Setup selects x64 or ARM64.
 
+The Linux images use Wolfi FFmpeg 9.1-r1. The maintainer reviewed one unfixed Low decoder finding, CVE-2026-137076, for this release. [Security review](https://github.com/fxPPC/Antennarr/blob/v1.2.0/scripts/release-security-reviews.json)
+
 # v1.2.0-beta.3
 
 **Save a full backup before upgrading.** Beta 3 migrates the catalogue to schema 11 and preserves channel and stream IDs. Returning to beta 2 or an older version requires a backup from that version.

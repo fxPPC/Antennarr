@@ -2782,5 +2782,22 @@
       "https://github.com/wolfi-dev/os/commit/ca21158da9e1"
     ],
     "require_exact": true
+  },
+  "v1.2.0": {
+    "reviewed_on": "2026-12-03",
+    "decision": "The maintainer approved this single unfixed Low finding for v1.2.0 if the final AMD64 and ARM64 reports each contain exactly the reviewed FFmpeg package, version, and severity. An available fix or changed findings require a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/47222025021",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
   }
 }
