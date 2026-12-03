@@ -8,6 +8,8 @@ Each channel shows how many continuous hours of guide listings remain, when the 
 
 Beta 3 bounds admin inputs, migrates stream lookup keys to a per-installation keyed hash, checks database paths, and verifies the Windows installer against the build checksum before the native smoke test runs it.
 
+The Linux images include the OpenSSL security update. Both architectures retain one approved Low FFmpeg decoder finding, CVE-2026-137076. [Beta 3 security review](../scripts/release-security-reviews.json)
+
 # v1.2.0-beta.2
 
 Add the tuner’s M3U playlist and XMLTV guide to **Dashboard → Live TV** in Jellyfin. Plex and Jellyfin can share a stream. The lineup shows what’s on now and next, gaps in the guide, and which sources disagree. Antennarr can read account guides and import mixed or Base64-encoded source lists.

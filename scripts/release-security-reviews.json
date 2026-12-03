@@ -2725,5 +2725,22 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.0-beta.3": {
+    "reviewed_on": "2026-12-03",
+    "decision": "The maintainer approved this single unfixed Low FFmpeg finding for beta 3. The AMD64 and ARM64 Linux images each reported exactly this finding. Antennarr runs media probes in separate processes and copies live video. A change in the findings or an available fix requires a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/47188271110",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r0",
+        "severity": "Low"
+      }
+    ]
   }
 }
