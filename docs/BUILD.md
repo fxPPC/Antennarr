@@ -14,7 +14,7 @@ Use Go 1.27.4 and Python 3.9 or later. Go checks modules against `go.sum`. The d
 
 ## Linux Docker image
 
-The Dockerfile pins the Go builder and Wolfi base by digest. Each architecture has a verified runtime layer with FFmpeg 9.1-r0. Archive `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the release source. [Runtime digests](../packaging/runtime/lock.json)
+The Dockerfile pins the Go builder and Wolfi base by digest. The build applies the pinned Wolfi updates to each verified runtime layer, including FFmpeg 9.1-r1, its seven media libraries, and the glibc iconv modules. Archive `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the release source. [Runtime digests](../packaging/runtime/lock.json)
 
 `docker build -t antennarr:local .` fetches the runtime layer. To cache it first, run `go run ./packaging/runtime -arch amd64 -out packaging/runtime/wolfi-runtime-linux-amd64.tar.gz`. Use `arm64` in both places on ARM64. The build verifies pinned updates against Wolfi’s signed package index. For an archived build, extract the release’s `wolfi-updates-linux-<arch>.tar.gz` under `packaging/runtime/`. You’ll also need the pinned base images and Go modules. [Pinned updates](../packaging/runtime/updates.lock)
 
