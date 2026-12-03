@@ -407,6 +407,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
+	switchPending := false
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
 			mux.Close()
@@ -426,6 +427,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				mux = nil
 				return err
 			}
+		}
+		// Close the previous mux before observing output from a replacement.
+		if switchPending {
+			handoff.Store(true)
+			switchPending = false
 		}
 		for _, b := range f.replay() {
 			if !mux.Send(b) {
@@ -606,7 +612,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}
 		restart := old != nil && old.info.Codec != f.info.Codec
 		if hadPrimary {
-			handoff.Store(true)
+			switchPending = true
 			failovers++
 			reason := "replacement source ready"
 			if old != nil {
