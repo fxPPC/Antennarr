@@ -1,8 +1,10 @@
 package tuner
 
 import (
+	"antennarr/internal/activity"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
+	"antennarr/internal/engine"
 	"antennarr/internal/stream"
 	"context"
 	"encoding/json"
@@ -12,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -198,6 +201,63 @@ func TestFleetSharesSameChannelButSeparatesMarketsAndGlobalLimit(t *testing.T) {
 	b := make([]byte, 1316)
 	if _, err = io.ReadFull(clients[2].Body, b); err != nil {
 		t.Fatal("disabled tuner interrupted existing viewer", err)
+	}
+}
+
+// Hold the new upstream in preparation while other viewers request the channel.
+type waitingCatalogue struct {
+	*catalog.Store
+	release chan struct{}
+}
+
+func (c waitingCatalogue) Prepare(ctx context.Context, _ string) {
+	select {
+	case <-ctx.Done():
+	case <-c.release:
+	}
+}
+
+func TestTunePreemptsOnlyForNewUpstream(t *testing.T) {
+	f, _ := fleetFixture(t)
+	sources := waitingCatalogue{f.Store, make(chan struct{})}
+	var preemptions atomic.Int32
+	eng := &engine.Engine{Catalogue: sources, Activity: activity.New(), Preempt: func() { preemptions.Add(1) }}
+	m := stream.New(2, 0, eng.Run)
+	t.Cleanup(m.Close)
+	f.Template.Streams = m
+	handler := f.Handler(0)
+	release := sync.OnceFunc(func() { close(sources.release) })
+	t.Cleanup(release)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tune := func() int {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/auto/v101", nil))
+		return w.Code
+	}
+	done := make(chan int, 2)
+	for viewers := 1; viewers <= 2; viewers++ {
+		go func() { done <- tune() }()
+		for m.Status().Viewers != viewers || preemptions.Load() == 0 {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("expected %d admitted viewers, got %+v", viewers, m.Status())
+			case <-time.After(time.Millisecond):
+			}
+		}
+		if got := preemptions.Load(); got != 1 {
+			t.Errorf("%d viewers on one upstream interrupted background work %d times", viewers, got)
+		}
+	}
+	if code := tune(); code != http.StatusServiceUnavailable || preemptions.Load() != 1 {
+		t.Fatalf("viewer limit: HTTP %d, preemptions %d", code, preemptions.Load())
+	}
+	release()
+	for range 2 {
+		if code := <-done; code != http.StatusBadGateway {
+			t.Fatalf("accepted viewer with empty test catalogue: HTTP %d", code)
+		}
 	}
 }
 
