@@ -25,7 +25,7 @@ async function run(viewport) {
   const channels = ['BBC One','BBC Two'].map((name,i)=>({name,number:String(i+1),profile_id:'primary',id:'channel-'+i,enabled:true,aliases:[],region:'GB'}));
   const roster = {channels:channels.map((ch,i)=>({channel_id:ch.id,count:i?1:3,providers:2,policy:{target:4}}))};
   const monitor = {playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
-  const summary = {state:'conflict',origins:2,until:1700007200,...programmes};
+  const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
   let pin = '',externalURL = '',receivedImport = null;
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
   const mutate = (path,body)=>{
@@ -41,7 +41,7 @@ async function run(viewport) {
   const read = path=>{
     switch(path) {
       case 'guide': return {feed_configured:!!externalURL,feed_host:externalURL?'epg.example':'',channels:{
-        [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',next:programmes.next}}};
+        [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',coverage_seconds:0,first_gap:1700000000,next:programmes.next}}};
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
       case 'profiles': return [profile];
@@ -111,10 +111,11 @@ async function run(viewport) {
   assert.deepEqual(await output.locator('.tuner-channels > details:visible strong').allTextContents(),['BBC Two']);
   const gap = output.locator('[data-channel-id="channel-1"]');
   await gap.getByText('No listing now',{exact:true}).waitFor();
-  await gap.getByText('Gap in guide',{exact:true}).waitFor();
+  await gap.getByText('Gap in guide · 0 h continuous · first gap now',{exact:true}).waitFor();
   await gap.getByText(/Sports desk/).first().waitFor();
   await health.selectOption('conflict');
   const row = output.locator('[data-channel-id="channel-0"]');
+  await row.getByText(/2 h continuous · first gap .*Refill deferred: source busy/).waitFor();
   await row.locator(':scope > summary').focus();
   await page.keyboard.press('Enter');
   await row.getByText('Compare guide sources',{exact:true}).click();
