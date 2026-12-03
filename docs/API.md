@@ -1,8 +1,8 @@
 # HTTP API
 
-On a fresh 1.1 installation, the first port in `ANTENNARR_PORT_RANGE` serves administration (default 39192). The next six ports serve tuner discovery and playback (39193–39198). Each tuner has a distinct device identity. Existing installations retain their configured listeners and primary address. [Port selection and upgrades](MULTI-TUNER.md#web-and-tuner-ports)
+On a fresh install, the first port in `ANTENNARR_PORT_RANGE` serves administration (39192 by default). The next six serve private tuner discovery and playback (39193–39198). Each tuner has its own identity. Upgrades keep existing listeners and the primary address. [Ports and upgrades](MULTI-TUNER.md#web-and-tuner-ports)
 
-Administration uses HTTP Basic authentication. The health check and branding image are public. Administration mutations require `X-Antennarr-Request: 1`. Request bodies are bounded, and errors omit credentials.
+Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-Request: 1`. The health check and branding image are public. Requests have size limits, and errors omit credentials.
 
 ## Tuner
 
@@ -15,7 +15,7 @@ Administration uses HTTP Basic authentication. The health check and branding ima
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
 | GET `/healthz` | Process liveness |
 
-A disabled tuner returns 503; an unused listener slot returns 404. Each device advertises the global viewer cap, and admission enforces that shared cap across all devices (it is not multiplied by device count). An additional viewer beyond the configured limit receives 503; an unknown channel receives 404. Media startup failures return 502/504. HTTP 200 starts when media arrives. HEAD requests do not allocate viewers. Keeping HTTP connected does not establish decoder continuity.
+A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
 
 ## Administration
 
@@ -56,7 +56,7 @@ A disabled tuner returns 503; an unused listener slot returns 404. Each device a
 
 ### Operation payloads
 
-Send JSON with `Content-Type: application/json` and `X-Antennarr-Request: 1`, plus Basic authentication:
+Send JSON with `Content-Type: application/json`, Basic authentication, and `X-Antennarr-Request: 1`.
 
 | Operation | JSON body | Playback requirement |
 | --- | --- | --- |
@@ -66,32 +66,34 @@ Send JSON with `Content-Type: application/json` and `X-Antennarr-Request: 1`, pl
 | POST `/api/reset` | `{"confirmed":true}` | Idle; restarts the application |
 | POST `/api/lineup` | `{"confirmed":true,"lineup":{"version":1,"channels":[...]}}` | Idle; replaces channels and rebuilds rosters |
 
-`GET /api/channels` lists all saved tuners; `?profile_id=...` selects one. Channel writes carry `profile_id` (omission targets the primary tuner; edits to another tuner must include its profile ID). Lineup export/import and bulk operations accept `?profile_id=...`; omission targets the existing primary tuner. Use `{confirmed:true,reset_preset:true}` to restore the selected tuner’s own preset. Global channel IDs prevent edits from crossing tuner boundaries; numbers need only be unique within a tuner. Disabling retains saved channels and rosters, stops background work, and rejects new tunes; accepted viewers can finish.
+`GET /api/channels` lists channels across saved tuners. Use `?profile_id=...` to select one. Include `profile_id` in writes for that tuner. Omitting it targets the primary tuner. Lineup import, export, and bulk operations also take `?profile_id=...`. Use `{"confirmed":true,"reset_preset":true}` to restore the selected tuner’s preset.
 
-Lineup JSON is limited to 2 MiB and 1,000 channels. Export `GET /api/lineup` for the complete portable structure; each channel carries `id`, `number`, `name`, `region`, optional `station`, `enabled`, `aliases`, and `policy` (`target`, `preference`, `race`). IDs and numbers must be unique. Policy zero/empty values inherit output settings. `station` is an optional case-insensitive station identifier (up to 32 letters, digits, dots, or hyphens); empty removes the station requirement. Channel edits retain the permanent ID and re-evaluate affected source assignments.
+Channel IDs are global. Numbers are unique within a tuner. Disabling a tuner keeps its channels and rosters, stops background work, and refuses new tunes. Existing viewers can finish.
 
-POST `/api/restore` uses **multipart/form-data**, with the ZIP in a file field named `backup`; it is not JSON and needs no `confirmed` field. Keep the request header and Basic authentication. The ZIP limit is 1 GiB, with at most 2 GiB of expanded files. Playback must be idle. Success returns `restoring`, `restart_required`, and the saved `tuner_url`, then restarts the application.
+Portable lineups allow 1,000 channels and 2 MiB per JSON file. Export `GET /api/lineup` for the full format. Each channel has `id`, `number`, `name`, `region`, `enabled`, `aliases`, `policy` (`target`, `preference`, `race`), and optional `station`. IDs and numbers must be unique in the lineup. Empty or zero policy values inherit output settings. A station ID accepts up to 32 letters, digits, dots, or hyphens, ignoring case. An empty value removes the requirement. Editing keeps the channel ID and rechecks affected assignments.
 
-POST `/api/backup` needs the request header and authentication, but no JSON body. It returns `backup` (the archive name) and `download` (an authenticated relative download URL). Existing backup archives and Docker deployment configuration are not included.
+POST `/api/restore` takes **multipart/form-data** with the ZIP in a file field named `backup`. Use the request header and Basic authentication. No JSON or `confirmed` field is required. Playback must be idle. Limits are 1 GiB compressed and 2 GiB unpacked. Success returns `restoring`, `restart_required`, and the saved `tuner_url` before restarting.
 
-Conflicting maintenance operations or non-idle playback where required return 409. Confirmation is an explicit request field, not a substitute for authentication. Backups contain secrets and are only created manually. Restoring the same tuner identity, channels, and reachable URL preserves Antennarr's side of Plex registration; Plex's own database is separate.
+POST `/api/backup` needs authentication and the request header, with no JSON body. It returns `backup` (archive name) and `download` (authenticated relative URL). The archive excludes earlier backups and Docker configuration.
+
+Conflicting operations or active playback when idle is required return 409. A confirmation field still requires authentication. Backups are manual and contain credentials. Restoring the same tuner ID, channels, and reachable URL preserves Antennarr’s Plex registration details. Plex manages its own database.
 
 ## Matching and checking
 
-Aliases and exclusions ignore case. An alias beginning with `-`, with optional following whitespace, excludes a whole word or contiguous phrase; exclusions override positive names and learned TV identifiers. Region distinctions remain significant. UHD detection includes joined names such as `ESPNUHD`.
+Aliases and exclusions ignore case. An alias starting with `-` and optional whitespace excludes a whole word or contiguous phrase, even when a name or learned TV ID matches. Region matters. Joined names like `ESPNUHD` count as UHD.
 
-Check passes persist random stream order and per-account access validation. Provider pacing keeps work pending. Failed accounts release their roster memberships and re-enter the random input queue; the configured failure threshold retires them. A successful usable-account check resets the streak. HTTP 429 and cancellation do not count as account failures. Retired rows are physically deleted after their reservations are released; active accounts are protected. `check_pass.released` counts snapshot memberships removed for replacement, separately from completed media checks.
+Saved check passes retain stream order and per-account validation. Pacing leaves work pending. A failed account releases its roster places and returns to the random queue. The configured failure threshold retires it. A successful usable-account check resets the streak. HTTP 429 and cancellation add no strikes. Deletion waits until reservations end. `check_pass.released` counts memberships removed for replacement separately from completed media checks.
 
 
 ## Search navigation
 
-Use `account:42` or `stream:42` (also `account #42` / `stream #42`) for an exact ID of one kind. Plain numbers can match either account or stream IDs; Output also matches channel numbers. Text matches are case-insensitive for ASCII names, and `%`/`_` are literal characters. Queries are limited to 120 bytes. Search never opens sources or returns credential fields.
+Use `account:42` or `stream:42` for one exact ID. `account #42` and `stream #42` also work. A plain number can match either ID or, in Output, a channel number. ASCII name search ignores case and treats `%` and `_` literally. Queries allow 120 bytes. Searches return redacted metadata without opening a source.
 
-UI URLs retain filters: `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. An absent explicit ID displays a removed/unavailable message. Output includes saved candidates outside rosters and can expand matching channels; detail results are capped, but all matching channel IDs are returned.
+Filters stay in the URL, for example `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. A missing explicit ID shows as removed or unavailable. Output searches saved candidates outside rosters and can expand channels. The cap applies to stream details. All matching channel IDs are returned.
 
-Full valid accounts release roster places and return to the queue without gaining a failure. The former `count_full_connections_as_failures` setting is no longer exposed or honoured; old saved configuration still loads. Antennarr-owned live connections do not count as external occupancy. Roster targets govern admission only: reducing global or channel targets preserves existing eligible members.
+A valid but full account releases roster places and returns to the queue with its failure count intact. Saved configs may contain the retired `count_full_connections_as_failures` setting. Antennarr ignores it and excludes its own live connections from external occupancy. Lowering a roster target preserves existing eligible members.
 
-Large imports commit in bounded batches, yielding to playback health writes. Malformed endpoints are rejected before any batch is committed. If a later database operation fails, its batch rolls back and earlier batches remain; retrying deduplicates existing entries.
+Imports validate endpoints before the first write and commit in small batches so playback can write health updates. A database error rolls back the current batch. Earlier batches stay committed, and a retry deduplicates their entries.
 
 ## v1.0.0 additions
 

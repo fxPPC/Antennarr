@@ -1,10 +1,10 @@
 # Installation, upgrades, and manual recovery
 
-Antennarr 1.1.3 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+These examples use stable 1.1.3 on Linux amd64 or ARM64. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
-Set the host’s private LAN address and the absolute path for appdata. The first port serves web administration. The following six are reserved for Plex tuners. Keep these ports on your private network.
+Replace `YOUR_SERVER_LAN_IP` and the appdata path below. Keep the seven ports on your private network. The first serves the web interface and the other six serve tuners.
 
 ```sh
 docker run -d --name antennarr --restart unless-stopped \
@@ -16,11 +16,11 @@ docker run -d --name antennarr --restart unless-stopped \
   antennarr/antennarr:v1.1.3
 ```
 
-Open `http://YOUR_SERVER_LAN_IP:39192`, sign in with `admin/admin`, and change the login under **Admin**. Use the wizard under **Status** to choose a city and import authorised accounts. In Plex **Live TV & DVR**, enter the tuner address from the wizard and select its local guide. Open **Tuners** to add more cities or edit channels. A channel is ready to play once it has a working feed. [Tuner and guide settings](MULTI-TUNER.md)
+Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Admin**. In **Status**, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
 
 ## Compose
 
-Choose Docker Compose 2.24.4 or later for the range overlay. Clone the release and copy the example environment file.
+Use Docker Compose 2.24.4 or later for the port-range overlay. Start with the files from the release you’ll run.
 
 ```sh
 git clone --branch v1.1.3 --depth 1 https://github.com/fxPPC/Antennarr.git
@@ -28,18 +28,24 @@ cd Antennarr
 cp portable.env.example .env
 ```
 
-In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.1.3`, `ANTENNARR_DATA_DIR` to your appdata directory, and `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address. Then start the published image.
+In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.1.3` and your `ANTENNARR_DATA_DIR`. Set `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address, then pull and start the image.
 
 ```sh
 docker compose -f compose.portable.yaml -f compose.range.yaml pull
 docker compose -f compose.portable.yaml -f compose.range.yaml up -d --no-build
 ```
 
-For Plex on a shared Docker network, set `PLEX_NETWORK` to the existing network and `ANTENNARR_PLEX_HOST=antennarr`. Add `-f compose.network.yaml` **before** `-f compose.range.yaml` in both commands. The base template alone provides the legacy listener layout for existing deployments. Keep any existing Compose overlays on upgrade. [Build from source](BUILD.md)
+The base Compose file alone uses the older port layout. Keep your existing overlays when upgrading. [Build from source](BUILD.md)
 
 ### Plex on a shared Docker network
 
-If both containers use the same user-defined bridge network, Plex can reach all six tuner ports by container name. For a fresh installation, replace `YOUR_PLEX_NETWORK` with that network’s name and choose a local data directory.
+For a shared user-defined bridge, set `PLEX_NETWORK` to its name and `ANTENNARR_PLEX_HOST=antennarr`. Include `compose.network.yaml` **before** `compose.range.yaml` in both the pull and start commands.
+
+```sh
+docker compose -f compose.portable.yaml -f compose.network.yaml -f compose.range.yaml up -d --no-build
+```
+
+For Docker without Compose, substitute your network name and local appdata directory below. The web interface is available on the Docker host at `http://127.0.0.1:39192`. On the shared network, Plex can reach the first tuner at `http://antennarr:39193`.
 
 ```sh
 docker run -d --name antennarr --network YOUR_PLEX_NETWORK --restart unless-stopped \
@@ -49,46 +55,44 @@ docker run -d --name antennarr --network YOUR_PLEX_NETWORK --restart unless-stop
   -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
 ```
 
-Open the web UI on the Docker host at `http://127.0.0.1:39192`. For the first tuner, Plex on that network uses `http://antennarr:39193`.
-
 ## NAS permissions
 
-Default application UID/GID is `10001:10001`. Add `-e PUID=YOUR_UID -e PGID=YOUR_GID` to the run command, or edit those values in `.env`, to use your NAS user/group. The entrypoint prepares ownership under the dedicated `/data` directory, then drops root privileges.
+The default UID and GID are `10001:10001`. To use your NAS user and group, set `PUID` and `PGID` in `.env` or pass `-e PUID=YOUR_UID -e PGID=YOUR_GID`. The entrypoint sets ownership in `/data` before dropping root privileges.
 
-If the NAS forbids ownership changes, use Docker `--user YOUR_UID:YOUR_GID` with an already writable appdata directory. Remove conflicting PUID/PGID values or make them match. Hardened containers using `--cap-drop ALL` need explicit non-root mode, or the ownership/setup capabilities listed in the supplied Compose template. Do not use privileged mode or world-writable appdata to solve a permissions error.
+If your NAS blocks ownership changes, grant the chosen account write access to the appdata directory and its contents. Run with `--user YOUR_UID:YOUR_GID` and remove or match any `PUID` and `PGID` overrides. With `--cap-drop ALL`, use explicit non-root mode or the ownership and setup capabilities in the Compose template. Keep privileged mode off and restrict write access to the account that needs it.
 
 ## HTTPS reverse proxy
 
-Forward the administration hostname to the first port in the range (39192 by default). Terminate HTTPS at the proxy and keep the tuner ports private. On legacy installations, use the existing administration listener.
-
-Set `ANTENNARR_TRUSTED_PROXIES` to the proxy IP address Antennarr sees. The proxy must supply the real client address in `X-Forwarded-For`. Recreate the container after changing the environment.
+Forward the admin hostname to the web port (39192 by default, or your existing admin port). Terminate HTTPS at the proxy and keep tuner ports private. Set `ANTENNARR_TRUSTED_PROXIES` to the proxy IP Antennarr sees. Have the proxy send the client’s address in `X-Forwarded-For`, then recreate the container.
 
 ## Upgrade
 
-1. Download a full backup under **Admin → Backup & restore** and save a copy of the deployment configuration.
-2. Stop playback. Change only the image to `antennarr/antennarr:v1.1.3`. Keep the existing data mount, Docker network and aliases, listener variables, port mappings, and advertised Plex address.
-3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project as before. Verify each enabled tuner’s address and lineup in Plex.
+1. Download a full backup under **Admin → Backup & restore**. Save your deployment configuration separately.
+2. Stop playback. Change only the image tag to `antennarr/antennarr:v1.1.3`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
+3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex.
 
-The 1.0 upgrade migrates schema 8 to 9 before workers start. The existing primary tuner keeps its identity. Returning to the previous US-only release, v1.0.9, requires restoring your matching 1.0 backup. [Previous installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)
+Moving from 1.0 to 1.1 upgrades schema 8 to 9 before workers start and keeps the primary tuner’s identity. To go back to 1.0, use v1.0.9 with the backup you made in 1.0. [1.0 installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)
 
 ## Manual backup, restore, and channel files
 
-**Admin → Backup & restore** downloads an archive containing accounts and credentials, queue, rosters, check progress, configuration, channels and tuner assignments, login, and all tuner identities. It does not include older backup archives or Plex's database. Keep it private. No backup is made automatically. Backup creation captures a consistent SQLite snapshot and copies configuration before releasing the administration lock; ZIP compression then permits status reads and new tunes. Temporary staging needs additional free space on `/data` (up to 2 GiB, plus the database snapshot and archive). Successful manual archives remain in `/data/backups` until you remove them.
+**Admin → Backup & restore** saves the accounts and credentials, queue, rosters, check progress, settings, channels, login, and tuner assignments and identities. Backups are manual. Keep the ZIP private. Save Docker settings, proxy configuration, and Plex’s own database separately.
 
-Stop viewing before uploading a backup. Restore accepts a ZIP up to **1 GiB**, with at most **2 GiB** of expanded files. It replaces application state and restarts the service. Keep the original tuner URL and Plex server to retain Plex's own Live TV setup. The application backup does not recreate Docker mounts, networking, environment variables, or the reverse proxy; keep your deployment configuration separately.
+Antennarr takes a consistent SQLite snapshot and copies the configuration, then releases the admin lock before compressing. You can check status or tune during compression. Allow up to 2 GiB of staging space plus the database snapshot and archive on `/data`. Finished archives stay in `/data/backups` until you remove them. Each archive excludes earlier backups.
 
-**Channel lineup export & import** (in the selected tuner) shares definitions without accounts, passwords, source streams, or rosters. A lineup import replaces the selected tuner’s channels and rebuilds its rosters. Other tuners keep their channels. Use a full manual backup when source state must also be retained.
+Stop viewing before restoring. A restore replaces the app data and restarts Antennarr. The ZIP limit is **1 GiB compressed and 2 GiB unpacked**. Keep the same Plex server and tuner URL to preserve Plex’s Live TV setup.
+
+To share channel definitions, use **Channel lineup export & import** on the selected tuner. Import replaces that tuner’s channels and rebuilds its rosters. Other tuners keep their channels. Use a full backup if you also need accounts, passwords, streams, or rosters.
 
 ## Troubleshooting and logs
 
-- **Cannot open administration:** check the bind address, port mapping, and whether the container is running. A loopback bind is reachable only from that host.
-- **Plex cannot find the tuner:** verify the base URL from Plex's network environment. Try manual tuner registration; do not use the administration port.
-- **Channels will not play:** check roster coverage and recent events. A preset channel definition does not include a working source.
-- **Startup reports a permissions error:** verify UID/GID and access to existing appdata contents, not just the top-level folder.
-- **Status looks idle:** full rosters pause recruitment; provider pacing or active playback can defer checks. Read the current task and warnings before assuming the checker stopped.
+- **Web interface won’t open.** Check the bind address, port mapping, and container. A loopback address works only on the host.
+- **Plex can’t find the tuner.** From Plex’s network, try the tuner address shown under **Tuners**. You can add it manually. The web port is for administration.
+- **A channel won’t play.** Check its roster and recent events for a working feed.
+- **Permission denied.** Check the UID, GID, and ownership throughout the appdata directory.
+- **Status looks idle.** Full rosters pause checks. Playback and provider cooldowns can also defer work. **Status** shows the current task and warnings.
 
-Use `docker logs --tail 200 antennarr` for recent diagnostics. **Admin → Docker logging** applies None, Normal (warnings/errors), or Debug immediately and saves the choice. Saved settings take precedence after startup; the entrypoint can still report a failure before configuration loads. Docker owns log rotation; the supplied templates and run command bound retained logs.
+Read recent logs with `docker logs --tail 200 antennarr`. In **Admin → Application logging**, choose **Normal** for warnings and errors, **Debug** for more detail, or **None** for quiet operation. Changes apply immediately. At startup, errors are logged until listeners are ready. The supplied Docker commands and templates limit log retention.
 
-Do not post credentials, full backups, Plex tokens, or source URLs in public issues. Event history is bounded, so aggregate removal totals can outlive individual notices.
+Remove source URLs, tokens, credentials, and backups from public reports. Event history has a size limit, so removal counts can outlast individual events.
 
-Use a persistent container with `--restart unless-stopped`; do not use `--rm` for an installed service. Docker's `system prune` deletes stopped containers independently of Antennarr. Image/builder-cache pruning is a narrower cleanup choice. Never prune appdata volumes.
+For an installed service, use `--restart unless-stopped`. The `--rm` option removes the container when it stops, and Docker’s `system prune` removes stopped containers. For narrower cleanup, prune images or build cache. Keep your appdata volumes.

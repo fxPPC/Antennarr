@@ -1,6 +1,6 @@
-# Setting up Plex tuners
+# Setting up city tuners
 
-Fresh installations start empty. Each saved tuner has its own lineup and Plex address. Choose from the 20 city presets below. The wizard enables the city you choose. Tuners added later start disabled so you can check their channels before enabling them.
+Each tuner has its own channels and Plex address. Choose from these 20 presets. The guide locations are starting points. Check the station and local edition in Plex when mapping channels.
 
 | City | Editable channels | Guide location | Verified Plex lineup |
 | --- | ---: | --- | --- |
@@ -25,28 +25,24 @@ Fresh installations start empty. Each saved tuner has its own lineup and Plex ad
 | Brussels | 16 | 1000 | Proximus |
 | Zürich | 16 | 8001 | Sunrise TV (Deutschschweiz) |
 
-The default port range accommodates six tuners at once.
-
-Guide locations are starting points for Plex setup. Check the station and local edition when mapping each channel.
-
 ## First-run setup
 
-[Start the Docker container](INSTALL.md#start-a-fresh-installation) or [install the desktop app](NATIVE.md).
+Open the web interface on the first port (39192 by default). Sign in with `admin/admin` and change the login. The wizard under **Status** starts with an empty installation. Choose a city, enable its tuner, and import your source list. Add the tuner address from the last step in Plex. [Docker setup](INSTALL.md#start-a-fresh-installation) · [Desktop setup](NATIVE.md)
 
-Open the first port in your range (39192 by default), sign in with `admin/admin`, and change the login. The setup wizard opens in **Status** on a fresh installation. Choose a city, enable its tuner, and import an authorised source list. Use the tuner address shown in the last step to add it in Plex. You can skip the wizard and reopen it from **Admin**. Add further cities under **Tuners**. An upgrade preserves saved tuners, their enabled state, and their channels.
+You can skip the wizard and reopen it under **Admin**. Add other cities in **Tuners**. New tuners start disabled until you enable them. An upgrade keeps your tuners, channels, and enabled settings.
 
-Removing a tuner frees its port immediately. The next tuner takes the lowest available slot and receives a new Plex device ID. Disabled tuners keep their slots.
+Disabling a tuner reserves its port. Removing it frees the slot immediately. The next tuner takes the lowest free slot and gets a new Plex device ID.
 
 ## Web and tuner ports
 
-Choose seven consecutive TCP ports with `ANTENNARR_PORT_RANGE`. The first serves web administration. Each of the following six serves one Plex tuner. For example, `41000-41006` puts administration on 41000 and tuners on 41001–41006. Restart Antennarr after changing the range. A change of tuner address also requires updating Plex.
+Set `ANTENNARR_PORT_RANGE` to seven consecutive TCP ports. For example, `41000-41006` puts the web interface on 41000 and six tuners on 41001–41006. Restart after changing the range and update the addresses in Plex.
 
 | Fresh-install default | Purpose |
 | --- | --- |
 | 39192 | Web UI and administration API |
 | 39193–39198 | Six tuner slots, with independent device IDs and channel lineups |
 
-The [Compose installation](INSTALL.md#compose) uses Docker Compose 2.24.4 or later. It publishes the selected range to loopback by default. To let Plex connect from another computer, set `ANTENNARR_BIND` to the Docker host’s private LAN IP and `ANTENNARR_PLEX_HOST` to the IP or hostname Plex can reach. This makes the web UI reachable on the same private interface. To keep the UI on the host while serving tuners to the LAN, publish the ports separately. For example:
+The [Compose setup](INSTALL.md#compose) uses Compose 2.24.4 or later and binds to loopback by default. For Plex on another computer, set `ANTENNARR_BIND` to the Docker host’s private LAN IP and `ANTENNARR_PLEX_HOST` to an address Plex can reach. The web interface will share that private interface. To keep the web UI on the host and the tuners on the LAN, publish them separately.
 
 ```sh
 docker run -d --name antennarr --restart unless-stopped \
@@ -57,24 +53,26 @@ docker run -d --name antennarr --restart unless-stopped \
   -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
 ```
 
-For Plex on the same private Docker network, set `ANTENNARR_BASE_URL=http://antennarr` and use `antennarr` as a network alias. The app adds the first tuner port. An HTTPS reverse proxy needs only the administration port. Keep all tuner ports on the private network.
+If Plex shares Antennarr’s private Docker network, give Antennarr the `antennarr` network alias and set `ANTENNARR_BASE_URL=http://antennarr`. Antennarr adds the tuner port. Forward only the web port through an HTTPS reverse proxy.
 
 ### Upgrading an existing Plex installation
 
-Download a full backup under **Admin → Backup & restore** and keep a copy of your deployment configuration. Stop playback before switching images. Keep the current Compose file, Docker network name and aliases, port mappings, listener variables, advertised base URL, and appdata. Change the image tag only. Existing installations retain their listener layout, including a primary tuner on 9192, additional tuners beginning at 9200, and the optional primary-only compatibility listener on 5004 when previously configured. Plex can continue using the same addresses and device IDs. Choose the seven-port range explicitly when you are ready to update Plex. Use the range overlay for a new installation or a planned port change.
+Make a full backup in **Admin → Backup & restore** and save your deployment configuration. Stop playback and change the image tag. Keep your existing Compose files, network and aliases, port mappings, listener variables, advertised address, and appdata. Plex can keep using its saved addresses and device IDs.
+
+Older setups keep their primary tuner on 9192, additional tuners from 9200, and the primary-only listener on 5004 if previously enabled. Switch to the range overlay only for a fresh installation or when you’re ready to update the ports in Plex.
 
 ## Plex and guides
 
-Manually add each enabled tuner address in Plex. Use the US guide appropriate to ZIP **10001** for New York and a UK guide covering London, with a postcode such as **SW1A 1AA**, for London. The London numbers are stable local numbers, not copied satellite guide numbers. Map channels to the correct guide service, especially BBC One London and ITV1 London.
+Add each enabled tuner separately in Plex. For New York, try ZIP **10001**. For London, try **SW1A 1AA** and choose BBC One London and ITV1 London. London’s preset numbers are local tuner numbers. When two tuners use the same number, check the guide mapping for each device. [Plex acceptance checks](V1.1-PLAN.md#open-plex-client-checks)
 
-When several tuners share a channel number, check the guide mapping for each device in Plex. [Plex acceptance checks](V1.1-PLAN.md#plex-acceptance)
-
-All devices share the configured maximum outgoing streams and account/provider limits. Each advertises that global capacity; the application rejects requests beyond the shared total rather than multiplying capacity by the number of devices. The same channel’s viewers share one primary/hot-backup controller. Different tuner channels have independent IDs and controllers, even when their display names or numbers match.
+All devices advertise the same global viewer limit and share account and provider limits. Adding a tuner doesn’t increase capacity. Viewers of the same channel share its primary feed and live backup. Channels on different tuners have separate IDs and playback sessions, even when names or numbers match.
 
 ## Data and future markets
 
-Each profile owns its channels, aliases, exclusions, policies, and rosters. Accounts, source catalogues, and resource budgets remain shared. Each tuner has one preferred playback quality: Automatic, 720p, 1080p, or UHD (4K). Choosing or leaving UHD rebuilds that tuner’s rosters, or restores assignments saved within the last hour. Automatic, 720p, and 1080p exclude streams labelled UHD, Ultra HD, 4K, 8K, or 2160p/i. Imports, exports, clear, and reset actions apply only to the selected tuner. Disabling retains saved data, stops background work for that tuner, and blocks new sessions; existing sessions may finish. Removing is a separate confirmed action.
+Each tuner owns its channels, aliases, exclusions, policies, and rosters (the lists of tested feeds). Accounts and source catalogues are shared. Imports, exports, clears, and resets affect only the selected tuner. Disabling it stops background checks and new streams. Existing viewers can finish. Removing the tuner requires confirmation.
 
-Presets are versioned definitions copied when added. They contain no source accounts, passwords, or playable URLs, and an update does not overwrite your edits. A new market can be added through the preset registry and its own matching tests without creating another streaming engine or database. A shortened station name can match when its guide ID confirms the service and market. For example, the London tuner recognises UK-labelled CNN with the guide ID `cnn.uk` as CNN International. UK/US lookalikes with uncertain country evidence remain unassigned.
+Choose **Automatic**, **720p**, **1080p**, or **UHD (4K)** for each tuner. Entering or leaving UHD rebuilds its rosters or restores assignments saved in the last hour. The other settings exclude feeds labelled UHD, Ultra HD, 4K, 8K, or 2160p/i.
 
-Schema 8 is upgraded to 9 before workers start. Keep a manual pre-upgrade backup to return to 1.0; 1.0 cannot read the expanded format. Full manual backups preserve all tuner identities and channel data, but Docker environment variables, port mappings, and Plex’s own database remain separate.
+A preset copies channel definitions when you add it. It contains no accounts or playable URLs. Updates preserve your edits. To add a market, add a preset to the registry and test its matching rules. For example, London accepts a UK-labelled CNN feed as CNN International when the guide ID is `cnn.uk`. Conflicting or uncertain UK/US labels stay unassigned.
+
+The 1.0 to 1.1 upgrade migrates schema 8 to 9 before workers start. A full backup keeps tuner identities and channels. Keep a 1.0 backup if you want to go back, and save Docker settings and Plex’s database separately.
