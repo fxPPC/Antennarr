@@ -159,7 +159,7 @@ func (s *Store) SaveProfile(p Profile) (Profile, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Market = strings.TrimSpace(p.Market)
 	p.Country = strings.ToUpper(strings.TrimSpace(p.Country))
-	if p.Name == "" || len(p.Name) > 100 || len(p.Market) > 100 || len(p.GuideLocation) > 160 || len(p.Country) > 3 {
+	if p.Name == "" || len(p.Name) > 100 || len(p.Market) > 100 || len(p.Timezone) > 100 || len(p.GuideLocation) > 160 || len(p.Country) > 3 {
 		return Profile{}, errors.New("invalid tuner metadata")
 	}
 	if p.PreferredHeight != 0 && p.PreferredHeight != 720 && p.PreferredHeight != 1080 && p.PreferredHeight != 2160 {

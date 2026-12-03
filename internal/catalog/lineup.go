@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Lineup contains portable channel definitions only, never source credentials,
@@ -58,13 +59,11 @@ func (v Lineup) Validate() error {
 	ids := map[string]bool{}
 	numbers := map[string]bool{}
 	for _, ch := range v.Channels {
-		if !validStation(normaliseStation(ch.Station)) || strings.TrimSpace(ch.ID) == "" || len(ch.ID) > 100 || ids[ch.ID] || numbers[ch.Number] || strings.TrimSpace(ch.Name) == "" || len(ch.Name) > 100 || len(ch.Region) > 80 || len(ch.Aliases) > 200 || len(ch.Number) == 0 || len(ch.Number) > 10 || !ch.Policy.Valid(true) {
+		if !validStation(normaliseStation(ch.Station)) || strings.TrimSpace(ch.ID) == "" || len(ch.ID) > 100 || strings.IndexFunc(ch.ID, unicode.IsControl) >= 0 || ids[ch.ID] || numbers[ch.Number] || strings.TrimSpace(ch.Name) == "" || len(ch.Name) > 100 || len(ch.Region) > 80 || len(ch.Aliases) > 200 || len(ch.Number) == 0 || len(ch.Number) > 10 || !ch.Policy.Valid(true) {
 			return errors.New("invalid or duplicate channel definition")
 		}
-		for _, r := range ch.Number {
-			if (r < '0' || r > '9') && r != '.' {
-				return errors.New("invalid channel number")
-			}
+		if !channelNumber.MatchString(ch.Number) {
+			return errors.New("invalid channel number")
 		}
 		for _, a := range ch.Aliases {
 			if len(a) > 200 || strings.TrimSpace(a) == "" {

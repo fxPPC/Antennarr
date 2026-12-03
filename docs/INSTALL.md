@@ -73,7 +73,7 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 
 Moving from 1.0 to 1.1 upgrades schema 8 to 9 before workers start and keeps the primary tuner’s identity. To go back to 1.0, use v1.0.9 with the backup you made in 1.0. [1.0 installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)
 
-The 1.2 beta upgrades a 1.1 catalogue from schema 9 to 10. Beta 1 and beta 2 use the same schema. To return to 1.1, use the 1.1 image with your pre-upgrade backup. [Connect Jellyfin](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
+Beta 1 and beta 2 use schema 10. Beta 3 upgrades both 1.1 and earlier 1.2 catalogues to schema 11. To return to an earlier version, restore the full backup made in that version. [Connect Jellyfin](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
 
 ## Manual backup, restore, and channel files
 

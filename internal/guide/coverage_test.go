@@ -123,3 +123,15 @@ func TestXMLTVDuplicatesCannotCastAFalseVote(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuousCoverageEndsAtFirstGap(t *testing.T) {
+	snap := snapshot{Schedule: []Programme{{Start: 10, Stop: 30}, {Start: 28, Stop: 40}, {Start: 40, Stop: 50}, {Start: 51, Stop: 90}}, SourceIssues: []string{"provider · " + string(errGuideBusy)}}
+	s := snap.info("", 20)
+	if s.CoverageSeconds != 30 || s.FirstGap != 50 || !s.BusySource {
+		t.Fatal(s)
+	}
+	s = snap.info("", 50)
+	if s.CoverageSeconds != 0 || s.FirstGap != 50 {
+		t.Fatal(s)
+	}
+}

@@ -1,4 +1,6 @@
 """Regression tests for reading the hosted Windows firewall before an installer smoke test."""
+import hashlib
+import tempfile
 import json
 from pathlib import Path
 import runpy
@@ -9,6 +11,22 @@ from unittest.mock import patch
 
 firewall_state = runpy.run_path(str(Path(__file__).with_name("test-native.py")))["firewall_state"]
 STATE = {"privateEnabled": True, "activeProfiles": 2, "rule": None}
+
+
+class InstallerVerificationTests(unittest.TestCase):
+    def test_candidate_is_staged_only_with_matching_build_digest(self):
+        stage = runpy.run_path(str(Path(__file__).with_name("test-native.py")))["stage_windows_installer"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            archive = root / "build.exe"
+            archive.write_bytes(b"packaging fixture")
+            for expected in (None, "invalid", "0" * 64):
+                with self.assertRaises(ValueError):
+                    stage(archive, root, expected)
+                self.assertFalse((root / "candidate-setup.exe").exists())
+            verified = stage(archive, root, hashlib.sha256(archive.read_bytes()).hexdigest())
+            self.assertEqual(verified.name, "candidate-setup.exe")
+            self.assertEqual(verified.read_bytes(), archive.read_bytes())
 
 
 class FirewallStateTests(unittest.TestCase):

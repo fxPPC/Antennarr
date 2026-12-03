@@ -38,3 +38,24 @@ func TestOutputSearchAPIIsAuthenticatedAndBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminInputLimitsBeforeMutation(t *testing.T) {
+	a := API{}
+	mux := http.NewServeMux()
+	a.Register(mux, func(next http.HandlerFunc) http.HandlerFunc { return next })
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/input/accounts?offset=-1", ""},
+		{"GET", "/api/input/accounts?offset=2147483648", ""},
+		{"GET", "/api/channels?profile_id=" + strings.Repeat("x", 4097), ""},
+		{"POST", "/api/mappings", `{"channel_id":"one","stream_id":0,"enabled":true}`},
+		{"POST", "/api/import", `{"authorised":true,"text":"` + strings.Repeat("x", 2<<20+1) + `"}`},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("X-Antennarr-Request", "1")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", tc.method, w.Code)
+		}
+	}
+}

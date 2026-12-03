@@ -27,6 +27,10 @@ func (a *API) importSources(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
+	if len(v.Text) > 2<<20 || strings.TrimSpace(v.Text) == "" || len(v.Provenance) > 120 {
+		failure(w, 400, "Enter a source list of up to 2 MiB and a label of up to 120 bytes")
+		return
+	}
 	if !v.Authorised {
 		failure(w, 400, "Authorisation must be confirmed")
 		return

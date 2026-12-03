@@ -122,17 +122,20 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 }
 
 type summary struct {
-	SourceIssues []string    `json:"source_issues,omitempty"`
-	State        string      `json:"state"`
-	Pin          string      `json:"pin"`
-	Now          *Programme  `json:"now,omitempty"`
-	Next         *Programme  `json:"next,omitempty"`
-	Until        int64       `json:"until"`
-	Origins      int         `json:"origins"`
-	Candidates   []Candidate `json:"candidates,omitempty"`
-	Checked      int64       `json:"checked,omitempty"`
-	LastSuccess  int64       `json:"last_success,omitempty"`
-	Reason       string      `json:"reason,omitempty"`
+	CoverageSeconds int64       `json:"coverage_seconds"`
+	FirstGap        int64       `json:"first_gap"`
+	BusySource      bool        `json:"busy_source"`
+	SourceIssues    []string    `json:"source_issues,omitempty"`
+	State           string      `json:"state"`
+	Pin             string      `json:"pin"`
+	Now             *Programme  `json:"now,omitempty"`
+	Next            *Programme  `json:"next,omitempty"`
+	Until           int64       `json:"until"`
+	Origins         int         `json:"origins"`
+	Candidates      []Candidate `json:"candidates,omitempty"`
+	Checked         int64       `json:"checked,omitempty"`
+	LastSuccess     int64       `json:"last_success,omitempty"`
+	Reason          string      `json:"reason,omitempty"`
 }
 
 func (snap snapshot) info(pin string, now int64) summary {
@@ -146,7 +149,7 @@ func (snap snapshot) info(pin string, now int64) summary {
 			if p.Start > v.Until {
 				break
 			}
-			if p.Start == v.Until {
+			if p.Stop > v.Until {
 				v.Until = p.Stop
 			}
 		}
@@ -158,6 +161,14 @@ func (snap snapshot) info(pin string, now int64) summary {
 	}
 	if snap.Conflict && len(snap.Schedule) == 0 && snap.Checked >= now-3600 {
 		v.State = "conflict"
+	}
+	v.FirstGap = max(now, v.Until)
+	v.CoverageSeconds = v.FirstGap - now
+	for _, issue := range snap.SourceIssues {
+		if strings.HasSuffix(issue, string(errGuideBusy)) {
+			v.BusySource = true
+			break
+		}
 	}
 	return v
 }
@@ -291,6 +302,9 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			if d.Decode(&trailing) != io.EOF {
 				e = errors.New("malformed request")
 			}
+		}
+		if len(v.Profile) > 100 || len(v.Channel) > 100 || len(v.Candidate) > 120 || len(v.URL) > 4096 {
+			e = errors.New("oversized guide field")
 		}
 		if e == nil {
 			switch r.URL.Path {

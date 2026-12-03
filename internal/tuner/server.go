@@ -5,8 +5,7 @@ import (
 	"antennarr/internal/admin"
 	"antennarr/internal/config"
 	"antennarr/internal/stream"
-	"crypto/sha256"
-	"crypto/subtle"
+
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -99,11 +98,7 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		if s.ReadLogin != nil {
 			login = s.ReadLogin()
 		}
-		// Fixed-size digests are used only for constant-time comparison,
-		// not as stored password hashes.
-		got := sha256.Sum256([]byte(p))
-		want := sha256.Sum256([]byte(login.Password))
-		if !ok || u != login.Username || login.Password == "" || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+		if !ok || u != login.Username || login.Password == "" || !config.PasswordEqual(p, login.Password) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Antennarr", charset="UTF-8"`)
 			// Missing credentials are a normal HTTP authentication challenge, not a
 			// failed password. Parallel module/image requests must retain their 401

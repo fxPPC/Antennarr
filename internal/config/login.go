@@ -1,7 +1,6 @@
 package config
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -76,14 +75,22 @@ func (l *AdminLogin) Current() AdminCredentials {
 	defer l.mu.RUnlock()
 	return l.credentials
 }
+
+// PasswordEqual compares bounded credentials without exposing the matching prefix.
+func PasswordEqual(got, want string) bool {
+	var a, b [1024]byte
+	if len(got) > len(a) || len(want) > len(b) {
+		return false
+	}
+	copy(a[:], got)
+	copy(b[:], want)
+	return subtle.ConstantTimeCompare(a[:], b[:])&subtle.ConstantTimeEq(int32(len(got)), int32(len(want))) == 1
+}
+
 func (l *AdminLogin) Change(currentPassword, username, password string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// These ephemeral digests equalise constant-time comparison lengths; they
-	// are not persisted password hashes or a password-storage KDF.
-	got := sha256.Sum256([]byte(currentPassword))
-	want := sha256.Sum256([]byte(l.credentials.Password))
-	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+	if !PasswordEqual(currentPassword, l.credentials.Password) {
 		return ErrCurrentPassword
 	}
 	next := AdminCredentials{Username: username, Password: password}

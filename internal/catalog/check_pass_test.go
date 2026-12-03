@@ -292,6 +292,28 @@ func TestFullAccountDiscoveryWaitsBeforeRetry(t *testing.T) {
 	if _, err = s.QueueAccount(now+21602, time.Hour); err != nil {
 		t.Fatal("repeatedly full account did not return", err)
 	}
+	// An equally eligible fresh account gets the first discovery turn.
+	fresh, err := ingest.FromURL("https://free.example/get.php?username=test&password=test", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Import([]ingest.Entry{fresh}, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.QueueAccount(now+21602, time.Hour)
+	if err != nil || other.ID == a.ID {
+		t.Fatal("busy account outranked fresh account", other, err)
+	}
+	if _, err = s.DB.Exec("UPDATE accounts SET state='manually_blocked' WHERE id=?", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AccountMetadata(a.ID, 1, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	var deadline int64
+	if err = s.DB.QueryRow("SELECT next_check FROM accounts WHERE id=?", a.ID).Scan(&deadline); err != nil || deadline != 0 {
+		t.Fatal("capacity did not reset backoff", deadline, err)
+	}
 	if err = s.CatalogueChecked(a.ID, now); err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,10 @@ function listing(p) {
 }
 function statusText(data) {
   const state = guideStates[data?.state] || guideStates.missing;
-  return data?.until ? state + ' · to ' + when(data.until,dayFormat) : state;
+  if (!data) return state;
+  const hours = Math.floor((data.coverage_seconds || 0) / 360) / 10;
+  const coverage = hours + ' h continuous · first gap ' + (data.coverage_seconds ? when(data.first_gap,dayFormat) : 'now');
+  return [state, coverage, data.busy_source && 'Refill deferred: source busy'].filter(Boolean).join(' · ');
 }
 
 // Keep each row mounted during polling so disclosure state and focus stay put.

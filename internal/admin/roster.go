@@ -43,7 +43,15 @@ func (a *API) rosterPolicy(w http.ResponseWriter, r *http.Request) {
 	response(w, map[string]bool{"saved": true})
 }
 func (a *API) inputAccounts(w http.ResponseWriter, r *http.Request) {
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		value, err := strconv.ParseUint(raw, 10, 31)
+		if err != nil {
+			failure(w, 400, "Invalid page offset")
+			return
+		}
+		offset = int(value)
+	}
 	v, e := a.Store.InputPage(r.URL.Query().Get("q"), offset)
 	if errors.Is(e, catalog.ErrInvalidSearch) {
 		failure(w, 400, "Invalid search; use a positive account/stream ID or up to 120 characters")

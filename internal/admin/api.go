@@ -160,6 +160,10 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 	} {
 		fn := route.fn
 		mux.HandleFunc(route.pattern, auth(func(w http.ResponseWriter, r *http.Request) {
+			if len(r.URL.RawQuery) > 4096 || len(r.PathValue("id")) > 100 {
+				failure(w, 400, "Request identifier or query is too long")
+				return
+			}
 			if r.Method != "GET" && r.Header.Get("X-Antennarr-Request") != "1" {
 				http.Error(w, "Required request header missing", 403)
 				return
@@ -214,7 +218,11 @@ func response(w http.ResponseWriter, v any) {
 }
 func failure(w http.ResponseWriter, status int, message string) { http.Error(w, message, status) }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
+	limit := int64(128 << 10)
+	if r.URL.Path == "/api/import" {
+		limit = 3 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if d.Decode(v) != nil {
@@ -268,6 +276,10 @@ func (a *API) mapping(w http.ResponseWriter, r *http.Request) {
 		Enabled bool   `json:"enabled"`
 	}
 	if !decode(w, r, &v) {
+		return
+	}
+	if len(v.Channel) == 0 || len(v.Channel) > 100 || v.Stream <= 0 {
+		failure(w, 400, "Invalid channel or stream ID")
 		return
 	}
 	if e := a.Store.Map(v.Channel, v.Stream, v.Enabled); e != nil {

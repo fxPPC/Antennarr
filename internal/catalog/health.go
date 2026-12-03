@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -162,11 +163,16 @@ func (s *Store) Event(kind, channel string, source int64, reason string) {
 	case "output_recovery":
 		slog.Warn("channel output recovering", "channel_id", channel, "stream_id", source)
 	case "source_failure":
-		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid"}[reason]
+		role, detail, ok := strings.Cut(reason, ": ")
+		if !ok || (role != "primary" && role != "standby" && role != "startup candidate") {
+			role = "unknown"
+			detail = reason
+		}
+		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid"}[detail]
 		if code == "" {
 			code = "media_failure"
 		}
-		slog.Warn("playback source failed", "channel_id", channel, "stream_id", source, "failure_kind", code)
+		slog.Warn("playback source failed", "channel_id", channel, "stream_id", source, "failure_kind", code, "role", role)
 	case "source_released":
 		slog.Debug("startup candidate released without failure", "channel_id", channel, "stream_id", source)
 	}
