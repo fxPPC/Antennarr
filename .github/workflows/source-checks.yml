@@ -69,16 +69,12 @@ jobs:
             tested=$((tested + 1))
           done < "$scratch/tags"
           test "$tested" -gt 0
-          previous=v1.2.0-beta.2
-          mkdir "$scratch/$previous"
-          git archive "$previous" | tar -x -C "$scratch/$previous"
-          go -C "$scratch/$previous" build -trimpath -o "$scratch/beta2" ./cmd/antennarr
-          python3 scripts/alpha12/upgrade.py --previous-alpha-source "$scratch/$previous" "$scratch/beta2" "$scratch/candidate"
-          previous=v1.2.0-alpha.4
-          mkdir "$scratch/$previous"
-          git archive "$previous" | tar -x -C "$scratch/$previous"
-          go -C "$scratch/$previous" build -trimpath -o "$scratch/previous" ./cmd/antennarr
-          python3 scripts/alpha12/upgrade.py --previous-alpha-source "$scratch/$previous" "$scratch/previous" "$scratch/candidate"
+          for previous in v1.2.0-alpha.4 v1.2.0-beta.1 v1.2.0-beta.2 v1.2.0-beta.3; do
+            mkdir "$scratch/$previous"
+            git archive "$previous" | tar -x -C "$scratch/$previous"
+            go -C "$scratch/$previous" build -trimpath -o "$scratch/previous" ./cmd/antennarr
+            python3 scripts/alpha12/upgrade.py --previous-alpha-source "$scratch/$previous" "$scratch/previous" "$scratch/candidate"
+          done
       - run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/antennarr-arm64 ./cmd/antennarr
       - run: docker compose -f compose.portable.yaml config --quiet
       - run: ANTENNARR_PORT_RANGE=41000-41006 docker compose -f compose.portable.yaml -f compose.range.yaml config --quiet
