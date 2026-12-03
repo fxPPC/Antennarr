@@ -145,6 +145,6 @@ Other forms include JSON with `portal_url`, `mac`, `playlist_url`, and `guide_ur
 
 A portal URL and MAC alone create an account marked **Needs subscriber playlist**. Import it again with the device’s subscriber playlist or REST credentials to load channels. Reimporting only its MAC preserves a working setup. MAC-only records never attempt a device login. Channel URLs stay with the device account and its connection limit.
 
-Beta.3 guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a guide source reported it was busy. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
+In 1.2, guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a station refill was deferred because its source was busy. Per-source feed errors are listed separately in `source_issues`. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
 
 Beta.3 upgrades the catalogue to schema 11. Save a full backup before upgrading. Restoring the pre-upgrade backup allows a return to beta.2.

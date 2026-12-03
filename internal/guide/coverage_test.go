@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 )
 
@@ -125,7 +127,7 @@ func TestXMLTVDuplicatesCannotCastAFalseVote(t *testing.T) {
 }
 
 func TestContinuousCoverageEndsAtFirstGap(t *testing.T) {
-	snap := snapshot{Schedule: []Programme{{Start: 10, Stop: 30}, {Start: 28, Stop: 40}, {Start: 40, Stop: 50}, {Start: 51, Stop: 90}}, SourceIssues: []string{"provider · " + string(errGuideBusy)}}
+	snap := snapshot{Schedule: []Programme{{Start: 10, Stop: 30}, {Start: 28, Stop: 40}, {Start: 40, Stop: 50}, {Start: 51, Stop: 90}}, RefillBusy: true}
 	s := snap.info("", 20)
 	if s.CoverageSeconds != 30 || s.FirstGap != 50 || !s.BusySource {
 		t.Fatal(s)
@@ -134,4 +136,68 @@ func TestContinuousCoverageEndsAtFirstGap(t *testing.T) {
 	if s.CoverageSeconds != 0 || s.FirstGap != 50 {
 		t.Fatal(s)
 	}
+}
+
+func TestStationRefillBusyStatus(t *testing.T) {
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ch := catalog.Channel{ID: "news", ProfileID: "primary", Name: "News", Number: "1800", Enabled: true}
+	if _, err = store.SaveChannel(ch); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(store, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Budget = budget.New(4, 3)
+	row := catalog.GuideRoster{ChannelID: ch.ID, StreamID: 8, Account: 5, Provider: "edge.example", Limit: 1}
+	c := &channelInput{ch: ch, short: []catalog.GuideRoster{row}, matched: true}
+	run := &refreshRun{now: time.Now().Unix(), in: inputs{channels: map[string]*channelInput{ch.ID: c}}}
+	ctx := context.Background()
+	req := httptest.NewRequest("GET", "/api/guide/channel?profile_id=primary&id=news", nil)
+	check := func(want bool) {
+		t.Helper()
+		if err := s.publish(ctx, run.in, nil, nil, run.now); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.get(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.(summary); got.BusySource != want {
+			t.Fatalf("busy_source = %v, want %v (issues %v)", got.BusySource, want, got.SourceIssues)
+		}
+	}
+
+	// A busy bulk feed can apply to the whole tuner. Its issue is still available in channel details.
+	run.recordAttempt(&job{profiles: map[string]bool{"primary": true}, origin: "bulk.example"}, errGuideBusy)
+	check(false)
+
+	// Playback takes the last slot before the station request can be queued.
+	release, ok := s.Budget.Reserve(row.Account, row.Provider, row.Limit, true)
+	if !ok {
+		t.Fatal("could not reserve playback slot")
+	}
+	s.addShortJobs(run)
+	if len(run.in.jobs) != 0 {
+		t.Fatal("queued a refill on a busy account")
+	}
+	check(true)
+
+	release()
+	s.addShortJobs(run)
+	if len(run.in.jobs) != 1 {
+		t.Fatal("free account did not get the refill")
+	}
+	check(false)
+
+	// The source can become busy again between queueing and dispatch.
+	j := run.in.jobs[0]
+	run.recordAttempt(j, errGuideBusy)
+	check(true)
+	run.recordAttempt(j, nil)
+	check(false)
 }

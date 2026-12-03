@@ -101,6 +101,7 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		snap.LastSuccess = 0
 		snap.Reason = ""
 		snap.SourceIssues = nil
+		snap.RefillBusy = false
 		snap.ExtendedPending = false
 		snap.ShortChecked = 0
 		snap.LastStream = 0
@@ -164,12 +165,7 @@ func (snap snapshot) info(pin string, now int64) summary {
 	}
 	v.FirstGap = max(now, v.Until)
 	v.CoverageSeconds = v.FirstGap - now
-	for _, issue := range snap.SourceIssues {
-		if strings.HasSuffix(issue, string(errGuideBusy)) {
-			v.BusySource = true
-			break
-		}
-	}
+	v.BusySource = snap.RefillBusy && v.CoverageSeconds < refillDepth
 	return v
 }
 func (s *Service) records(ctx context.Context, profile string, read func(string, string, snapshot)) error {
