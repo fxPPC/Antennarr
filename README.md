@@ -2,27 +2,23 @@
 
 # Antennarr
 
-Bring IPTV streams into Plex Live TV & DVR, or into Jellyfin Live TV with the 1.2 beta. Pick a city, import account lists, and let Antennarr find and test feeds for each channel.
+Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city and import your sources. Antennarr finds and tests feeds for each channel.
 
-## Get Antennarr 1.1.3
+## Get Antennarr 1.2.0
 
-Install the [Mac or Windows app](docs/NATIVE.md), or use Docker on Linux amd64 or ARM64. The desktop apps include FFmpeg and FFprobe. On Docker, `latest` follows the newest stable release, `1.1` follows this series, and `v1.1.3` pins this version. [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3)
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
+
+On Linux amd64 or ARM64, use `1.2` to follow the stable 1.2 series, `v1.2.0` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0)
 
 ```sh
-docker pull antennarr/antennarr:latest
+docker pull antennarr/antennarr:1.2
 ```
 
-1. Start the app or [run the container](docs/INSTALL.md#start-a-fresh-installation). Sign in with `admin/admin` and change the login under **Admin**.
-2. Pick one of the 20 city presets in the wizard and add your sources. A fresh installation starts empty.
-3. Add the tuner address to **Live TV & DVR** in Plex, choose the guide for that city, and map the channels. You can run up to six tuners on the default port range. Each has its own lineup and Plex address. [City and tuner setup](docs/MULTI-TUNER.md)
+1. Start Antennarr, sign in with `admin/admin`, and change the login under **Admin**.
+2. Pick one of the 20 city presets in the wizard and import your sources. Each enabled tuner has its own lineup.
+3. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map your channels. In Jellyfin **Dashboard → Live TV**, add the tuner's M3U playlist and its XMLTV guide. **Connect to Jellyfin** shows both URLs. [City and tuner setup](docs/MULTI-TUNER.md)
 
-**Coming from 1.0?** Make a full backup under **Admin → Backup & restore** before upgrading. Keep your appdata, network, ports, and Plex addresses. You’ll need the 1.0 backup to go back. The final US-only release was v1.0.9, with one tuner and 150 editable channels. [Upgrade guide](docs/INSTALL.md#upgrade) · [v1.0.9](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
-
-## Try Antennarr 1.2 beta 2
-
-The beta adds Jellyfin Live TV. Each tuner supplies an M3U playlist and an XMLTV programme guide from your subscriptions. You can see what’s on now and next, which feeds work, and where listings are missing. Beta 2 also improves station matching and requests longer schedules.
-
-Try `antennarr/antennarr:v1.2.0-beta.2` on Linux amd64 or ARM64 with a copy of your data. [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) · [Beta release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
+**Upgrading?** Save a full backup in your current version before switching. Stable 1.2 uses database schema 11. It upgrades older catalogues and preserves tuner and channel IDs. To return to 1.0, 1.1, or a preview using an earlier schema, restore the backup made in that version. [Upgrade and rollback](docs/INSTALL.md#upgrade)
 
 ## How playback works
 
@@ -33,7 +29,7 @@ Channels with the fewest working feeds get checked first. People watching the sa
 ## Project links
 
 - [Releases and roadmap](https://github.com/fxPPC/Antennarr/discussions/137) · [GitHub downloads](https://github.com/fxPPC/Antennarr/releases) · [Docker tags](https://hub.docker.com/r/antennarr/antennarr/tags)
-- [Release notes](docs/RELEASE-NOTES.md) · [Versioning and rollbacks](docs/VERSIONING.md) · [1.1 acceptance tests](docs/V1.1-PLAN.md)
+- [Release notes](docs/RELEASE-NOTES.md) · [Versioning and rollbacks](docs/VERSIONING.md)
 - [Build from source](docs/BUILD.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [Testing](docs/TESTING.md)
 - [Setup questions](https://github.com/fxPPC/Antennarr/discussions) · [Bug reports](https://github.com/fxPPC/Antennarr/issues/new/choose) · [Private security reports](https://github.com/fxPPC/Antennarr/security/advisories/new)
 

@@ -32,7 +32,7 @@ In the older checkout, run `go build -o /tmp/antennarr-baseline ./cmd/antennarr`
 python3 scripts/test-patch-compatibility.py /tmp/antennarr-baseline /tmp/antennarr-candidate
 ```
 
-Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and the previous alpha. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
+Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and earlier 1.2 preview formats. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
 
 ## Matching regression and performance
 
@@ -45,6 +45,10 @@ Check sustained playback and failover on a real Plex client. An open HTTP connec
 Set `ANTENNARR_TEST_IMAGE` and the absolute path `ANTENNARR_TEST_FIXTURES`, then run `packaging/test-runtime-media.sh`. It tests FFmpeg, failover, multiple viewers, and scanning in the finished read-only image with no external network. The combined check requires both native amd64 and ARM64 jobs to pass.
 
 Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.json`. It checks all findings, including low-severity findings and those without a fix. A maintainer can approve an exact finding for one release in `scripts/release-security-reviews.json` with `--release-version VERSION`. Review again if a package, severity, or finding changes, or a fix becomes available. Keep the full report, including failed scans.
+
+### Jellyfin scheduled recording
+
+Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. It decodes the saved recording and checks that video and audio from both sources survived. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
 
 ## Plex one-off DVR recordings
 

@@ -1,20 +1,17 @@
 # macOS and Windows
 
-Choose the 1.1.3 installer for your processor. The 1.2 beta has one download per OS. The Mac app supports Intel and Apple silicon, and Windows Setup selects x64 or ARM64 automatically. All include FFmpeg and FFprobe.
+Download the installer for your operating system. The Mac app runs on Apple silicon and Intel, and Windows Setup selects x64 or ARM64 automatically. Both include FFmpeg and FFprobe.
 
-| Platform | Stable 1.1.3 | 1.2 beta 2 |
-| --- | --- | --- |
-| macOS | [Apple silicon](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-arm64.dmg) · [Intel](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-amd64.dmg) | [Universal disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) |
-| Windows | [x64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-amd64-setup.exe) · [ARM64](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-arm64-setup.exe) | [x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) |
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-windows-universal-setup.exe)
 
 ## Install and set up
 
 - **Mac.** Open the disk image, drag **Antennarr** to **Applications**, eject the image, and open the app from Applications. Look for its menu bar icon.
 - **Windows.** Run the installer and open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
 
-The Mac app is signed locally and hasn’t been notarised by Apple. The Windows installers are unsigned. Check your download against the SHA-256 checksum for that release. [Stable checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3) · [Beta checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
+The Mac app is signed locally and hasn’t been notarised by Apple. The Windows installers are unsigned. Check your download against the SHA-256 checksum for that release. [1.2.0 checksums](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/SHA256SUMS)
 
-Sign in to the web interface with `admin/admin` and change the password under **Admin**. Open **Status**, choose a tuner in the setup wizard, import your list, and copy the address into Plex. In the beta, **Connect to Jellyfin** gives you the M3U playlist and XMLTV guide URLs.
+Sign in to the web interface with `admin/admin` and change the password under **Admin**. Open **Status**, choose a tuner in the setup wizard, import your list, and copy the address into Plex. **Connect to Jellyfin** gives you the M3U playlist and XMLTV guide URLs.
 
 The desktop menu shows active viewers and how many enabled channels have a working feed. **Settings** opens the web interface. **Start at Login** opens the app when you sign in. **Quit** stops the app and any active streams.
 
@@ -34,6 +31,6 @@ The data folders still have their beta names so updates find your tuners and set
 - Mac — `~/Library/Application Support/Antennarr Beta`
 - Windows — `%LOCALAPPDATA%\Antennarr Beta`
 
-Make a full backup and quit Antennarr. Replace the Mac app in Applications or run the new Windows installer, then reopen the app. To bring over 1.0 data, restore its full backup and keep the original in case you need to go back.
+Make a full backup and quit Antennarr. Replace the Mac app in Applications or run the new Windows installer, then reopen the app. The app opens your existing data folder and upgrades older catalogues. Keep your pre-upgrade backup if you need to return to an earlier schema. [Upgrade and rollback](INSTALL.md#upgrade)
 
 The app rotates `desktop.log` during use and keeps the previous file as `desktop.log.old`. At about 2 MiB it starts a new file. If the file is locked or the disk is full, it writes to stderr and retries while playback continues.

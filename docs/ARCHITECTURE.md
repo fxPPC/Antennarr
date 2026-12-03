@@ -26,7 +26,7 @@ Transport-stream packaging repairs continuity counters and handles timestamp jum
 
 ## State and recovery
 
-Persistent data lives under `/data`. Moving from 1.0 to 1.1 upgrades SQLite schema 8 to 9 and keeps primary tuner and channel IDs. The 1.2 beta upgrades 1.1 to schema 10 for guide and source data. Tuners own their channels and rosters. Their private listeners share one stream manager, keyed by channel ID, and one set of account and stream limits. Startup stops on a database integrity failure. Full backups are manual and cover Antennarr. Back up Plex separately. [Upgrade and recovery](INSTALL.md#upgrade)
+Persistent data lives under `/data`. Moving from 1.0 to 1.1 upgrades SQLite schema 8 to 9 and keeps primary tuner and channel IDs. The 1.2 migration adds guide and source data in schema 10 and replaces stream lookup hashes with keys derived from an installation secret in schema 11. Stream IDs and channel mappings survive the migration. Tuners own their channels and rosters. Their private listeners share one stream manager, keyed by channel ID, and one set of account and stream limits. Startup stops on a database integrity failure. Full backups are manual and cover Antennarr. Back up Plex separately. [Upgrade and recovery](INSTALL.md#upgrade)
 
 ## Bounded candidate reserves
 
