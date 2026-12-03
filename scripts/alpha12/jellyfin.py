@@ -66,12 +66,14 @@ def wait(label, action, seconds=90):
 
 
 def make_media(directory):
-    for name, resolution, colour, tone in [("720", "1280x720", "red", 440), ("480", "854x480", "lime", 880)]:
-        # Animated video gives the startup buffer a representative bitrate.
-        run("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r=25",
+    # Broadcast sources can have different frame rates and B-frame delays.
+    sources = [("720", "1280x720", "red", 440, "30000/1001", "30", "3"),
+               ("480", "854x480", "lime", 880, "24000/1001", "24", "0")]
+    for name, resolution, colour, tone, rate, gop, bframes in sources:
+        run("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r={rate}",
             "-f", "lavfi", "-i", f"sine=frequency={tone}:sample_rate=48000",
             "-vf", f"drawbox=x=0:y=0:w=64:h=64:color={colour}:t=fill", "-t", "6",
-            "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-b:v", "900k",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-bf", bframes, "-b:v", "900k",
             "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", str(directory / (name + ".ts")))
 
 
@@ -109,6 +111,7 @@ def verify_recording(path):
                             "frame=media_type,best_effort_timestamp_time", "-of", "json", str(path),
                             stdout=subprocess.PIPE).stdout)["frames"]
     gap = {}
+    minimum_step = {}
     spans = {}
     for kind in ("video", "audio"):
         stamps = [float(f["best_effort_timestamp_time"]) for f in frames
@@ -117,12 +120,13 @@ def verify_recording(path):
             raise RuntimeError("Missing decoded timestamps for " + kind)
         deltas = [b - a for a, b in zip(stamps, stamps[1:])]
         gap[kind] = round(max(deltas), 3)
+        minimum_step[kind] = round(min(deltas), 6)
         spans[kind] = stamps[-1] - stamps[0]
-        if min(deltas) < -0.1 or max(deltas) > 2:
+        if min(deltas) < 0 or max(deltas) > 2:
             raise RuntimeError(f"{kind} timeline discontinuity: {min(deltas):.3f}…{max(deltas):.3f} s")
     if abs(spans["video"] - spans["audio"]) > 2:
         raise RuntimeError(f"Audio and video durations disagree: {spans}")
-    return {"max_decoded_gap_seconds": gap,
+    return {"max_decoded_gap_seconds": gap, "min_decoded_step_seconds": minimum_step,
             "video_samples": dict(Counter(colours)), "audio_seconds": dict(Counter(tones)),
             "bytes": path.stat().st_size}
 
