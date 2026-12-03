@@ -37,6 +37,41 @@ func TestDeletionNoticesSurviveSourceDeletionAndDoNotRepeat(t *testing.T) {
 	}
 }
 
+func TestFailoversSurviveSourcePruning(t *testing.T) {
+	s := pruneFixture(t)
+	switched := time.Now().Unix() - 60
+	if _, err := s.DB.Exec(`INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES
+		(?,'failover','cnn',2,'promoted live ghost'),
+		(?,'failover','cnn',1,'replacement source ready')`, switched, switched+5); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.PruneCatalogue([]int64{6}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.RecentRosterEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var switches []map[string]any
+	for _, event := range events {
+		if event["kind"] == "failover" && event["channel_id"] == "cnn" {
+			switches = append(switches, event)
+		}
+	}
+	if len(switches) != 2 {
+		t.Fatalf("expected both switches after pruning, got %v", switches)
+	}
+	live, removed := switches[0], switches[1]
+	if live["happened"] != switched+5 || live["stream_id"] != int64(1) || live["reason"] != "replacement source ready" {
+		t.Fatalf("current source changed: %v", live)
+	}
+	if removed["happened"] != switched || removed["stream_id"] != int64(0) || removed["reason"] != "promoted live ghost · stream #2" {
+		t.Fatalf("lost retired source history: %v", removed)
+	}
+}
+
 func TestRemovalNoticeRollsBackWithFailedDeletion(t *testing.T) {
 	s := pruneFixture(t)
 	s.DB.Exec("CREATE TRIGGER block_removal BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT,'fixture');END")

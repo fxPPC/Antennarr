@@ -12,7 +12,7 @@ Checks resume saved passes, oldest verification first, with random tie-breaking.
 
 A valid but full account releases its roster places and re-enters the queue with its failure count intact. Its catalogue stays saved. Readmission requires a fresh media check, even with a cached UHD assignment. The next access check confirms occupancy after an upgrade. It excludes locally reserved live feeds. Catalogue size limits defer discovery without adding a strike. Other failures follow the configured deletion threshold.
 
-Diagnostics expose categories and status codes. An account retains its last failure until success or deletion. Removal events keep IDs, provider hostnames, explanations, and counts for up to 10,000 ID positions or seven days. Validation history spans 50,000 ID positions. The UI identifies totals whose detailed events have expired.
+Diagnostics expose categories and status codes. An account retains its last failure until success or deletion. Failover events retain the channel, switch time, and former stream ID after catalogue pruning. Removal events keep IDs, provider hostnames, explanations, and counts for up to 10,000 ID positions or seven days. Validation history spans 50,000 ID positions. The UI identifies totals whose detailed events have expired.
 
 ## Live output
 
