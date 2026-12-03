@@ -46,10 +46,9 @@ def plan(version, ref, line, releases, promote=False):
     number, prerelease = parse_version(version)
     if line != f"{number[0]}.{number[1]}":
         raise ValueError("Release version must match RELEASE_LINE")
-    if ref not in ("refs/heads/main", f"refs/heads/release/{line}"):
-        raise ValueError("Publish only from main or the matching maintenance branch")
-    if prerelease and ref != "refs/heads/main":
-        raise ValueError("Prereleases are published from main")
+    branch = "main" if prerelease else "stable"
+    if ref != f"refs/heads/{branch}":
+        raise ValueError(f"Publish {version} from {branch}")
     if prerelease and promote:
         raise ValueError("A prerelease cannot become latest")
 

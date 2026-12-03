@@ -35,6 +35,6 @@ Use `gofmt` and British English. Keep bug fixes focused. Test failure and cancel
 
 ## Submit a pull request
 
-Target `main` for 1.2 work and `release/1.1` for stable 1.1 fixes. The final 1.0 release is v1.0.9. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [1.1 acceptance tests](docs/V1.1-PLAN.md)
+Open development PRs against `main` and fixes for the current stable series against `stable`. The final 1.0 release is v1.0.9. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [1.1 acceptance tests](docs/V1.1-PLAN.md)
 
 PRs use squash merges. Dependabot opens weekday updates against `main`, including major versions, and rebases stale branches on its own schedule. Auto-merge waits for an up-to-date branch, source and media checks, and CodeQL. The workflow reads PR metadata and never runs dependency code with write access. Merged updates go into builds from `main`. Publishing a release requires separate approval.

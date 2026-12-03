@@ -12,7 +12,7 @@ The image runs on Linux amd64 and ARM64. Use `latest` for the current stable rel
 
 This patch fixes playback when a second viewer joins a channel, improves station matching, and restores the seven-port setup when Plex shares a Docker network.
 
-Start the container and open the web interface. Choose from 20 city presets, import your sources, and copy the tuner address and guide location into Plex. You can run six tuners on the default port range, each with its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/release/1.1/docs/INSTALL.md) · [Cities and Plex guides](https://github.com/fxPPC/Antennarr/blob/release/1.1/docs/MULTI-TUNER.md)
+Start the container and open the web interface. Choose from 20 city presets, import your sources, and copy the tuner address and guide location into Plex. You can run six tuners on the default port range, each with its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [Cities and Plex guides](https://github.com/fxPPC/Antennarr/blob/stable/docs/MULTI-TUNER.md)
 
 **Upgrading from 1.0?** Make a full backup under **Admin → Backup & restore** before you switch. Keep your appdata mount, ports, network, and Plex addresses. Restore the 1.0 backup if you want to go back.
 
