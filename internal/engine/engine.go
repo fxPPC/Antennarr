@@ -414,6 +414,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
+	var clock media.SpliceClock
 	switchPending := false
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
@@ -422,6 +423,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			mux = nil
 		}
 		if mux == nil {
+			clock = media.SpliceClock{}
 			var err error
 			if e.NewOutput != nil {
 				mux, err = e.NewOutput(ctx, deliver, muxVersion)
@@ -434,6 +436,8 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				mux = nil
 				return err
 			}
+		} else if switchPending {
+			clock.Switch()
 		}
 		// Close the previous mux before observing output from a replacement.
 		if switchPending {
@@ -441,7 +445,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			switchPending = false
 		}
 		for _, b := range f.replay() {
-			if !mux.Send(b) {
+			if !mux.Send(clock.Rewrite(b)) {
 				return errors.New("output backpressure")
 			}
 		}
@@ -698,7 +702,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 				f.buffer(ev.data)
 				if primary == f && mux != nil {
-					if !mux.Send(ev.data) {
+					if !mux.Send(clock.Rewrite(ev.data)) {
 						outputFailed("Output queue or process stopped")
 					}
 				}
