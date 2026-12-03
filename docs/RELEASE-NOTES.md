@@ -2,7 +2,7 @@
 
 Each tuner now works with Jellyfin through its M3U playlist and XMLTV programme guide. Plex and Jellyfin can share an upstream feed. The lineup shows current and upcoming programmes, conflicting listings, the first guide gap, and whether a busy subscription delayed a refill.
 
-Live status shows startup time and the output gap when playback switches sources. Event history retains failovers after a source is pruned. Diagnostics distinguish failed initial tune candidates from attempts to replace a primary or standby.
+Switching between compatible feeds now aligns their timestamps so a change in frame rate or picture reordering can carry on along the same recording timeline. Live status shows startup time and the output gap when playback switches sources. Event history retains failovers after a source is pruned. Diagnostics distinguish failed initial tune candidates from attempts to replace a primary or standby.
 
 Admin requests have input limits, and stream lookup keys use an installation-specific hash. Back up before upgrading. Version 1.2 migrates older catalogues to schema 11 and keeps the existing tuner, channel, and stream IDs. For rollback to 1.1, restore the full backup made on 1.1. Beta.3 already uses schema 11.
 

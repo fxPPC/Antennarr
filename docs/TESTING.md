@@ -48,7 +48,7 @@ Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.jso
 
 ### Jellyfin scheduled recording
 
-Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. It decodes the saved recording and checks that video and audio from both sources survived. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
+Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. The two feeds have different frame rates and frame reordering delays. The test decodes the saved recording and the direct tuner output. It checks that each contains picture and sound from both sources, and rejects backwards presentation timestamps on either track. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
 
 ## Plex one-off DVR recordings
 

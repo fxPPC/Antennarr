@@ -22,7 +22,7 @@ Playback events label each attempt by its purpose when it began. A startup candi
 
 External media goes through DNS/IP validation and a loopback-only FFmpeg gateway. Antennarr copies the video and encodes stereo AAC at 48 kHz and 128 kbit/s, with one audio encoder thread per channel. It limits RAM, subprocesses, and connections. The host controls Plex scheduling priority.
 
-Transport-stream packaging repairs continuity counters and handles timestamp jumps. Switching sources can change resolution, codecs, or programme parameters. Controlled tests exercise compatible sources. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.
+Transport-stream packaging repairs continuity counters. When a compatible backup takes over, the controller aligns its decode and presentation clocks at the replacement keyframe. It applies the same offset to audio and video so they retain their relative timing. Switching sources can change resolution, codecs, or programme parameters. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.
 
 ## State and recovery
 
