@@ -51,6 +51,8 @@ export async function refresh() {
     const backup = v.standby === 'receiving' ? 'Backup receiving media' : v.ghost ? 'Backup connected · checking media' : 'No ready backup · recruiting';
     if (v.standby !== 'receiving') unprotected++;
     row.append(stop, el('h4', names.get(out.channel_id) || out.channel_id), el('p', `${out.viewers} viewer${out.viewers === 1 ? '' : 's'} · ${v.primary ? 'Primary connected' : 'Starting / recovering'}`), el('p', backup, v.standby === 'receiving' ? 'good-text' : 'warning-text'), linkedText(`Primary ${v.primary ? 'account #'+v.primary : 'pending'} · backup ${v.ghost ? 'account #'+v.ghost : 'pending'}`), el('small', `${v.codec || 'Connecting'}${v.width ? ' · ' + v.width + '×' + v.height : ''} · ${v.failovers || 0} failovers`));
+    if (v.first_output_ms > 0) row.append(el('small', 'First output in ' + (v.first_output_ms / 1000).toFixed(2) + ' s'));
+    if (v.measured_switches > 0) row.append(el('small', 'Last switch output gap ' + v.switch_gap_ms + ' ms'));
     if (v.recovery) row.append(el('p', v.recovery)); root.append(row)
   }
   if (!root.childNodes.length) root.append(el('p', 'No outgoing streams.'));
