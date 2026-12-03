@@ -1,15 +1,15 @@
-## Problem and resulting behaviour
+## What changed?
 
-Explain the trigger and what changes for the user.
+Describe the problem and what users will see.
 
-## Validation
+## How did you test it?
 
-Describe what you actually tested, including relevant failure/cancellation cases.
+Include relevant failures or cancellations, and screenshots for UI changes.
 
 ## Compatibility
 
-Note changes to settings, data, APIs, or deployment. Include screenshots for UI changes.
+List any changes to settings, data, APIs, or installation.
 
-- [ ] No credentials, live provider data, recordings, or private files are included.
-- [ ] Relevant tests and documentation are updated.
-- [ ] I have the right to contribute this work under GPL-3.0-or-later.
+- [ ] I removed credentials, provider data, recordings, and private files.
+- [ ] I updated the relevant tests and documentation.
+- [ ] I can contribute this work under GPL-3.0-or-later.

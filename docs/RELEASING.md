@@ -1,39 +1,37 @@
 # Releases
 
-The [build guide](BUILD.md) gives the same Docker, Mac disk image, and Windows installer commands used in CI. Stable releases and betas in the 1.1 and 1.2 series include the tested desktop installers, SHA-256 checksums, and locked Docker runtime inputs.
-
-Releases follow [the versioning and compatibility policy](VERSIONING.md). Stable releases use `vMAJOR.MINOR.PATCH`; opt-in test releases append `-alpha.N`, `-beta.N`, or `-rc.N`. Exact Git and Docker tags are immutable. Stable releases advance their minor Docker tag (`1.0`, `1.1`, etc.). The highest published stable version also advances Docker `latest` and GitHub Latest. Historical release source is available on GitHub. Check Docker Hub for available image tags.
+Release tags use `vMAJOR.MINOR.PATCH`. Previews add `-alpha.N`, `-beta.N`, or `-rc.N`. Since 1.1, stable releases and betas have shipped tested desktop installers, Docker images, SHA-256 checksums, and locked Docker runtime inputs. [Build commands](BUILD.md) · [Versioning and rollback](VERSIONING.md)
 
 ## GitHub-only source previews
 
-For an explicitly requested source-only alpha such as `v1.1.0-alpha.2`, merge the reviewed PR after Source checks pass, then create a GitHub prerelease against that exact commit. Attach the clean source archive and its SHA-256 checksum while the release is still a draft. Mark it as a prerelease and not latest. Do **not** run Approved release: that workflow publishes Docker images. Source previews do not change Docker Hub tags, its overview, or running installations. State the tests completed and the remaining real-Plex gates in the notes.
+Future alpha milestones are planned for GitHub only. For a source preview, merge the reviewed PR after Source checks pass and create a draft prerelease against that commit. Attach the clean source archive and SHA-256 checksum. Publish as a prerelease with Latest off. **Approved release** also publishes Docker images, so use the GitHub prerelease flow for source previews. Record which tests passed and any outstanding Plex-client checks.
 
 ## Publish an existing ARM64 alpha
 
-Run **Publish ARM64 preview** from `main` with the exact immutable GitHub prerelease tag. The workflow builds the tagged source on ARM64, runs permission and media tests, and checks the scan against the findings approved for that version. Approving the release job publishes only the exact alpha tag. Verify the published revision and digest before deploying.
+Some earlier alphas have a separate ARM64 Docker preview. For an explicitly requested build of an existing alpha, run **Publish ARM64 preview** from `main` against the immutable GitHub prerelease tag. It tests permissions and playback and checks the scan against the review for that version. Approve the exact tag only. Verify its revision and digest before deploying.
 
 ## Checks and candidates
 
-Before starting a new version, update the startup version in `cmd/antennarr/main.go`, the UI footer in `internal/admin/index.html`, Dockerfile version defaults, and release notes together. Set `RELEASE_LINE` to the intended major/minor line. Preflight rejects a version that disagrees with the source, line, branch, or published history; it does not rewrite application source or UI branding.
+1. Update the version in `cmd/antennarr/main.go`, `internal/admin/index.html`, the Dockerfile defaults, and the release notes. Set `RELEASE_LINE` to the intended major/minor series.
+2. Use `main` for prereleases and `stable` for stable releases. Before running **Actions → Approved release**, check that the selected branch’s [release policy](../scripts/release-policy.py) accepts the tag and branch. Preflight checks the source, branch, version, and published history.
+3. Check the source, media, and upgrade results. GitHub-hosted Linux amd64 and ARM64 runners build candidates, test fresh defaults and permissions, generate SPDX inventories, and record image digests. They use generated media and disposable data. Fork checks receive no release secrets. Candidates remain short-lived workflow artefacts until approval.
 
-Source checks run on pushes and pull requests using GitHub-hosted runners. Controlled media fixtures and disposable upgrade data never use live provider accounts. Fork checks receive no publication secrets.
-
-Run **Actions → Approved release** from `main` for a prerelease or `stable` for a stable release. Enter the version from the selected branch. The workflow automatically promotes the highest stable version. Prereleases and older maintenance lines keep their own tags. Select **promote_latest** only when the run should fail if the requested version is ineligible for Latest. The workflow runs the full source/media/upgrade checks, then builds native Linux amd64 and ARM64 candidates. It tests image permissions and fresh defaults, generates SPDX inventories, and records candidate manifest digests. Candidates are uploaded as short-lived workflow artifacts; they are not public Docker tags yet.
+The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable patch also moves its minor tag (for example `1.1`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
 
 ## Required approval
 
-The `release` environment must require `fxPPC` as reviewer, allow self-approval, and restrict deployments to `main` and `stable`. Configure deployment branches in the repository’s environment settings. Its only Docker secrets are `DOCKERHUB_USERNAME` and a read/write `DOCKERHUB_TOKEN` without delete rights. Store them in the environment, not repository-wide secrets. The personal Docker account currently exposes account-level repository permissions, so this token can write repositories managed by that account; it is not repository-scoped. It expires after 90 days and can be replaced in this environment. Do not use a personal password.
+Use the protected `release` environment. Require `fxPPC` as reviewer, allow self-approval, and restrict deployments to `main` and `stable` in the environment settings. Check the branch allowlist before a release.
 
-Review the checks and candidate digests before approving the publication job. Approval publishes those exact candidates by digest, creates the multi-platform version and permitted moving tags, records GitHub build provenance, and publishes a GitHub Release with source, checksums, per-platform SPDX files, and image digest. Prereleases are marked as such on GitHub and never touch stable tags. It does not rebuild the approved candidates or update a running installation.
+Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in that environment. The token needs read/write access without deletion. The personal Docker account grants access across the repositories it manages. Replace the token there when its 90-day lifetime ends. Never use a personal password.
 
-Enable immutable GitHub releases before launch. Assets are attached while the release is a draft, then published. Protect `v*` tags against updates/deletion; allow the release maintainer/automation to create new tags.
+Review the checks and both platform digests before approving. The job publishes those exact images, records GitHub build provenance, and attaches source, checksums, SPDX files, scan reports, installers where applicable, and the image digest to the draft. Publish after the assets are attached. Keep GitHub releases immutable and protect `v*` tags against edits and deletion while allowing new release tags.
 
 ## Recovery and verification
 
-Before publication, confirm version/tag absence and ensure the candidate source is reviewed. The workflow rechecks before writing. If publication fails after uploading some blobs or a version tag, inspect the run and registry before retrying; do not overwrite a published stable release. Keep a draft release unpublished until all required assets and provenance exist.
+- Before publication, check that the exact tag is unused and the source was reviewed. If a run fails partway through, check GitHub and the registry before retrying. Keep a partial release in draft and preserve any published version.
+- For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. Before a stable 1.1 patch, run the same-minor downgrade tests against every earlier stable patch.
+- Publishing does not deploy to a running installation. Backups are manual. Keep appdata, host operations, credentials, test executables, and private development history out of the public repo and runtime image.
 
-After publication, verify both platform manifests and matching digests for every tag intentionally updated; pull by digest and test fresh startup. Confirm source revision labels, embedded source, defaults, and zero accounts. Record actual test coverage, including any unverified Plex-client or multi-hour viewing scenarios. Before each stable 1.1 patch, run the same-minor downgrade matrix against every earlier stable patch. [Compatibility policy](VERSIONING.md)
+After promoting `latest`, check the public Docker Hub overview. The workflow copies it from the release checkout. For a later documentation correction, merge it into `main` and run **Sync Docker Hub** there. If the update fails, use the repository owner account to save `docs/DOCKER-HUB.md` and the short description in `scripts/update-hub-description.py`, then read back both public fields.
 
-Changing runtime appdata is separate from publishing. Backups remain manual. Never include runtime data, host operations, Docker credentials, test executables, or private development history in the public repository or final image.
-
-After a promotion to `latest`, the workflow syncs the Docker Hub description and overview from the release checkout. To publish a documentation correction separately, merge it into `main` and run **Sync Docker Hub** there. Both paths use the protected release credentials and verify Docker Hub’s public readback. If Docker Hub rejects the update, use the repository owner’s account to save the overview from `docs/DOCKER-HUB.md` and the short description from `scripts/update-hub-description.py`. Verify the public repository page. The default sync updates the overview only. To correct Docker `latest` after publication, select **sync_latest**. It checks GitHub Latest against published stable versions, verifies the versioned Docker tag against the release digest, and points `latest` at that same image.
+The sync updates the overview by default. To repair Docker `latest`, select `sync_latest`. It compares GitHub Latest with published stable releases, verifies the versioned image against the release digest, and moves `latest` to that digest.
