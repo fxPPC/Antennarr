@@ -20,9 +20,10 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 ## Branches and support
 
-- `release/1.1` receives fixes for the current stable series. `main` develops 1.2. `RELEASE_LINE` identifies the series in each checkout. Target the relevant branch when opening a PR.
-- `release/1.0` preserves v1.0.9, the final US-only release. Its downloads remain available.
-- Future alpha milestones are planned for GitHub only. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
+- `main` is the development branch. New features and prereleases go here.
+- `stable` is for the current stable series (1.1). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
+- Use short-lived branches for PRs. Past releases have their own tags, including `v1.0.9`, the last US-only release.
+- I plan to keep future alpha milestones on GitHub. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
 
 ## Release tags
 
