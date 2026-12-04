@@ -163,7 +163,30 @@ async function run(viewport) {
   assert.equal(await term.evaluate(e=>document.activeElement===e),true);
   await row.getByRole('button',{name:'Find station',exact:true}).click();
   await row.locator('.guide-candidates').last().getByText('BBC One London',{exact:true}).waitFor();
+  const channelFilter = output.getByRole('searchbox',{name:'Find a channel'});
+  const visibleChannels = output.locator('.tuner-channels > details:visible > summary .channel-identity strong');
+  await channelFilter.fill('BBC Two');
+  await health.selectOption('missing');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC Two']);
+
+  const currentTab = tab => output.locator(`[data-tuner-tab="${tab}"][aria-current="page"]`);
   await output.getByRole('link',{name:'Guide',exact:true}).click();
+  await currentTab('guide').waitFor();
+  assert.equal(await channelFilter.inputValue(),'');
+  assert.equal(await health.inputValue(),'');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC One','BBC Two']);
+
+  await page.goBack();
+  await currentTab('lineup').waitFor();
+  assert.equal(await channelFilter.inputValue(),'BBC Two');
+  assert.equal(await health.inputValue(),'missing');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC Two']);
+
+  await page.goForward();
+  await currentTab('guide').waitFor();
+  assert.equal(await channelFilter.inputValue(),'');
+  assert.equal(await health.inputValue(),'');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC One','BBC Two']);
   await output.getByLabel('External XMLTV URL').fill('https://epg.example/listings.xml');
   await output.getByRole('button',{name:'Save feed'}).click();
   await output.getByText('External feed · epg.example').waitFor();
