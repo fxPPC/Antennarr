@@ -409,11 +409,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if e.NewOutput != nil {
 				mux, err = e.NewOutput(ctx, emit, muxVersion)
 			} else {
-				timeline.Next()
-				mux, err = media.Remux(ctx, e.Binary, func(b []byte) {
-					timeline.Apply(b)
-					emit(b)
-				}, muxVersion)
+				mux, err = timeline.Remux(ctx, e.Binary, emit, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec

@@ -36,6 +36,13 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 	if len(versions) > 0 {
 		version = versions[0] % 32
 	}
+	return new(MuxTimeline).Remux(parent, binary, emit, version)
+}
+
+// Remux starts an encoder on this tuner's existing delivery timeline.
+// The previous mux must have finished before its replacement starts.
+func (clock *MuxTimeline) Remux(parent context.Context, binary string, emit func([]byte), version int) (*Mux, error) {
+	clock.Next()
 	ctx, cancel := context.WithCancel(parent)
 	cmd := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-probesize", "262144", "-analyzeduration", "500000", "-fflags", "+genpts+discardcorrupt", "-dts_delta_threshold", "0.5", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-threads:a", "1", "-mpegts_flags", "+resend_headers+initial_discontinuity", "-tables_version", strconv.Itoa(version), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
 	stdin, e := cmd.StdinPipe()
@@ -76,23 +83,23 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 	go func() {
 		defer close(m.done)
 		buf := make([]byte, 188*7)
-		var pacer outputPacer
 		var audio audioPacketBuffer
+		var outputError error
 		deliver := func(b []byte) {
+			if outputError = clock.pace(ctx, b); outputError != nil {
+				return
+			}
 			_ = m.analyzer.Push(b)
 			m.lastOutput.Store(time.Now().UnixNano())
 			emit(b)
 		}
-		var outputError error
 		for {
 			n, e := io.ReadFull(stdout, buf)
 			if n > 0 {
-				if outputError = pacer.wait(ctx, buf[:n]); outputError != nil {
-					cancel()
-					break
-				}
 				if !audio.push(buf[:n], deliver) {
 					outputError = errors.New("incomplete encoded audio packet")
+				}
+				if outputError != nil {
 					cancel()
 					break
 				}

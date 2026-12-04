@@ -2,7 +2,10 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestMuxTransitionClockKeepsBothTracksAcrossWrap(t *testing.T) {
@@ -72,4 +75,26 @@ func TestIncompleteMuxAudioNeverReachesRecorder(t *testing.T) {
 	if !audio.push(start, emit) || audio.push(start, emit) || got.Len() != 0 {
 		t.Fatal("a new PES overwrote a truncated audio frame")
 	}
+}
+
+func TestRestartedMuxesShareOneStartupBurst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var clock MuxTimeline
+		start := time.Now()
+		for mux := 0; mux < 4; mux++ {
+			clock.Next()
+			for frame := 0; frame < 25; frame++ {
+				stamp := uint64(frame * 3600)
+				b := append(outputClockPacket(true, stamp), outputClockPacket(false, stamp)...)
+				if err := clock.pace(context.Background(), b); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		// 100 pictures at 25 fps: the last picture starts at 3.96 seconds.
+		want := 3960*time.Millisecond - outputBurst
+		if elapsed := time.Since(start); elapsed < want-time.Millisecond || elapsed > want+time.Millisecond {
+			t.Fatalf("four output encoders advanced in %v; wanted %v", elapsed, want)
+		}
+	})
 }

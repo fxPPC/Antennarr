@@ -1,5 +1,10 @@
 package media
 
+import (
+	"context"
+	"time"
+)
+
 // MuxTimeline keeps one MPEG timestamp origin for the lifetime of a tuner.
 // Each FFmpeg output process starts near zero. At a codec change, its first
 // audio and video must follow the last pictures and AAC samples already sent.
@@ -7,12 +12,26 @@ type MuxTimeline struct {
 	offset, next, lastVideoDTS uint64
 	have, haveVideo            bool
 	videoStep                  int64
+	pacer                      outputPacer
 }
 
 // Next begins a new output process after the previous one has stopped.
 func (c *MuxTimeline) Next() {
 	c.offset = c.next
 	c.haveVideo = false
+	// Each output process starts its tracks near zero, but the tuner receives
+	// its startup burst only once. A replacement inherits the deadline at
+	// the end of the preceding programme, including queued B pictures.
+	anchor := c.pacer.audio
+	if anchor.due.IsZero() || (!c.pacer.video.due.IsZero() && clockDelta(c.pacer.video.stamp, anchor.stamp) > 0) {
+		anchor = c.pacer.video
+	}
+	if !anchor.due.IsZero() {
+		advance := clockDelta(c.next, anchor.stamp)
+		anchor.due = anchor.due.Add(time.Duration(advance) * time.Second / 90000)
+		anchor.stamp = (c.next - 1) & clockMask
+		c.pacer.audio, c.pacer.video = anchor, anchor
+	}
 }
 
 // Apply operates on the mux reader's private, packet-aligned stdout buffer.
@@ -51,4 +70,16 @@ func (c *MuxTimeline) Apply(data []byte) {
 			c.next, c.have = end, true
 		}
 	}
+}
+
+// Only delivered timestamps can set the start of a replacement. A rejected
+// discontinuity must not advance its clock or consume its pacing allowance.
+func (c *MuxTimeline) pace(ctx context.Context, data []byte) error {
+	next := *c
+	next.Apply(data)
+	if err := next.pacer.wait(ctx, data); err != nil {
+		return err
+	}
+	*c = next
+	return nil
 }
