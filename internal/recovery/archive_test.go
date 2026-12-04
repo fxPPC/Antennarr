@@ -203,7 +203,7 @@ func TestFullBackupRestoresCapacityStrikeTimingAndPolicy(t *testing.T) {
 	if _, err = restored.ObserveAccountAccess(accountID, 1, 0, 1, 0, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := restored.InputAccount(accountID, 0)
+	detail, err := restored.InputAccount(t.Context(), accountID, 0)
 	if err != nil || detail.Account.CapacityStrikes != 1 || len(detail.Checks) != 2 || detail.Checks[0].Kind != "account_full" {
 		t.Fatal(detail, err)
 	}

@@ -378,7 +378,7 @@ func (a *API) previewRemovalPolicy(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
-	result, err := a.Store.PolicyImpact(v)
+	result, err := a.Store.PolicyImpact(r.Context(), v)
 	if errors.Is(err, catalog.ErrInvalidRemovalPolicy) {
 		failure(w, 400, err.Error())
 		return

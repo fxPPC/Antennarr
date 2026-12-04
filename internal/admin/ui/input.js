@@ -81,10 +81,18 @@ export async function refresh() {
   if (ticket !== request || route !== location.hash || Date.now() - loadedAt < 10000) return;
   const index = params.get('offset') || '0';
   if (view === 'history') {
-    const data = await api('/api/input/import/history?offset=' + encodeURIComponent(index));
-    if (ticket !== request || route !== location.hash) return;
-    loadedAt = Date.now();
-    renderHistory(data);
+    const id = Number(params.get('job'));
+    if (Number.isSafeInteger(id) && id > 0) {
+      const job = await api('/api/input/import/' + id).catch(error => ({error: error.message}));
+      if (ticket !== request || route !== location.hash) return;
+      loadedAt = Date.now();
+      renderImportDetail(id, job);
+    } else {
+      const data = await api('/api/input/import/history?offset=' + encodeURIComponent(index));
+      if (ticket !== request || route !== location.hash) return;
+      loadedAt = Date.now();
+      renderHistory(data);
+    }
     return;
   }
   if (view) return;
@@ -133,6 +141,8 @@ function accountStatus(account) {
 const counter = (n, limit) => limit ? `${n || 0} / ${limit}` : `${n || 0} · retirement off`;
 function renderDetail(detail, rules) {
   const root = $('#account-detail');
+  const checksOpen = root.dataset.account === String(detail?.account?.id) && root.querySelector('details')?.open;
+  root.dataset.account = detail?.account?.id || '';
   root.replaceChildren(el('h3', detail?.account ? 'Account #' + detail.account.id : 'Account details'));
   if (!detail?.account) {
     root.append(el('p', detail?.error || 'Select an account to view its checks and streams.'));
@@ -150,12 +160,19 @@ function renderDetail(detail, rules) {
     root.append(el('p', `Full on ${a.capacity_strikes} consecutive counted checks. Retires after ${rules.account_capacity}.`, 'status-attention'));
   }
   if (a.kind === 'portal' && a.state === 'needs_playlist') {
-    root.append(button('Refresh subscriber playlist', async () => {
-      const saved = await api('/api/input/portal/refresh', 'POST', {account_id:a.id});
-      notice(saved.message || 'Subscriber playlist refresh requested.');
-    }));
+    root.append(el('p', 'Add an operator playlist URL or subscriber REST credentials to the MAC record and import the list again.'));
+  } else if (a.kind === 'portal') {
+    const result = el('p');
+    result.setAttribute('role', 'status');
+    root.append(button('Refresh portal channels', async () => {
+      try {
+        const saved = await api('/api/input/portal/refresh', 'POST', {account_id:a.id});
+        result.textContent = saved.channels + ' channels imported.';
+      } catch (error) { result.textContent = error.message; }
+    }), result);
   }
   const history = el('details');
+  history.open = !!checksOpen;
   history.append(el('summary', 'Check history'));
   if (checks?.length) history.append(table(['When','Result'], checks.map(check => [date(check.happened), check.reason || check.kind.replaceAll('_', ' ')])));
   else history.append(el('p', 'No checks recorded.'));
@@ -169,24 +186,39 @@ function renderDetail(detail, rules) {
   } else root.append(el('p', 'No saved streams.'));
 }
 
+function importCard(job, expanded) {
+  const item = el('details', undefined, 'workspace-panel');
+  item.dataset.job = job.job_id;
+  item.open = expanded;
+  const heading = job.origin === 'autofeed' ? 'Autofeed' : 'Manual import';
+  item.append(el('summary', `${heading} #${job.job_id} · ${job.state} · ${date(job.started)}`),
+    el('p', `${job.accounts_added || 0} accounts added · ${job.accounts_existing || 0} already known · ${job.failed_items || 0} failed`));
+  for (const warning of job.warnings || []) item.append(el('p', warning, 'status-attention'));
+  if (job.state === 'interrupted' || job.state === 'failed') item.append(el('p', job.summary || 'Import did not complete.'));
+  return item;
+}
+
+function renderImportDetail(id, job) {
+  const root = $('#import-history');
+  const signature = JSON.stringify([id, job]);
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  root.replaceChildren(link('← Import history', pageURL('input', {view:'history'})),
+    el('h3', 'Import #' + id), job.error ? el('p', job.error) : importCard(job, true));
+}
+
 function renderHistory(data) {
   const root = $('#import-history');
+  const signature = JSON.stringify(data);
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  const open = new Set([...root.querySelectorAll('details[open]')].map(item => item.dataset.job));
   root.replaceChildren(el('h3', 'Import history'));
   if (!data.items.length) {
     root.append(el('p', 'No imports yet.'));
     return;
   }
-  const selected = Number(routeParams().get('job'));
-  for (const job of data.items) {
-    const item = el('details', undefined, 'workspace-panel');
-    item.open = job.job_id === selected;
-    const heading = job.origin === 'autofeed' ? 'Autofeed' : 'Manual import';
-    item.append(el('summary', `${heading} #${job.job_id} · ${job.state} · ${date(job.started)}`),
-      el('p', `${job.accounts_added || 0} accounts added · ${job.accounts_existing || 0} already known · ${job.failed_items || 0} failed`));
-    for (const warning of job.warnings || []) item.append(el('p', warning, 'status-attention'));
-    if (job.state === 'interrupted' || job.state === 'failed') item.append(el('p', job.summary || 'Import did not complete.'));
-    root.append(item);
-  }
+  for (const job of data.items) root.append(importCard(job, open.has(String(job.job_id))));
   const pages = el('div', undefined, 'row');
   pageControls(pages, data, offset => goto({offset}));
   root.append(pages);

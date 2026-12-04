@@ -141,7 +141,9 @@ function renderCards(playing, outgoing, live, listings) {
     }
     const url = '/api/outgoing/' + encodeURIComponent(id) + '/thumbnail';
     const revision = output.thumbnail_revision || 0;
-    if (!revision && !requested.has(id)) {
+    if (revision) {
+      requested.delete(id);
+    } else if (!requested.has(id)) {
       requested.add(id);
       void fetch(url + '?capture=1').catch(() => {});
     }

@@ -1,5 +1,7 @@
 package catalog
 
+import "context"
+
 type AccountCheck struct {
 	Happened        int64  `json:"happened"`
 	Kind            string `json:"kind"`
@@ -29,22 +31,22 @@ type InputAccountDetail struct {
 	Streams AccountStreamPage `json:"streams"`
 }
 
-func (s *Store) InputAccount(id int64, offset int) (InputAccountDetail, error) {
+func (s *Store) InputAccount(ctx context.Context, id int64, offset int) (InputAccountDetail, error) {
 	out := InputAccountDetail{
 		Checks:  []AccountCheck{},
 		Streams: AccountStreamPage{Items: []AccountStreamRow{}, Limit: 50},
 	}
-	tx, err := s.DB.Begin()
+	tx, closeSnapshot, err := s.readSnapshot(ctx)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
-	if err = out.Account.scan(tx.QueryRow("SELECT "+sourceColumns+" FROM accounts a WHERE a.id=?", id)); err != nil {
+	defer closeSnapshot()
+	if err = out.Account.scan(tx.QueryRowContext(ctx, "SELECT "+sourceColumns+" FROM accounts a WHERE a.id=?", id)); err != nil {
 		return out, err
 	}
 	out.Streams.Total = out.Account.Streams
 	out.Streams.Offset = max(0, min(offset, max(0, (out.Streams.Total-1)/out.Streams.Limit)*out.Streams.Limit))
-	rows, err := tx.Query(`SELECT id,name,state,consecutive_failures,last_check FROM streams
+	rows, err := tx.QueryContext(ctx, `SELECT id,name,state,consecutive_failures,last_check FROM streams
 	 WHERE account_id=? ORDER BY id LIMIT ? OFFSET ?`, id, out.Streams.Limit, out.Streams.Offset)
 	if err != nil {
 		return out, err
@@ -63,7 +65,7 @@ func (s *Store) InputAccount(id int64, offset int) (InputAccountDetail, error) {
 		return out, err
 	}
 	out.Streams.HasNext = out.Streams.Offset+len(out.Streams.Items) < out.Streams.Total
-	rows, err = tx.Query(`SELECT happened,kind,reason,capacity_strikes FROM events
+	rows, err = tx.QueryContext(ctx, `SELECT happened,kind,reason,capacity_strikes FROM events
 	 WHERE account_id=? AND kind IN ('account_checked','account_check_failed','account_full',
 	  'account_capacity_cleared','account_capacity_strike','account_retired','account_deferred','account_reimported')
 	 ORDER BY id DESC LIMIT 30`, id)
@@ -83,5 +85,5 @@ func (s *Store) InputAccount(id int64, offset int) (InputAccountDetail, error) {
 	if err != nil {
 		return out, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }

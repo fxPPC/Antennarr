@@ -6,6 +6,7 @@ let lastState = '';
 let submittedText;
 let submittedJob;
 let submitError = '';
+const pending = state => state === 'running' || state === 'queued';
 
 // Both entry points use this form and the same asynchronous import job.
 export function bindImport() {
@@ -22,26 +23,31 @@ export function bindImport() {
       const job = await api('/api/import', 'POST', {text, authorised: form.elements.authorised.checked});
       submittedText = text;
       submittedJob = job.job_id;
+      // A status request can see a later submission before this receipt arrives.
+      if (lastJob !== submittedJob) lastState = '';
+      lastJob = submittedJob;
       showImport(job);
     } catch (e) {
       submitError = e.message;
       $('#import-result').textContent = submitError;
     } finally {
       submitting = false;
-      submit.disabled = lastState === 'running' || lastState === 'queued';
+      submit.disabled = pending(lastState);
     }
   };
 }
 
 export function showImport(job) {
   const id = job.job_id || 0;
+  if (submittedJob && id !== submittedJob) return;
   // A status poll started before submission can return after the new job.
-  if (id < lastJob || (id === lastJob && lastState && !['queued','running'].includes(lastState) && ['queued','running'].includes(job.state))) return;
+  if (id < lastJob || (id === lastJob && pending(job.state) &&
+    (lastState && !pending(lastState) || lastState === 'running' && job.state === 'queued'))) return;
   if (id > lastJob) submitError = '';
   lastJob = id;
   lastState = job.state;
   const form = $('#import-form');
-  form.querySelector('button[type=submit]').disabled = submitting || job.state === 'running' || job.state === 'queued';
+  form.querySelector('button[type=submit]').disabled = submitting || pending(job.state);
   let message = job.summary || '';
   if (job.state === 'queued') message = 'Import queued.';
   if (job.state === 'running') message = 'Reading your list in the background…';
@@ -58,15 +64,17 @@ export function showImport(job) {
       warnings = counts.warnings || [];
       if (warnings.length) message += ' ' + warnings.join(' ');
     } catch {}
-    if (submittedJob === id) {
-      if (!warnings.length && form.elements.text.value === submittedText) form.elements.text.value = '';
-      submittedText = submittedJob = undefined;
-    }
+    if (submittedJob === id && !warnings.length && form.elements.text.value === submittedText) form.elements.text.value = '';
   }
+  if (submittedJob === id && !pending(job.state)) submittedText = submittedJob = undefined;
   const result = $('#import-result');
   if (result.textContent !== (submitError || message)) result.textContent = submitError || message;
 }
 
+export function readImport() {
+  return api(submittedJob ? '/api/input/import/' + submittedJob : '/api/input/import');
+}
+
 export async function refreshImport() {
-  showImport(await api(submittedJob ? '/api/input/import/' + submittedJob : '/api/input/import'));
+  showImport(await readImport());
 }

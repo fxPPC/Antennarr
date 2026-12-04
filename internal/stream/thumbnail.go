@@ -19,17 +19,18 @@ const (
 type thumbnailDecoder func(context.Context, []byte) ([]byte, error)
 
 type thumbnailState struct {
-	cancel        context.CancelFunc
-	generation    uint64
-	revision      uint64
-	jpeg          []byte
-	attempted     bool
-	overviewUsed  bool
-	waitUntil     time.Time
-	waiting       bool
-	codec         string
-	incoming      [8][sha256.Size]byte
-	incomingCount int
+	cancel         context.CancelFunc
+	generation     uint64
+	revision       uint64
+	jpeg           []byte
+	attempted      bool
+	overviewUsed   bool
+	retryOnFailure bool
+	waitUntil      time.Time
+	waiting        bool
+	codec          string
+	incoming       [8][sha256.Size]byte
+	incomingCount  int
 }
 
 // EnableThumbnails uses the runtime FFmpeg to decode at most one short sample
@@ -57,9 +58,13 @@ func (m *Manager) Thumbnail(id string, requestCapture bool) (jpeg []byte, active
 		return nil, false
 	}
 	t := &c.thumbnail
-	if requestCapture && t.attempted && !t.overviewUsed && t.cancel == nil && len(t.jpeg) == 0 {
+	if requestCapture && !t.overviewUsed && len(t.jpeg) == 0 {
 		t.overviewUsed = true
-		t.attempted = false
+		if t.attempted && t.cancel == nil {
+			t.attempted = false
+		} else {
+			t.retryOnFailure = true
+		}
 	}
 	return t.jpeg, true
 }
@@ -221,7 +226,10 @@ func (m *Manager) offerThumbnail(c *channel, frame, tables []byte) {
 		if err == nil && len(jpeg) != 0 && len(jpeg) <= maxThumbnailJPEG && len(c.subscribers) != 0 {
 			m.thumbnailRevision++
 			c.thumbnail.jpeg, c.thumbnail.revision = jpeg, m.thumbnailRevision
+		} else if c.thumbnail.retryOnFailure {
+			c.thumbnail.attempted = false
 		}
+		c.thumbnail.retryOnFailure = false
 	}()
 }
 

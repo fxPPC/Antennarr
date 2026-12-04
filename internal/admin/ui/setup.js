@@ -1,5 +1,5 @@
 import {$, api} from './core.js';
-import {showImport} from './source-import.js';
+import {readImport, showImport} from './source-import.js';
 import {clientConnections} from './connections.js';
 import {tunerSlotSummary} from './listeners.js';
 
@@ -117,7 +117,7 @@ async function load(ticket, focus = false) {
     api('/api/profiles'),
     presets.length ? presets : api('/api/presets'),
     api('/api/listeners'),
-    data.step === 'sources' || (data.step === 'plex' && !data.has_sources) ? api('/api/input/import') : null
+    data.step === 'sources' || (data.step === 'plex' && !data.has_sources) ? readImport() : null
   ]);
   if (ticket !== generation || !visiting) return;
   saved = data;

@@ -68,7 +68,7 @@ test('setup resumes the saved step only while its selected tuner and source requ
   assert.equal(currentStep({state:'pending',step:'tuner',profile_id:'',has_sources:false}, []), 'tuner');
 });
 
-import {bindImport, showImport} from '../internal/admin/ui/source-import.js';
+import {bindImport, readImport, showImport} from '../internal/admin/ui/source-import.js';
 test('shared source form retains failed lists and prevents stale polls from reopening a finished job', async t => {
   const submit = {}, result = {textContent:''};
   const form = {
@@ -81,8 +81,16 @@ test('shared source form retains failed lists and prevents stale polls from reop
   t.after(() => { if (originalDocument) globalThis.document = originalDocument; else delete globalThis.document; });
   let id = 0;
   t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (options.method === 'GET') {
+      assert.equal(path, '/api/input/import/2');
+      return Response.json({
+        job_id:2, state:'imported', processed:1,
+        summary:'{"accounts_added":1,"accounts_existing":0,"duplicates":0}'
+      });
+    }
     assert.equal(path, '/api/import');
     assert.deepEqual(JSON.parse(options.body), {text:form.elements.text.value,authorised:true});
+    if (id === 1) showImport({job_id:9,state:'failed',summary:'Another client’s result'});
     return Response.json({job_id:++id,state:'running'}, {status:202});
   });
   bindImport();
@@ -93,7 +101,11 @@ test('shared source form retains failed lists and prevents stale polls from reop
   assert.equal(result.textContent, 'Could not read list.');
   assert.equal(submit.disabled, false);
   await form.onsubmit({preventDefault(){}});
-  showImport({job_id:2,state:'imported',processed:1,summary:'{"accounts_added":1,"accounts_existing":0,"duplicates":0}'});
+  showImport({job_id:2,state:'queued'});
+  showImport({job_id:9,state:'failed',summary:'Another client’s result'});
+  assert.equal(result.textContent, 'Reading your list in the background…');
+  assert.equal(submit.disabled, true);
+  showImport(await readImport());
   assert.equal(form.elements.text.value, '');
   assert.match(result.textContent, /1 new account/);
   showImport({job_id:2,state:'running'});

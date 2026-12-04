@@ -54,12 +54,12 @@ let adminLoaded = false;
 const admin = {
   init: async () => {
     if (adminLoaded) return;
+    const [ls, login] = await Promise.all([api('/api/settings'), api('/api/login')]);
     await strikes.init();
-    const ls=await api('/api/settings');const lf=$('#logging-settings');lf.elements.logging_level.value=ls.logging_level;
+    const lf=$('#logging-settings');lf.elements.logging_level.value=ls.logging_level;
     help(lf,'None suppresses application logs. Normal logs warnings and errors only. Debug includes source IDs, check results, and recovery diagnostics. Credentials and stream URLs remain hidden.','Application logging');
     lf.onchange=async()=>{try{await api('/api/settings','POST',{logging_level:lf.elements.logging_level.value});$('#logging-result').textContent='Saved.'}catch(e){notice(e.message)}};
-    const v = await api('/api/login');
-    $('#login-form').elements.username.value = v.username;
+    $('#login-form').elements.username.value = login.username;
     adminLoaded = true
   },
   route: async () => {

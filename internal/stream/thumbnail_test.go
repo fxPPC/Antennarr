@@ -182,6 +182,107 @@ func TestOverviewRetriesFailedThumbnailOnce(t *testing.T) {
 	await(2)
 }
 
+func TestOverviewRequestDuringThumbnailCapture(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		thumbnail []byte
+		err       error
+	}{
+		{name: "retry a failure", err: context.DeadlineExceeded},
+		{name: "keep a success", thumbnail: []byte("still")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sources atomic.Int32
+			sourceStarted := make(chan struct{}, 2)
+			m := NewTransport(1, time.Second, func(ctx context.Context, _ string, _ func([]byte)) error {
+				sources.Add(1)
+				sourceStarted <- struct{}{}
+				<-ctx.Done()
+				return ctx.Err()
+			})
+			defer m.Close()
+			type result struct {
+				thumbnail []byte
+				err       error
+			}
+			started := make(chan struct{}, 2)
+			results := make(chan result, 1)
+			m.decodeThumbnail = func(ctx context.Context, _ []byte) ([]byte, error) {
+				started <- struct{}{}
+				select {
+				case r := <-results:
+					return r.thumbnail, r.err
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			_, release, err := m.Subscribe("live", "fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			select {
+			case <-sourceStarted:
+			case <-time.After(time.Second):
+				t.Fatal("source did not start")
+			}
+
+			offer := func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				m.offerThumbnail(m.channels["live"], []byte("sample"), []byte("tables"))
+				return m.thumbnailBusy
+			}
+			awaitStarted := func() {
+				t.Helper()
+				select {
+				case <-started:
+				case <-time.After(time.Second):
+					t.Fatal("decoder did not start")
+				}
+			}
+			awaitFinished := func() {
+				t.Helper()
+				deadline := time.Now().Add(time.Second)
+				for time.Now().Before(deadline) {
+					m.mu.Lock()
+					busy := m.thumbnailBusy
+					m.mu.Unlock()
+					if !busy {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+				t.Fatal("decoder did not finish")
+			}
+
+			offer()
+			awaitStarted()
+			if thumbnail, active := m.Thumbnail("live", true); !active || len(thumbnail) != 0 {
+				t.Fatalf("expected pending capture, got %q (active %v)", thumbnail, active)
+			}
+			results <- result{tc.thumbnail, tc.err}
+			awaitFinished()
+
+			if tc.err != nil {
+				if !offer() {
+					t.Fatal("the in-flight Overview request did not arm a retry")
+				}
+				awaitStarted()
+				results <- result{err: context.DeadlineExceeded}
+				awaitFinished()
+			}
+			thumbnail, active := m.Thumbnail("live", true)
+			if !active || !bytes.Equal(thumbnail, tc.thumbnail) || offer() {
+				t.Fatalf("expected cached result %q without further work, got %q (active %v)", tc.thumbnail, thumbnail, active)
+			}
+			if got := sources.Load(); got != 1 {
+				t.Fatalf("ran %d sources, wanted one", got)
+			}
+		})
+	}
+}
+
 func TestThumbnailDecodesH264HEVCAndMPEG2(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {

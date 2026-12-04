@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -17,13 +18,15 @@ const defaultAccountCapacity = 5
 var ErrInvalidRemovalPolicy = errors.New("strike thresholds must be between 0 and 100")
 
 func (s *Store) RemovalPolicy() (RemovalPolicy, error) {
-	return readRemovalPolicy(s.DB)
+	return readRemovalPolicy(context.Background(), s.DB)
 }
 
-func readRemovalPolicy(db interface{ QueryRow(string, ...any) *sql.Row }) (RemovalPolicy, error) {
+func readRemovalPolicy(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (RemovalPolicy, error) {
 	p := RemovalPolicy{AccountCapacity: defaultAccountCapacity}
 	var raw string
-	e := db.QueryRow("SELECT value FROM settings WHERE name='removal_policy'").Scan(&raw)
+	e := db.QueryRowContext(ctx, "SELECT value FROM settings WHERE name='removal_policy'").Scan(&raw)
 	if e == sql.ErrNoRows {
 		return p, nil
 	}
@@ -39,7 +42,7 @@ func (s *Store) SaveRemovalPolicy(p RemovalPolicy) error {
 }
 
 func policyIn(tx *sql.Tx) RemovalPolicy {
-	p, _ := readRemovalPolicy(tx)
+	p, _ := readRemovalPolicy(context.Background(), tx)
 	return p
 }
 
@@ -73,7 +76,7 @@ func (s *Store) PatchRemovalPolicy(patch RemovalPolicyPatch) error {
 		return err
 	}
 	defer tx.Rollback()
-	current, err := readRemovalPolicy(tx)
+	current, err := readRemovalPolicy(context.Background(), tx)
 	if err != nil {
 		return err
 	}
@@ -90,14 +93,14 @@ func (s *Store) PatchRemovalPolicy(patch RemovalPolicyPatch) error {
 
 // PolicyImpact reports the current number of eligible rows meeting any newly
 // enabled or lower limit. The next check still determines the outcome.
-func (s *Store) PolicyImpact(patch RemovalPolicyPatch) (RemovalPolicy, error) {
+func (s *Store) PolicyImpact(ctx context.Context, patch RemovalPolicyPatch) (RemovalPolicy, error) {
 	var impacted RemovalPolicy
-	tx, err := s.DB.Begin()
+	tx, closeSnapshot, err := s.readSnapshot(ctx)
 	if err != nil {
 		return impacted, err
 	}
-	defer tx.Rollback()
-	current, err := readRemovalPolicy(tx)
+	defer closeSnapshot()
+	current, err := readRemovalPolicy(ctx, tx)
 	if err != nil {
 		return impacted, err
 	}
@@ -115,10 +118,10 @@ func (s *Store) PolicyImpact(patch RemovalPolicyPatch) (RemovalPolicy, error) {
 		{current.AccountCapacity, proposed.AccountCapacity, "SELECT count(*) FROM accounts WHERE state NOT IN('retired','manually_blocked') AND capacity_strikes>=?", &impacted.AccountCapacity},
 	} {
 		if rule.next > 0 && (rule.old == 0 || rule.next < rule.old) {
-			if err = tx.QueryRow(rule.query, rule.next).Scan(rule.count); err != nil {
+			if err = tx.QueryRowContext(ctx, rule.query, rule.next).Scan(rule.count); err != nil {
 				return impacted, err
 			}
 		}
 	}
-	return impacted, tx.Commit()
+	return impacted, nil
 }
