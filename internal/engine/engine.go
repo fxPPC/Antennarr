@@ -437,6 +437,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}
 	}
 	var clock media.SpliceClock
+	var timeline media.MuxTimeline
 	var leading media.RecoveryPictures
 	var preferIDRUntil time.Time
 	switchPending := false
@@ -472,7 +473,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	}
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
-			mux.Close()
+			if old, ok := mux.(interface{ Finish() }); ok {
+				old.Finish()
+			} else {
+				mux.Close()
+			}
 			muxVersion = (muxVersion + 1) % 32
 			mux = nil
 		}
@@ -482,7 +487,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if e.NewOutput != nil {
 				mux, err = e.NewOutput(ctx, deliver, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
+				mux, err = timeline.Remux(ctx, e.Binary, deliver, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
