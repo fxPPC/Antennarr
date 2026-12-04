@@ -64,10 +64,10 @@ func TestRealMediaProbeRejectsCompressedAudioClock(t *testing.T) {
 			}
 			pes := p[pos:]
 			stamp := pts(pes[9:])
-			shiftPES(pes[9:], stamp/2-stamp)
+			shiftFixturePES(pes[9:], stamp/2-stamp)
 			if pes[7]&0x40 != 0 && pes[8] >= 10 && len(pes) >= 19 {
 				dts := pts(pes[14:])
-				shiftPES(pes[14:], dts/2-dts)
+				shiftFixturePES(pes[14:], dts/2-dts)
 			}
 		}
 	})

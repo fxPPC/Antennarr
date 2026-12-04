@@ -110,7 +110,7 @@ func TestPublicTunerRecordingKeepsBroadcastTimeOnClockFailover(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture := func(name string, breakClock bool) []byte {
-		args := []string{"-nostdin", "-v", "error", "-stream_loop", "-1", "-i", filepath.Join(dir, name), "-t", "55", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy"}
+		args := []string{"-nostdin", "-v", "error", "-stream_loop", "-1", "-i", filepath.Join(dir, name), "-t", "110", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy"}
 		data, err := exec.Command(binary, append(args, "-f", "mpegts", "pipe:1")...).Output()
 		if err != nil {
 			t.Fatal(err)
@@ -137,7 +137,7 @@ func TestPublicTunerRecordingKeepsBroadcastTimeOnClockFailover(t *testing.T) {
 	tuner := Server{Streams: streams, Config: config.Config{Channels: []config.Channel{{ID: "clock-fixture", Name: "Clock fixture", Number: "1"}}}}
 	server := httptest.NewServer(tuner.TunerHandler())
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/auto/v1", nil)
 	if err != nil {
@@ -152,12 +152,12 @@ func TestPublicTunerRecordingKeepsBroadcastTimeOnClockFailover(t *testing.T) {
 		t.Fatalf("tuner response %d", resp.StatusCode)
 	}
 	start := time.Now()
-	stop := time.AfterFunc(20*time.Second, cancel)
+	stop := time.AfterFunc(45*time.Second, cancel)
 	defer stop.Stop()
 	var recording bytes.Buffer
 	_, err = io.Copy(&recording, resp.Body)
 	elapsed := time.Since(start)
-	if ctx.Err() == nil || elapsed < 19*time.Second {
+	if ctx.Err() == nil || elapsed < 44*time.Second {
 		t.Fatalf("tuner disconnected after %v: %v", elapsed, err)
 	}
 	// Probe the saved response as a DVR would. Give ffprobe a seekable file

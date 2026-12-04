@@ -43,8 +43,8 @@ func clockPacket(pid int, ptsValue, dtsValue uint64) []byte {
 	p[6], p[7] = 1, 0xe0
 	p[10], p[11], p[12] = 0x80, 0xc0, 10
 	p[13], p[18] = 0x31, 0x11
-	shiftPES(p[13:18], ptsValue)
-	shiftPES(p[18:23], dtsValue)
+	shiftFixturePES(p[13:18], ptsValue)
+	shiftFixturePES(p[18:23], dtsValue)
 	return p
 }
 
@@ -118,7 +118,7 @@ func TestClockRateShortBurstIsInconclusive(t *testing.T) {
 	}
 }
 
-func shiftPES(b []byte, offset uint64) {
+func shiftFixturePES(b []byte, offset uint64) {
 	t := pts(b) + offset
 	b[0] = b[0]&0xf1 | byte(t>>29)&0x0e
 	b[1] = byte(t >> 22)

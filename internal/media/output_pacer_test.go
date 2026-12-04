@@ -14,7 +14,7 @@ func outputClockPacket(audio bool, stamp uint64) []byte {
 	}
 	packet[6], packet[11], packet[12] = 1, 0x80, 5
 	packet[13] = 0x20
-	shiftPES(packet[13:], stamp)
+	shiftFixturePES(packet[13:], stamp)
 	return packet
 }
 
