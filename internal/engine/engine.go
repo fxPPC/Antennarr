@@ -290,6 +290,36 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		delete(e.live, channel)
 		e.mu.Unlock()
 	}()
+	var clock media.SpliceClock
+	var leading media.RecoveryPictures
+	var preferIDRUntil time.Time
+	switchPending := false
+	var switchReason string
+	sendOutput := func(f *feed, b []byte) bool {
+		b = clock.Rewrite(leading.Filter(b))
+		if len(b) == 0 {
+			return true
+		}
+		switched := false
+		if switchPending {
+			for i := 0; i+188 <= len(b); i += 188 {
+				p := b[i : i+188]
+				if p[0] == 0x47 && p[1]&0x9f == 1 && p[2] == 0 && p[3]&0x10 != 0 {
+					switched = true
+					break
+				}
+			}
+		}
+		if !mux.Send(b) {
+			return false
+		}
+		if switched {
+			switchPending = false
+			failovers++
+			recordEvent("failover", channel, f.candidate.StreamID, switchReason)
+		}
+		return true
+	}
 	send := func(v event) {
 		select {
 		case events <- v:
@@ -390,36 +420,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			failedPass[f.candidate.StreamID] = time.Now().Unix()
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
-	}
-	var clock media.SpliceClock
-	var leading media.RecoveryPictures
-	var preferIDRUntil time.Time
-	switchPending := false
-	var switchReason string
-	sendOutput := func(f *feed, b []byte) bool {
-		b = clock.Rewrite(leading.Filter(b))
-		if len(b) == 0 {
-			return true
-		}
-		switched := false
-		if switchPending {
-			for i := 0; i+188 <= len(b); i += 188 {
-				p := b[i : i+188]
-				if p[0] == 0x47 && p[1]&0x9f == 1 && p[2] == 0 && p[3]&0x10 != 0 {
-					switched = true
-					break
-				}
-			}
-		}
-		if !mux.Send(b) {
-			return false
-		}
-		if switched {
-			switchPending = false
-			failovers++
-			recordEvent("failover", channel, f.candidate.StreamID, switchReason)
-		}
-		return true
 	}
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
