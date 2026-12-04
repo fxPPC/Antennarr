@@ -2816,5 +2816,22 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.3.0-alpha.1": {
+    "reviewed_on": "2026-12-04",
+    "decision": "For this Linux ARM64 alpha only, accept the single unfixed Low FFmpeg finding observed in the candidate scan. Thumbnail captures each run in a fresh FFmpeg process, so they do not share a decoder context between captures. Any published fix or difference in the final scan requires a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/47414324348",
+      "https://access.redhat.com/security/cve/cve-2026-137076"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
   }
 }
