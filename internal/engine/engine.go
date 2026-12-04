@@ -126,6 +126,7 @@ type feed struct {
 	ctx                   context.Context
 	checkedReorders       int
 	nextPresentationCheck time.Time
+	videoDamage           videoDamageHistory
 }
 type event struct {
 	f     *feed
@@ -135,6 +136,7 @@ type event struct {
 	err   error
 
 	presentationFault bool
+	damagedWindow     videoWindow
 }
 
 func (f *feed) buffer(b []byte) {
@@ -440,6 +442,10 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return
 		}
 		stalls := 1
+		if reason == media.VideoDecodeDamage {
+			stalls = 0
+			lastIssue = reason
+		}
 		// A latched clock fault takes precedence over EOF, stall checks, or
 		// release of an unused racer. Its media was still arriving.
 		if issue := f.analyzer.Snapshot().ClockIssue; issue != "" {
@@ -775,6 +781,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if feeds[f.candidate.StreamID] != f {
 				continue
 			}
+			if ev.damagedWindow.end != 0 {
+				now := time.Now()
+				// Keep a recoverable source when there is no working alternate.
+				if f == primary && ghost != nil && !ghost.unhealthy(now) && f.videoDamage.confirm(ev.damagedWindow, now) {
+					failSource(f, now, media.VideoDecodeDamage)
+				}
+				continue
+			}
 			if ev.presentationFault {
 				f.analyzer.RejectPresentation()
 			}
@@ -822,7 +836,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					f.stalls = f.stalls[1:]
 				}
 				f.buffer(ev.data)
-				e.checkPresentation(f, now, &wg, events)
+				e.checkVideo(f, now, &wg, events, f == primary && ghost != nil)
 				if primary == f && mux != nil && preferIDRUntil.IsZero() {
 					if !sendOutput(f, ev.data) {
 						outputFailed("Output queue or process stopped")

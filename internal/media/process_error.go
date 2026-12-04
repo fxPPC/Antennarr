@@ -4,10 +4,16 @@ import "strings"
 
 // FFmpeg can print credentials from nested provider URLs. Keep a bounded
 // diagnostic buffer, and export only fixed categories, never its raw contents.
-type processDiagnostic struct{ data []byte }
+type processDiagnostic struct {
+	data  []byte
+	limit int
+}
 
 func (d *processDiagnostic) Write(p []byte) (int, error) {
-	const limit = 16 << 10
+	limit := d.limit
+	if limit == 0 {
+		limit = 16 << 10
+	}
 	n := len(p)
 	if available := limit - len(d.data); available > 0 {
 		if len(p) > available {

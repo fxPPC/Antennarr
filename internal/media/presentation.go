@@ -98,10 +98,18 @@ func hasPresentationHint(sample []byte) bool {
 	return false
 }
 
+type sampledDecoderLog struct {
+	Level   int    `json:"level"`
+	Context string `json:"context"`
+	Message string `json:"message"`
+}
+
 type sampledFrame struct {
-	Kind string `json:"media_type"`
-	Key  int    `json:"key_frame"`
-	PTS  *int64 `json:"pts"`
+	Kind     string              `json:"media_type"`
+	Key      int                 `json:"key_frame"`
+	PTS      *int64              `json:"pts"`
+	Position string              `json:"pkt_pos"`
+	Logs     []sampledDecoderLog `json:"logs"`
 }
 
 func decodedRewinds(frames []sampledFrame) bool {
@@ -170,43 +178,32 @@ func sampleInfo(ctx context.Context, binary string, sample []byte) (Info, error)
 	return inspectStreams(ctx, binary, sample, inspectMetadata)
 }
 
-// TryLivePresentationCheck reserves the live slot before a tuner snapshots
-// its replay buffer. Invoke the returned check exactly once, even on cancellation.
-func TryLivePresentationCheck() func(context.Context, string, []byte) bool {
-	select {
-	case livePresentationSlot <- struct{}{}:
-		return runLivePresentationCheck
-	default:
-		return nil
-	}
-}
-
-func runLivePresentationCheck(ctx context.Context, binary string, sample []byte) bool {
-	defer func() { <-livePresentationSlot }()
-	if ctx.Err() != nil || binary == "" || len(sample) == 0 || len(sample) > 4<<20 {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	_, err := inspectStreams(ctx, binary, latestPresentationRun(sample), inspectVideoFrames)
-	return errors.Is(err, ErrVideoPresentation)
-}
-
 type inspectMode int
 
 const (
 	inspectMetadata inspectMode = iota
 	inspectStreamFrames
 	inspectVideoFrames
+	inspectDamageFrames
+	inspectClockAndDamage
 )
 
 // FFprobe reads at most 128 packets when frame evidence is requested. Its
-// MPEG-TS input is a local pipe. The 16 KiB output cap protects the inspector
-// from excess metadata and a partial result cannot condemn a source.
+// MPEG-TS input is a local pipe. JSON is capped at 16 KiB, or 32 KiB when
+// per-picture severity is included. An incomplete result cannot condemn a feed.
 func inspectStreams(ctx context.Context, binary string, sample []byte, mode inspectMode) (Info, error) {
 	args := []string{"-v", "error", "-threads", "1"}
 	entries := "stream=codec_type,codec_name,width,height"
-	if mode == inspectVideoFrames {
+	damageStart := -1
+	if mode == inspectDamageFrames || mode == inspectClockAndDamage {
+		start, end, ok := videoDamageRange(sample)
+		if ok {
+			damageStart, sample = start, sample[:end]
+		} else if mode == inspectDamageFrames {
+			return Info{}, nil
+		}
+	}
+	if mode >= inspectVideoFrames {
 		// Audio is already qualified in a running feed. Reading video packets
 		// only leaves enough decoded pictures after a mid-GOP sample start.
 		args = append(args, "-select_streams", "v:0")
@@ -215,10 +212,19 @@ func inspectStreams(ctx context.Context, binary string, sample []byte, mode insp
 		args = append(args, "-skip_idct", "all", "-skip_loop_filter", "all", "-read_intervals", "%+#128", "-show_frames")
 		entries += ":frame=media_type,key_frame,pts:frame_side_data="
 	}
+	if damageStart >= 0 {
+		// The bounded message distinguishes damaged pictures from optional
+		// metadata errors. Only a fixed diagnosis leaves this function.
+		args = append(args, "-show_log", "16")
+		entries += ":frame=pkt_pos:log=level,context,message"
+	}
 	args = append(args, "-show_streams", "-show_entries", entries, "-of", "json=compact=1", "-protocol_whitelist", "pipe", "-f", "mpegts", "-i", "pipe:0")
 	cmd := exec.CommandContext(ctx, ProbeBinary(binary), args...)
 	cmd.Stdin = bytes.NewReader(sample)
 	var out processDiagnostic
+	if damageStart >= 0 {
+		out.limit = 32 << 10
+	}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
@@ -246,11 +252,14 @@ func inspectStreams(ctx context.Context, binary string, sample []byte, mode insp
 			info.AudioCodec = s.Codec
 		}
 	}
-	if info.Codec == "" || (mode != inspectVideoFrames && info.AudioCodec == "") {
+	if info.Codec == "" || (mode < inspectVideoFrames && info.AudioCodec == "") {
 		return info, errors.New("video or audio missing")
 	}
-	if info.Codec == "h264" && decodedRewinds(rows.Frames) {
+	if mode != inspectDamageFrames && info.Codec == "h264" && decodedRewinds(rows.Frames) {
 		return info, ErrVideoPresentation
+	}
+	if damageStart >= 0 && info.Codec == "h264" && hasInteriorVideoDamage(rows.Frames, damageStart) {
+		return info, errDamagedPicture
 	}
 	return info, nil
 }
