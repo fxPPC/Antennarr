@@ -12,3 +12,5 @@ ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=720x5
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=30000/1001' -f lavfi -i 'sine=frequency=660:sample_rate=48000' -t 5 -c:v libx264 -preset veryfast -g 30 -bf 3 -x264-params 'scenecut=0:b-adapt=0' -pix_fmt yuv420p -c:a aac -muxdelay 0 -f mpegts "$out/bframes.ts"
 # Open-GOP recovery pictures carry the same transport flag as a closed IDR.
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=sample_rate=48000' -t 6 -c:v libx264 -preset veryfast -g 24 -bf 3 -x264-params 'open-gop=1:scenecut=0:b-adapt=0' -pix_fmt yuv420p -c:a aac -muxdelay 0 -f mpegts "$out/open-gop.ts"
+# Decode an actual outgoing HEVC random-access picture for the dashboard.
+ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=256x144:rate=25' -t 0.3 -c:v libx265 -x265-params 'pools=none:frame-threads=1:log-level=error' -threads 1 -f mpegts "$out/hevc.ts"

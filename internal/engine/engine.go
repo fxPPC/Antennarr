@@ -8,6 +8,7 @@ import (
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/media"
+	"antennarr/internal/stream"
 	"antennarr/internal/transfer"
 	"context"
 	"errors"
@@ -277,7 +278,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 		})
 	}
-	recordEvent := func(kind, channel string, id int64, reason string) {
+	recordEvent := func(kind, channel string, id int64, reason string, accounts ...int64) {
 		j := e.Activity.Begin("stream_recovery", reason, 0, id)
 		outcome := "finished"
 		if kind == "source_failure" {
@@ -290,7 +291,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			outcome = "waiting"
 		}
 		j.Finish(outcome)
-		if !updates.add(false, func() { e.Catalogue.Event(kind, channel, id, reason) }) {
+		if !updates.add(false, func() {
+			if writer, ok := e.Catalogue.(interface {
+				PlaybackEvent(string, string, int64, int64, int64, string)
+			}); ok && len(accounts) == 2 {
+				writer.PlaybackEvent(kind, channel, id, accounts[0], accounts[1], reason)
+				return
+			}
+			e.Catalogue.Event(kind, channel, id, reason)
+		}) {
 			droppedUpdates++
 		}
 	}
@@ -458,6 +467,8 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	var preferIDRUntil time.Time
 	switchPending := false
 	var switchReason string
+	var outgoingAccount int64
+	var thumbnailInput func([]byte) bool
 	sendOutput := func(f *feed, b []byte) bool {
 		b = clock.Rewrite(leading.Filter(b))
 		if len(b) == 0 {
@@ -474,6 +485,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 		}
+		if thumbnailInput != nil && thumbnailInput(b) {
+			thumbnailInput = nil
+		}
 		accepted := mux.Send(b)
 		if switched {
 			logHandoff(handoff.submitted(accepted))
@@ -484,8 +498,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if switched {
 			switchPending = false
 			failovers++
-			recordEvent("failover", channel, f.candidate.StreamID, switchReason)
+			recordEvent("failover", channel, f.candidate.StreamID, switchReason, f.candidate.AccountID, outgoingAccount)
+		} else if outgoingAccount == 0 {
+			recordEvent("playback_started", channel, f.candidate.StreamID, "Channel began playing", f.candidate.AccountID, 0)
 		}
+		outgoingAccount = f.candidate.AccountID
 		return true
 	}
 	startMux := func(f *feed, restart bool) error {
@@ -499,6 +516,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			mux = nil
 		}
 		if mux == nil {
+			thumbnailInput = stream.PrepareThumbnailHandoff(parent, f.info.Codec, true)
 			clock = media.SpliceClock{}
 			var err error
 			muxID := handoff.newMux()
@@ -515,6 +533,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				return err
 			}
 		} else if switchPending {
+			thumbnailInput = stream.PrepareThumbnailHandoff(parent, f.info.Codec, false)
 			clock.Switch()
 		}
 		leading = media.RecoveryPictures{}

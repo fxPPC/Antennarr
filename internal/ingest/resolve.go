@@ -17,11 +17,12 @@ import (
 // Fragment keys stay local; they are never sent to paste.sh or redirect targets.
 type Resolver struct{ Client *http.Client }
 type ImportReport struct {
-	Portals    []PortalAccount `json:"-"`
-	Entries    []Entry         `json:"-"`
-	Pages      int             `json:"pages"`
-	Duplicates int             `json:"duplicates"`
-	Warnings   []string        `json:"warnings"`
+	Portals     []PortalAccount `json:"-"`
+	Entries     []Entry         `json:"-"`
+	Pages       int             `json:"pages"`
+	Duplicates  int             `json:"duplicates"`
+	FailedItems int             `json:"failed_items"`
+	Warnings    []string        `json:"warnings"`
 }
 
 // ImportProblem messages are safe to show and log. Raw network errors can contain
@@ -104,6 +105,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				}
 			}
 			if invalid > 0 {
+				report.FailedItems += invalid
 				report.Warnings = append(report.Warnings, fmt.Sprintf("Page %d contained %d incomplete or invalid portal records.", report.Pages, invalid))
 			}
 			text = remaining
@@ -127,6 +129,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				raw = strings.TrimRight(raw, ")],;")
 				if account, ok := issuedMACPlaylist(raw); ok {
 					if normalisePortalSource(&account) != nil {
+						report.FailedItems++
 						report.Warnings = append(report.Warnings, "A MAC playlist URL is invalid.")
 						continue
 					}
@@ -177,6 +180,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			}
 			seenPages[raw] = true
 			if report.Pages >= 12 {
+				report.FailedItems++
 				if len(report.Warnings) == 0 || report.Warnings[len(report.Warnings)-1] != "Source page limit reached; import further links separately." {
 					report.Warnings = append(report.Warnings, "Source page limit reached; import further links separately.")
 				}
@@ -201,6 +205,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			}
 			resp, e := netguard.Request(ctx, r.Client, "GET", u.String())
 			if e != nil {
+				report.FailedItems++
 				message := "Connection failed or the destination was blocked."
 				if errors.Is(e, context.DeadlineExceeded) {
 					message = "The request timed out."
@@ -209,6 +214,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				continue
 			}
 			if resp.StatusCode != http.StatusOK {
+				report.FailedItems++
 				resp.Body.Close()
 				report.Warnings = append(report.Warnings, fmt.Sprintf("Page %d returned HTTP %d.", report.Pages, resp.StatusCode))
 				continue
@@ -220,6 +226,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				return ImportProblem("The batch exceeds the 8 MiB download limit.")
 			}
 			if readErr != nil || len(b) > 2<<20 {
+				report.FailedItems++
 				message := "The download was interrupted."
 				if errors.Is(readErr, context.DeadlineExceeded) {
 					message = "The download timed out."
@@ -233,6 +240,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			if paste {
 				b, e = decryptPaste(id, fragment, resp.Header.Get("Content-Type"), resp.Header.Get("ETag"), b)
 				if e != nil {
+					report.FailedItems++
 					report.Warnings = append(report.Warnings, "A paste could not be decrypted: missing/wrong key, damaged data, or unsupported format.")
 					continue
 				}
@@ -247,6 +255,7 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				return walkErr
 			}
 			if walkErr != nil {
+				report.FailedItems++
 				report.Warnings = append(report.Warnings, "A source page contained no complete accounts or used an unsupported format.")
 			}
 		}

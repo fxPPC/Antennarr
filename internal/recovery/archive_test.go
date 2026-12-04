@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
@@ -144,6 +145,70 @@ func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
 	}
 	s.Close()
 }
+
+func TestFullBackupRestoresCapacityStrikeTimingAndPolicy(t *testing.T) {
+	root := t.TempDir()
+	if _, err := config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.AdminPassword(root); err != nil {
+		t.Fatal(err)
+	}
+	db, err := catalog.OpenWithDefaults(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	entry, err := ingest.FromURL("https://fixture.invalid/get.php?username=test&password=test", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Import([]ingest.Entry{entry}, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	var accountID int64
+	if err = db.DB.QueryRow("SELECT id FROM accounts").Scan(&accountID); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SaveRemovalPolicy(catalog.RemovalPolicy{AccountFailures: 2, StreamFailures: 3, AccountCapacity: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ObserveAccountAccess(accountID, 1, 0, 1, 0, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	name, err := recovery.Create(root, "http://localhost:39192", db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := os.ReadFile(filepath.Join(root, "backups", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredRoot := t.TempDir()
+	if _, err = recovery.Stage(restoredRoot, bytes.NewReader(archive), int64(len(archive))); err != nil {
+		t.Fatal(err)
+	}
+	if err = recovery.ApplyPending(restoredRoot); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := catalog.OpenWithDefaults(restoredRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	policy, err := restored.RemovalPolicy()
+	if err != nil || policy.AccountCapacity != 7 || policy.StreamFailures != 3 {
+		t.Fatal(policy, err)
+	}
+	if _, err = restored.ObserveAccountAccess(accountID, 1, 0, 1, 0, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := restored.InputAccount(accountID, 0)
+	if err != nil || detail.Account.CapacityStrikes != 1 || len(detail.Checks) != 2 || detail.Checks[0].Kind != "account_full" {
+		t.Fatal(detail, err)
+	}
+}
+
 func TestRejectUnsafeOrIncompleteArchive(t *testing.T) {
 	for _, entry := range []string{"../outside", "config/../../outside", "/absolute", "config\\evil", "database/antennarr.db-wal", "config/config.json"} {
 		t.Run(entry, func(t *testing.T) {

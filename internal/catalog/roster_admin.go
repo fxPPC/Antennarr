@@ -1,29 +1,56 @@
 package catalog
 
+import (
+	"errors"
+	"strings"
+)
+
 type QueueAccountRow struct {
-	ID       int64  `json:"id"`
-	Provider string `json:"provider"`
-	Kind     string `json:"kind"`
-	State    string `json:"state"`
-	Created  int64  `json:"created"`
-	Streams  int    `json:"streams"`
-	Roster   int    `json:"roster"`
+	ID                 int64  `json:"id"`
+	Provider           string `json:"provider"`
+	Kind               string `json:"kind"`
+	State              string `json:"state"`
+	Created            int64  `json:"created"`
+	Streams            int    `json:"streams"`
+	Roster             int    `json:"roster"`
+	Status             string `json:"status"`
+	LastCheck          int64  `json:"last_check"`
+	Failures           int    `json:"consecutive_failures"`
+	CapacityStrikes    int    `json:"capacity_strikes"`
+	LastCapacityStrike int64  `json:"last_capacity_strike"`
+	NextCheck          int64  `json:"next_check"`
+}
+
+const sourceStatus = `CASE
+ WHEN a.state IN ('retired','manually_blocked','inactive','needs_playlist') THEN a.state
+ WHEN a.last_failure_kind='full_connections' THEN 'full'
+ WHEN a.state='healthy' THEN 'ready'
+ WHEN a.state='unverified' THEN 'queued'
+ ELSE a.state END`
+
+const sourceColumns = `a.id,a.provider,a.kind,a.state,a.created,
+ (SELECT count(*) FROM streams s WHERE s.account_id=a.id),
+ (SELECT count(*) FROM roster r WHERE r.account_id=a.id),` + sourceStatus + `,
+ a.last_check,a.failures,a.capacity_strikes,a.last_capacity_strike/1000000000,a.next_check`
+
+func (a *QueueAccountRow) scan(row interface{ Scan(...any) error }) error {
+	return row.Scan(&a.ID, &a.Provider, &a.Kind, &a.State, &a.Created, &a.Streams, &a.Roster, &a.Status, &a.LastCheck, &a.Failures, &a.CapacityStrikes, &a.LastCapacityStrike, &a.NextCheck)
 }
 
 func (s *Store) RecentRosterEvents() ([]map[string]any, error) {
-	rows, e := s.DB.Query("SELECT happened,kind,channel_id,source_id,reason FROM events ORDER BY id DESC LIMIT 30")
+	rows, e := s.DB.Query("SELECT happened,kind,channel_id,source_id,reason,account_id,previous_account_id FROM events ORDER BY id DESC LIMIT 30")
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var t, id int64
+		var t, id, accountID, previousAccountID int64
 		var kind, ch, reason string
-		if e = rows.Scan(&t, &kind, &ch, &id, &reason); e != nil {
+		if e = rows.Scan(&t, &kind, &ch, &id, &reason, &accountID, &previousAccountID); e != nil {
 			return nil, e
 		}
-		out = append(out, map[string]any{"happened": t, "kind": kind, "channel_id": ch, "stream_id": id, "reason": reason})
+		out = append(out, map[string]any{"happened": t, "kind": kind, "channel_id": ch, "stream_id": id, "reason": reason, "account_id": accountID, "previous_account_id": previousAccountID})
 	}
 	return out, rows.Err()
 }
@@ -57,10 +84,24 @@ type AccountPage struct {
 }
 
 func (s *Store) InputPage(search string, offset int) (AccountPage, error) {
+	return s.FilteredInputPage(search, "", offset)
+}
+
+var ErrInvalidAccountStatus = errors.New("invalid account status")
+
+func (s *Store) FilteredInputPage(search, status string, offset int) (AccountPage, error) {
 	out := AccountPage{Items: []QueueAccountRow{}, Limit: 50}
 	where, args, e := inputSearch(search)
 	if e != nil {
 		return out, e
+	}
+	switch status {
+	case "", "all":
+	case "full", "ready", "suspect", "queued", "inactive", "retired", "manually_blocked", "needs_playlist":
+		where = " WHERE (" + strings.TrimPrefix(where, " WHERE ") + ") AND (" + sourceStatus + ")=?"
+		args = append(args, status)
+	default:
+		return out, ErrInvalidAccountStatus
 	}
 	tx, e := s.DB.Begin()
 	if e != nil {
@@ -71,13 +112,13 @@ func (s *Store) InputPage(search string, offset int) (AccountPage, error) {
 		return out, e
 	}
 	out.Offset = max(0, min(offset, max(0, (out.Total-1)/50)*50))
-	rows, e := tx.Query(`SELECT a.id,a.provider,a.kind,a.state,a.created,(SELECT count(*) FROM streams s WHERE s.account_id=a.id),(SELECT count(*) FROM roster r WHERE r.account_id=a.id) FROM accounts a`+where+` ORDER BY a.provider COLLATE NOCASE,a.id LIMIT 50 OFFSET ?`, append(args, out.Offset)...)
+	rows, e := tx.Query(`SELECT `+sourceColumns+` FROM accounts a`+where+` ORDER BY a.provider COLLATE NOCASE,a.id LIMIT 50 OFFSET ?`, append(args, out.Offset)...)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var a QueueAccountRow
-		if e = rows.Scan(&a.ID, &a.Provider, &a.Kind, &a.State, &a.Created, &a.Streams, &a.Roster); e != nil {
+		if e = a.scan(rows); e != nil {
 			rows.Close()
 			return out, e
 		}

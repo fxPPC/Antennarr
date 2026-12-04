@@ -12,5 +12,6 @@ for package in media engine roster stream; do
 done
 docker run --rm --network none --user 10001:10001 --read-only --tmpfs /tmp \
   -v "$tests:/tests:ro" -v "$fixtures:/fixtures:ro" \
-  -e ANTENNARR_TEST_FIXTURES=/fixtures --entrypoint /bin/sh "$image" \
+  -e ANTENNARR_TEST_FIXTURES=/fixtures -e ANTENNARR_TEST_THUMBNAIL_CPU="${ANTENNARR_TEST_THUMBNAIL_CPU:-0}" \
+  --entrypoint /bin/sh "$image" \
   -c 'set -eu; for test in /tests/*.test; do "$test" -test.v -test.timeout=10m; done'

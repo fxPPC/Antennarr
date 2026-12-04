@@ -162,6 +162,10 @@ func playbackEventRole(reason string) (role, detail string) {
 }
 
 func (s *Store) Event(kind, channel string, source int64, reason string) {
+	s.PlaybackEvent(kind, channel, source, 0, 0, reason)
+}
+
+func (s *Store) PlaybackEvent(kind, channel string, source, account, previous int64, reason string) {
 	// Docker logs intentionally omit free-form reasons, URLs, and provider names.
 	// Detailed, bounded event history remains available through authenticated UI.
 	switch kind {
@@ -184,7 +188,7 @@ func (s *Store) Event(kind, channel string, source int64, reason string) {
 		role, _ := playbackEventRole(reason)
 		slog.Debug("playback source released without failure", "channel_id", channel, "stream_id", source, "role", role)
 	}
-	if _, err := s.DB.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES(?,?,?,?,?)", time.Now().Unix(), kind, channel, source, reason); err != nil {
+	if _, err := s.DB.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason,account_id,previous_account_id) VALUES(?,?,?,?,?,?,?)", time.Now().Unix(), kind, channel, source, reason, account, previous); err != nil {
 		slog.Warn("playback event could not be saved", "event", kind)
 	}
 }
