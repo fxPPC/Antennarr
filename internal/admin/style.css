@@ -132,3 +132,126 @@ h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-
   .client-panel,.guide-inspector[open],.guide-settings[open] {padding:10px}
   .guide-feed {grid-template-columns:minmax(0,1fr)}
 }
+
+/* Shared workspace and appearance */
+:root {
+  color-scheme: dark;
+  --page: #0c151c; --rail: #0f1a23; --surface: #121f28;
+  --subtle: #182a35; --input: #101d25; --stroke: #3b525f;
+  --text: #f2f5f7; --muted: #b1c2ce; --accent: #5be5d1;
+  --selected: #104c4d; --selected-text: #b5fff0; --action: #0e766f;
+  --action-text: #fff; --good-text: #84edc1; --warning-text: #ffd166;
+  --bad-text: #ffabb3; --danger-surface: #452832;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-appearance=dark]) {
+    color-scheme: light;
+    --page: #f5f8fb; --rail: #ecf2f7; --surface: #fff;
+    --subtle: #e9eff4; --input: #fff; --stroke: #bacad7;
+    --text: #111c37; --muted: #405570; --accent: #006458;
+    --selected: #00675f; --selected-text: #fff; --action: #007165;
+    --action-text: #fff; --good-text: #006957; --warning-text: #825400;
+    --bad-text: #a22c41; --danger-surface: #fce9ec;
+  }
+}
+:root[data-appearance=light] {
+  color-scheme: light;
+  --page: #f5f8fb; --rail: #ecf2f7; --surface: #fff;
+  --subtle: #e9eff4; --input: #fff; --stroke: #bacad7;
+  --text: #111c37; --muted: #405570; --accent: #006458;
+  --selected: #00675f; --selected-text: #fff; --action: #007165;
+  --action-text: #fff; --good-text: #006957; --warning-text: #825400;
+  --bad-text: #a22c41; --danger-surface: #fce9ec;
+}
+body {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-areas: 'rail content' 'rail foot'; min-height: 100dvh;
+  margin: 0; max-width: none; padding: 0; background: var(--page); color: var(--text);
+  font: 15px/1.48 system-ui, sans-serif;
+}
+body > .masthead {
+  grid-area: rail; position: sticky; top: 0; align-self: start;
+  min-height: 100dvh; display: flex; flex-direction: column;
+  padding: 22px 14px; background: var(--rail); border-right: 1px solid var(--stroke);
+}
+body > .masthead .brand {gap: 9px; align-items: flex-start}
+.brand strong {font-size: 21px; letter-spacing: -.04em}
+.brand small {font-size: 11px; margin-top: 1px}
+.masthead nav {display: grid; gap: 7px; margin: 24px -4px}
+.masthead nav a {padding: 11px 14px; font-weight: 650}
+.appearance {margin-top: auto; border-top: 1px solid var(--stroke); padding-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 6px}
+main {grid-area: content; width: 100%; padding: 24px clamp(14px, 2.4vw, 40px); align-self: start}
+.build-footer {grid-area: foot; padding: 5px 3vw 15px; align-self: end; color: var(--muted)}
+.skip-nav {position: fixed; top: 0; left: 0; z-index: 20; padding: 8px; background: var(--surface); transform: translateY(-110%)}
+.skip-nav:focus {transform: none}
+main > section {background: transparent; border: 0; padding: 0; margin: 0}
+h2 {font-size: clamp(27px, 3vw, 42px); letter-spacing: -.045em; margin: 0 0 14px; line-height: 1.12}
+h3 {letter-spacing: -.025em}
+.page-heading {display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 14px}
+.page-heading h2, .page-heading h3 {margin: 0}
+.page-tabs {margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--stroke)}
+nav a {color: var(--text); background: transparent}
+nav a[aria-current=page] {color: var(--selected-text); background: var(--selected)}
+nav a:hover, .control-link:hover {outline: 1px solid var(--accent)}
+a, .id-link {color: var(--accent)}
+.muted, small {color: var(--muted)}
+th {color: var(--muted); background: var(--subtle)}
+td, th {border-color: var(--stroke)}
+button, select, input, textarea, .control-link {color: var(--text); background: var(--input); border: 1px solid var(--stroke); border-radius: 6px}
+button, .control-link {padding: 8px 12px}
+button, button:hover {background: var(--action); color: var(--action-text)}
+.secondary, .secondary:hover, .control-link {background: var(--surface); color: var(--text)}
+.control-link {display: inline-block; text-decoration: none}
+.danger, .danger:hover {color: var(--bad-text); background: var(--danger-surface)}
+:focus-visible {outline: 2px solid var(--accent); outline-offset: 3px}
+[hidden] {display: none !important}
+.workspace-columns {display: grid; align-items: start; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 16px}
+.workspace-panel, .workspace-strip, dialog {padding: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; min-width: 0}
+.workspace-panel > h3 {margin: 0}
+.workspace-strip {display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 12px 0}
+.workspace-strip label, .workspace-strip p {margin: 0}
+.workspace-strip select, .appearance select {margin-left: 6px}
+.workspace-table {min-width: 0; font-variant-numeric: tabular-nums}
+.workspace-table td, .workspace-table th {padding: 8px; vertical-align: middle}
+.workspace-table .roster-fraction {color: var(--text); font-weight: 650; white-space: nowrap}
+.workspace-panel label {margin: 4px 0}
+.workspace-panel form + div {margin-top: 12px}
+.workspace-panel .selected-row {background: var(--subtle)}
+.status-ready {color: var(--good-text)}
+.status-attention {color: var(--warning-text)}
+#on-air {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin: 12px 0 16px}
+.on-air-card {display: grid; grid-template-columns: minmax(100px, 40%) 1fr; gap: 12px; align-items: center}
+.on-air-card h3, .on-air-card p {margin: 3px 0}
+.on-air-card img, .on-air-placeholder {display: grid; place-items: center; width: 100%; aspect-ratio: 16/9; object-fit: cover; color: var(--muted); background: var(--subtle); border-radius: 5px; text-align: center; padding: 0}
+.strike-row {display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); gap: 12px; align-items: center; border-bottom: 1px solid var(--stroke); padding: 14px 0}
+.strike-row p {margin: 2px 0}
+.strike-row input[type=number] {width: 75px}
+#retirement-settings .row {margin-top: 15px}
+#activity-events details {margin: 9px 0}
+.activity-summary {display: inline-flex; flex-wrap: wrap; gap: 8px 18px; vertical-align: top}
+#queue-tools {grid-column: 1 / -1}
+#overview-diagnostics {margin-top: 16px}
+#import-dialog {width: min(620px, calc(100vw - 24px))}
+dialog::backdrop {background: #080e1899}
+.card, .activity-panel, .schedule-card, .status-metric, .connection-box, .preset-card, .stream-card, .client-panel, .market-link, .tuner-card, .channel-card, .status-summary, .confirm-dialog, #setup-guide, .roster-row, .channel-card > summary {color: var(--text); background: var(--surface); border-color: var(--stroke)}
+.activity-hero, .badge, .add-market, .timeline-item, .market-preset, .secret, .help-button {color: var(--text); background: var(--subtle); border-color: var(--stroke)}
+.good, .good-text {color: var(--good-text)}
+.warning, .warning-text {color: var(--warning-text)}
+.flow-node rect {fill: var(--subtle); stroke: var(--stroke)}
+.flow-node text, .flow-notes text, .flow-labels text {fill: var(--text)}
+@media (max-width: 970px) {.workspace-columns {grid-template-columns: minmax(0, 1fr)}}
+@media (max-width: 680px) {
+  body {grid-template-columns: minmax(0,1fr); grid-template-areas: 'rail' 'content' 'foot'}
+  body > .masthead {position: static; min-height: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--stroke)}
+  .masthead nav {display: flex; margin: 8px -4px; gap: 4px}
+  .masthead nav a {padding: 5px 8px}
+  .appearance {align-self: flex-start; padding: 0; margin: 0; border: 0}
+  .on-air-card {grid-template-columns: minmax(82px, 38%) minmax(0, 1fr)}
+  .workspace-panel {padding: 10px}
+  .workspace-table td, .workspace-table th {padding: 5px 3px}
+  .strike-row {grid-template-columns: 1fr}
+}
+.confirm-dialog p {white-space: pre-line}
+.roster-live {margin: 10px 0; color: var(--accent)}
+.lineup-legend {background: var(--subtle); color: var(--muted)}
+.tuner-channels .card > summary:hover, .tuner-channels .card[open] {background: var(--subtle)}

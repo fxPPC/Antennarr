@@ -1,12 +1,45 @@
 package catalog
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
 
 	"antennarr/internal/ingest"
 )
+
+func TestDashboardSourceReadsDoNotReserveTheWriterSlot(t *testing.T) {
+	s, err := OpenWithDefaults(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id, _ := capacityFixture(t, s)
+	writer, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err = writer.Exec("UPDATE accounts SET capacity_strikes=2 WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	page, err := s.FilteredInputPage(ctx, "", "", 0)
+	if err != nil || len(page.Items) != 1 || page.Items[0].CapacityStrikes != 0 {
+		t.Fatalf("account list must read committed state during a write: %+v, %v", page, err)
+	}
+	detail, err := s.InputAccount(ctx, id, 0)
+	if err != nil || detail.Account.CapacityStrikes != 0 {
+		t.Fatalf("account detail must read committed state during a write: %+v, %v", detail, err)
+	}
+	one := 1
+	impact, err := s.PolicyImpact(ctx, RemovalPolicyPatch{AccountCapacity: &one})
+	if err != nil || impact.AccountCapacity != 0 {
+		t.Fatalf("strike preview must read committed state during a write: %+v, %v", impact, err)
+	}
+}
 
 func capacityFixture(t *testing.T, s *Store) (int64, ingest.Entry) {
 	t.Helper()
@@ -148,7 +181,7 @@ func TestConcurrentCapacityChecksAndReimportDuringProtectedRetirement(t *testing
 	}
 	checkCapacity(t, s, id, 2, "suspect")
 	one := 1
-	preview, err := s.PolicyImpact(RemovalPolicyPatch{AccountCapacity: &one})
+	preview, err := s.PolicyImpact(t.Context(), RemovalPolicyPatch{AccountCapacity: &one})
 	if err != nil || preview.AccountCapacity != 1 {
 		t.Fatal(preview, err)
 	}

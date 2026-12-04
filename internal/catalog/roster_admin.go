@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"errors"
 	"strings"
 )
@@ -84,12 +85,12 @@ type AccountPage struct {
 }
 
 func (s *Store) InputPage(search string, offset int) (AccountPage, error) {
-	return s.FilteredInputPage(search, "", offset)
+	return s.FilteredInputPage(context.Background(), search, "", offset)
 }
 
 var ErrInvalidAccountStatus = errors.New("invalid account status")
 
-func (s *Store) FilteredInputPage(search, status string, offset int) (AccountPage, error) {
+func (s *Store) FilteredInputPage(ctx context.Context, search, status string, offset int) (AccountPage, error) {
 	out := AccountPage{Items: []QueueAccountRow{}, Limit: 50}
 	where, args, e := inputSearch(search)
 	if e != nil {
@@ -103,16 +104,16 @@ func (s *Store) FilteredInputPage(search, status string, offset int) (AccountPag
 	default:
 		return out, ErrInvalidAccountStatus
 	}
-	tx, e := s.DB.Begin()
+	tx, closeSnapshot, e := s.readSnapshot(ctx)
 	if e != nil {
 		return out, e
 	}
-	defer tx.Rollback()
-	if e = tx.QueryRow("SELECT count(*) FROM accounts a"+where, args...).Scan(&out.Total); e != nil {
+	defer closeSnapshot()
+	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM accounts a"+where, args...).Scan(&out.Total); e != nil {
 		return out, e
 	}
 	out.Offset = max(0, min(offset, max(0, (out.Total-1)/50)*50))
-	rows, e := tx.Query(`SELECT `+sourceColumns+` FROM accounts a`+where+` ORDER BY a.provider COLLATE NOCASE,a.id LIMIT 50 OFFSET ?`, append(args, out.Offset)...)
+	rows, e := tx.QueryContext(ctx, `SELECT `+sourceColumns+` FROM accounts a`+where+` ORDER BY a.provider COLLATE NOCASE,a.id LIMIT 50 OFFSET ?`, append(args, out.Offset)...)
 	if e != nil {
 		return out, e
 	}
@@ -130,5 +131,5 @@ func (s *Store) FilteredInputPage(search, status string, offset int) (AccountPag
 		return out, e
 	}
 	out.HasNext = out.Offset+len(out.Items) < out.Total
-	return out, tx.Commit()
+	return out, nil
 }

@@ -58,7 +58,7 @@ func (a *API) inputAccounts(w http.ResponseWriter, r *http.Request) {
 		failure(w, 400, "Invalid page offset")
 		return
 	}
-	v, e := a.Store.FilteredInputPage(r.URL.Query().Get("q"), r.URL.Query().Get("status"), offset)
+	v, e := a.Store.FilteredInputPage(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("status"), offset)
 	if errors.Is(e, catalog.ErrInvalidSearch) {
 		failure(w, 400, "Invalid search; use a positive account/stream ID or up to 120 characters")
 		return
@@ -85,7 +85,7 @@ func (a *API) inputAccount(w http.ResponseWriter, r *http.Request) {
 		failure(w, 400, "Invalid page offset")
 		return
 	}
-	v, err := a.Store.InputAccount(id, offset)
+	v, err := a.Store.InputAccount(r.Context(), id, offset)
 	if errors.Is(err, sql.ErrNoRows) {
 		failure(w, 404, "Account unavailable")
 		return

@@ -1,27 +1,16 @@
-import {showImport} from './source-import.js';
-import { compactNumber } from './core.js';
-import { routeParams, pageURL, idLink } from './navigation.js';
-import { confirmAction } from './core.js';
-import {
-  $,
-  el,
-  api,
-  notice,
-  button,
-  field,
-  autosave,
-  patchSettings,
-  numeric,
-  date,
-  help
-} from './core.js';
-let ready = false,
-  offset = 0,
-  query = '',
-  lastImport = '';
+import {$, api, autosave, button, confirmAction, date, el, field, notice, numeric, patchSettings} from './core.js';
+import {pageURL, routeParams} from './navigation.js';
+import {link, pageControls, table, tabs} from './workspace.js';
+import {refreshImport} from './source-import.js';
+
+let request = 0;
+let signature = '';
+let loadedAt = 0;
+const statusLabels = {ready:'Ready', full:'Full', suspect:'Needs attention', needs_playlist:'Needs subscriber playlist',
+  queued:'Queued', inactive:'Inactive', retired:'Retired', manually_blocked:'Blocked'};
+
 export async function init() {
-  if (ready) return;
-  const [s, p] = await Promise.all([api('/api/settings'), api('/api/removal-policy')]);
+  const s = await api('/api/settings');
   const toggle = $('#scans-active');
   const message = $('#scan-setting-status');
   toggle.checked = !s.scans_paused;
@@ -36,128 +25,201 @@ export async function init() {
     } catch (err) {
       toggle.checked = !active;
       message.textContent = err.message;
-    } finally {
-      toggle.disabled = false;
-    }
+    } finally { toggle.disabled = false; }
   };
   const f = $('#input-settings');
-  f.replaceChildren();
-  const keys = ['probe_seconds', 'check_api_seconds', 'check_global_seconds', 'check_stream_seconds', 'check_stream_global_seconds', 'catalogue_hours'];
-  const labels = [
-    ['Media probe duration, seconds', 3, 10],
-    ['Provider API spacing, seconds', 1, 600],
-    ['Global API spacing, seconds', 1, 60],
-    ['Provider stream spacing, seconds', 5, 3600],
-    ['Global stream spacing, seconds', 5, 60],
-    ['Channel-list cache, hours', 12, 168]
+  const controls = [
+    ['probe_seconds', 'Media probe duration, seconds', 3, 10],
+    ['check_api_seconds', 'Provider API spacing, seconds', 1, 600],
+    ['check_global_seconds', 'Global API spacing, seconds', 1, 60],
+    ['check_stream_seconds', 'Provider stream spacing, seconds', 5, 3600],
+    ['check_stream_global_seconds', 'Global stream spacing, seconds', 5, 60],
+    ['catalogue_hours', 'Channel-list cache, hours', 12, 168]
   ];
-  keys.forEach((k, i) => field(f, k, labels[i][0], s[k], labels[i][1], labels[i][2]));
-  autosave(f, () => patchSettings(numeric(f, keys)));
-  const r = $('#retirement-settings');
-  r.replaceChildren();
-  field(r, 'account_failures', 'Failed account checks before deletion', p.account_failures, 0, 100);
-  field(r, 'stream_failures', 'Stream failures before deletion', p.stream_failures, 0, 100);
-  r.append(el('p', 'Full accounts return to the input queue and release their roster places without gaining a failure.'));
-  autosave(r, () => api('/api/removal-policy', 'POST', numeric(r, ['account_failures', 'stream_failures'])));
+  controls.forEach(([key,title,min,max]) => field(f, key, title, s[key], min, max));
+  autosave(f, () => patchSettings(numeric(f, controls.map(([key]) => key))));
+  $('#open-import').onclick = () => $('#import-dialog').showModal();
+  $('#queue-filter').onsubmit = event => {
+    event.preventDefault();
+    const {q, status} = event.currentTarget.elements;
+    location.hash = pageURL('input', {q:q.value.trim(), status:status.value});
+  };
   $('#clear-import-queue').onclick = async () => {
-    if (!await confirmAction('Clear the import queue? Unassigned accounts and streams will be removed, including queued entries referenced by saved UHD rosters. Current rosters and in-use accounts are kept. No backup is created; make a manual backup first if you may need these entries.')) return;
-    const b = $('#clear-import-queue');
-    b.disabled = true;
+    if (!await confirmAction('Clear the import queue and remove its unassigned accounts and streams? Current rosters and in-use accounts are kept.')) return;
+    const result = $('#clear-queue-result');
     try {
-      const v = await api('/api/input/clear', 'POST', {
-        confirmed: true
-      });
-      $('#clear-queue-result').textContent = `Removed ${v.removed.accounts} accounts and ${v.removed.streams} queued streams.`;
-      offset = 0;
-      await queue();
-      await refresh()
-    } catch (e) {
-      $('#clear-queue-result').textContent = e.message
-    } finally {
-      b.disabled = false
-    }
+      const v = await api('/api/input/clear', 'POST', {confirmed:true});
+      result.textContent = `Removed ${v.removed.accounts} accounts and ${v.removed.streams} queued streams.`;
+      loadedAt = 0;
+      await refresh();
+    } catch (error) { result.textContent = error.message; }
   };
-  $('#queue-filter').onsubmit = e => {
-    e.preventDefault();
-    location.hash = pageURL('input', {q:e.currentTarget.elements.q.value.trim()});
-  };
-  ready = true;
-  await queue()
 }
-// Preserve deliberate folds during refresh, but show every account on a new page.
-let queueRequest = 0, queueLoadedAt = 0, queuePageKey = null, queueRendered = null;
-const providerExpanded = new Map();
-async function queue() {
-  const request = ++queueRequest;
-  const page = await api('/api/input/accounts?offset=' + offset + '&q=' + encodeURIComponent(query));
-  if (request !== queueRequest) return; // A slower previous search cannot overwrite a new page.
-  if(offset!==page.offset && location.hash.split('?')[0]==='#input')history.replaceState(null,'',pageURL('input',{q:query,offset:page.offset}));
-  offset = page.offset;
-  const pageKey = JSON.stringify([query, offset]);
-  if (pageKey !== queuePageKey) { providerExpanded.clear(); queuePageKey = pageKey; }
-  queueLoadedAt = Date.now();
-  // Unchanged polls must not replace controls while someone is reading/clicking.
-  const signature = JSON.stringify(page);
-  if (signature === queueRendered) return;
-  queueRendered = signature;
-  const root = $('#queue-list'); root.replaceChildren();
-  const groups = new Map();
-  for (const a of page.items) {
-    if (!groups.has(a.provider)) {
-      const d = el('details'), summary = el('summary');
-      d.open = providerExpanded.get(a.provider) !== false;
-      d.ontoggle = () => { if (d.isConnected) providerExpanded.set(a.provider, d.open); };
-      d.append(summary); root.append(d);
-      groups.set(a.provider, { details: d, summary, count: 0 });
-    }
-    const row = el('div', undefined, 'roster-row');
-    row.dataset.accountId = a.id;
-    const title=el('strong');title.append(idLink('account',a.id),document.createTextNode(' · '+(a.state === 'needs_playlist' ? 'Needs subscriber playlist' : a.state)));
-    row.append(title, el('small', `Added ${date(a.created)} · ${a.streams} known streams · ${a.roster} roster places`));
-    if (a.kind === 'portal' && a.state === 'needs_playlist') {
-      row.append(el('small', 'Add an operator playlist URL or subscriber REST credentials to this MAC record and import the list again.'));
-    } else if (a.kind === 'portal') {
-      const result = el('p','','save-status'); result.setAttribute('role','status');
-      row.append(button('Refresh portal channels', async () => {
-        try {
-          const saved = await api('/api/input/portal/refresh','POST',{account_id:a.id});
-          result.textContent = saved.channels + ' channels imported.';
-        } catch (e) { result.textContent = e.message; }
-      }),result);
-    }
-    const group = groups.get(a.provider);
-    group.count++;
-    group.summary.textContent = `${a.provider} · ${group.count} ${group.count === 1 ? 'account' : 'accounts'} on this page`;
-    group.details.append(row);
-  }
-  if (!page.items.length) root.append(el('p', /^(account|stream)\s*[:#]/i.test(query) ? 'This account/stream has been removed or is unavailable.' : 'No matching accounts.'));
-  if (/^(account|stream)\s*[:#]/i.test(query)) root.querySelectorAll('.roster-row').forEach(row => row.classList.add('search-match'));
-  const previous=button('Previous',async()=>{location.hash=pageURL('input',{q:query,offset:Math.max(0,offset-50)})}); previous.disabled=offset===0;
-  const next=button('Next',async()=>{location.hash=pageURL('input',{q:query,offset:offset+50})}); next.disabled=!page.has_next;
-  $('#queue-pages').replaceChildren(previous,el('span',`${page.total ? offset+1 : 0}–${offset+page.items.length} of ${page.total} accounts`),next);
-}
-export async function refresh() {
-  const [s, j] = await Promise.all([api('/api/roster?queue=1'), api('/api/input/import')]);
-  const root = $('#input-summary');
-  root.replaceChildren();
-  for (const [n,label] of [[s.queued_accounts,'Accounts waiting in queue'],[s.queued_streams,'Known queued streams'],[s.ready_streams,'Verified roster places'],[s.deficit,'Roster places to fill'],[s.accounts_retired_24h,'Accounts retired in last 24 hours']]) {
-    const box=el('article',undefined,'status-metric'); box.append(el('strong',compactNumber(n||0)),el('span',label));root.append(box);
-    if(label.includes('retired'))help(box,'Automatically removed accounts, including accounts without remaining matches. Counts cover the last 24 hours.','Accounts retired');
-  }
-  if(s.retired_details_missing_24h)root.append(el('p', `${s.retired_details_24h} retained deletion notices; ${s.retired_details_missing_24h} deletions lack retained detail. Totals include all automatic deletions in the time window.`, 'muted status-explanation'));
-  showImport(j);
-  const version = String(j.job_id) + ':' + j.state;
-  if (lastImport !== version && j.state === 'imported') {
-    offset = 0;
-    await queue()
-  }
-  lastImport = version;
-  if (Date.now()-queueLoadedAt>15000 && $('#queue-list').closest('details').open) await queue()
+
+function goto(parameters) {
+  location.hash = pageURL('input', {...Object.fromEntries(routeParams()), ...parameters});
 }
 
 export async function route() {
-  const p=routeParams();query=p.get('q')||'';offset=Math.max(0,Number.parseInt(p.get('offset')||'0',10)||0);
-  $('#queue-filter').elements.q.value=query;
-  if(query)$('#queue-list').closest('details').open=true;
-  await queue();
+  tabs('#input .page-tabs');
+  const route = routeParams();
+  const view = route.get('view');
+  $('#account-browser').hidden = !!view;
+  $('#import-history').hidden = view !== 'history';
+  $('#import-api').hidden = view !== 'api';
+  $('#queue-filter').elements.q.value = route.get('q') || '';
+  $('#queue-filter').elements.status.value = route.get('status') || '';
+  loadedAt = 0;
+}
+
+export async function refresh() {
+  const params = routeParams();
+  const route = location.hash;
+  const ticket = ++request;
+  const view = params.get('view');
+  await refreshImport().catch(error => { notice(error.message); });
+  if (ticket !== request || route !== location.hash || Date.now() - loadedAt < 10000) return;
+  const index = params.get('offset') || '0';
+  if (view === 'history') {
+    const id = Number(params.get('job'));
+    if (Number.isSafeInteger(id) && id > 0) {
+      const job = await api('/api/input/import/' + id).catch(error => ({error: error.message}));
+      if (ticket !== request || route !== location.hash) return;
+      loadedAt = Date.now();
+      renderImportDetail(id, job);
+    } else {
+      const data = await api('/api/input/import/history?offset=' + encodeURIComponent(index));
+      if (ticket !== request || route !== location.hash) return;
+      loadedAt = Date.now();
+      renderHistory(data);
+    }
+    return;
+  }
+  if (view) return;
+  const query = new URLSearchParams({offset:index, q:params.get('q') || '', status:params.get('status') || ''});
+  const accountID = Number(params.get('account'));
+  const [list, detail, rules] = await Promise.all([
+    api('/api/input/accounts?' + query),
+    accountID > 0 ? api('/api/input/accounts/' + accountID + '?offset=' + encodeURIComponent(params.get('streams') || '0')).catch(error => ({error:error.message})) : null,
+    accountID > 0 ? api('/api/removal-policy') : null
+  ]);
+  if (ticket !== request || route !== location.hash) return;
+  loadedAt = Date.now();
+  const fingerprint = JSON.stringify([list, detail, rules, accountID]);
+  if (fingerprint !== signature) {
+    signature = fingerprint;
+    renderAccounts(list, accountID);
+    renderDetail(detail, rules);
+  }
+  if ($('#queue-tools').open) {
+    const data = await api('/api/roster?queue=1');
+    if (route !== location.hash) return;
+    $('#input-summary').textContent = `${data.queued_accounts} queued accounts · ${data.queued_streams} queued streams · ${data.accounts_retired_24h} accounts retired in the last 24 hours`;
+  }
+}
+
+function renderAccounts(data, selected) {
+  $('#accounts-title').textContent = `${data.total.toLocaleString()} ${data.total === 1 ? 'account' : 'accounts'}`;
+  const base = Object.fromEntries(routeParams());
+  const records = data.items.map(a => [
+    link('Account #' + a.id, pageURL('input', {...base, account:a.id, streams:null})), a.provider,
+    accountStatus(a), date(a.last_check)
+  ]);
+  const grid = table(['Account', 'Provider', 'Status', 'Last checked'], records);
+  [...grid.querySelectorAll('tbody tr')].forEach((row, i) => {
+    if (data.items[i].id === selected) row.className = 'selected-row';
+  });
+  $('#queue-list').replaceChildren(records.length ? grid : el('p', 'No matching accounts.'));
+  pageControls($('#queue-pages'), data, offset => goto({offset}));
+}
+
+function accountStatus(account) {
+  const status = account.status || account.state;
+  return el('span', statusLabels[status] || status.replaceAll('_', ' '), status === 'ready' ? 'status-ready' : status === 'full' || status === 'suspect' ? 'status-attention' : 'muted');
+}
+
+const counter = (n, limit) => limit ? `${n || 0} / ${limit}` : `${n || 0} · retirement off`;
+function renderDetail(detail, rules) {
+  const root = $('#account-detail');
+  const checksOpen = root.dataset.account === String(detail?.account?.id) && root.querySelector('details')?.open;
+  root.dataset.account = detail?.account?.id || '';
+  root.replaceChildren(el('h3', detail?.account ? 'Account #' + detail.account.id : 'Account details'));
+  if (!detail?.account) {
+    root.append(el('p', detail?.error || 'Select an account to view its checks and streams.'));
+    return;
+  }
+  const {account:a, checks, streams} = detail;
+  root.append(el('p', a.provider, 'muted'), accountStatus(a),
+    el('p', 'Account failure strikes · ' + counter(a.consecutive_failures, rules.account_failures)),
+    el('p', 'Consecutive full checks · ' + counter(a.capacity_strikes, rules.account_capacity)),
+    link('Strike rules', '#admin'));
+  if (a.last_capacity_strike && a.status === 'full') {
+    root.append(el('small', 'Next full check can count from ' + date(a.last_capacity_strike + 6 * 60 * 60) + '.'));
+  }
+  if (a.status === 'full' && a.capacity_strikes && rules.account_capacity) {
+    root.append(el('p', `Full on ${a.capacity_strikes} consecutive counted checks. Retires after ${rules.account_capacity}.`, 'status-attention'));
+  }
+  if (a.kind === 'portal' && a.state === 'needs_playlist') {
+    root.append(el('p', 'Add an operator playlist URL or subscriber REST credentials to the MAC record and import the list again.'));
+  } else if (a.kind === 'portal') {
+    const result = el('p');
+    result.setAttribute('role', 'status');
+    root.append(button('Refresh portal channels', async () => {
+      try {
+        const saved = await api('/api/input/portal/refresh', 'POST', {account_id:a.id});
+        result.textContent = saved.channels + ' channels imported.';
+      } catch (error) { result.textContent = error.message; }
+    }), result);
+  }
+  const history = el('details');
+  history.open = !!checksOpen;
+  history.append(el('summary', 'Check history'));
+  if (checks?.length) history.append(table(['When','Result'], checks.map(check => [date(check.happened), check.reason || check.kind.replaceAll('_', ' ')])));
+  else history.append(el('p', 'No checks recorded.'));
+  root.append(history, el('h4', 'Related streams'));
+  if (streams?.total) {
+    root.append(table(['Stream','Status','Failure strikes'], streams.items.map(s =>
+      [link(s.name || 'Stream #' + s.id, pageURL('output', {q:'stream:' + s.id})), s.state, counter(s.consecutive_failures, rules.stream_failures)])));
+    const pages = el('div', undefined, 'row');
+    pageControls(pages, streams, offset => goto({streams:offset}));
+    root.append(pages);
+  } else root.append(el('p', 'No saved streams.'));
+}
+
+function importCard(job, expanded) {
+  const item = el('details', undefined, 'workspace-panel');
+  item.dataset.job = job.job_id;
+  item.open = expanded;
+  const heading = job.origin === 'autofeed' ? 'Autofeed' : 'Manual import';
+  item.append(el('summary', `${heading} #${job.job_id} · ${job.state} · ${date(job.started)}`),
+    el('p', `${job.accounts_added || 0} accounts added · ${job.accounts_existing || 0} already known · ${job.failed_items || 0} failed`));
+  for (const warning of job.warnings || []) item.append(el('p', warning, 'status-attention'));
+  if (job.state === 'interrupted' || job.state === 'failed') item.append(el('p', job.summary || 'Import did not complete.'));
+  return item;
+}
+
+function renderImportDetail(id, job) {
+  const root = $('#import-history');
+  const signature = JSON.stringify([id, job]);
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  root.replaceChildren(link('← Import history', pageURL('input', {view:'history'})),
+    el('h3', 'Import #' + id), job.error ? el('p', job.error) : importCard(job, true));
+}
+
+function renderHistory(data) {
+  const root = $('#import-history');
+  const signature = JSON.stringify(data);
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  const open = new Set([...root.querySelectorAll('details[open]')].map(item => item.dataset.job));
+  root.replaceChildren(el('h3', 'Import history'));
+  if (!data.items.length) {
+    root.append(el('p', 'No imports yet.'));
+    return;
+  }
+  for (const job of data.items) root.append(importCard(job, open.has(String(job.job_id))));
+  const pages = el('div', undefined, 'row');
+  pageControls(pages, data, offset => goto({offset}));
+  root.append(pages);
 }
