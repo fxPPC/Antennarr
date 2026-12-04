@@ -210,13 +210,13 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 			if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
 				return nil, e
 			}
-			return nil, errors.New("invalid XMLTV")
+			return nil, errors.Join(errGuideParse, e)
 		}
 		switch tag := t.(type) {
 		case xml.StartElement:
 			if depth == 0 {
 				if root || tag.Name.Local != "tv" {
-					return nil, errors.New("invalid XMLTV root")
+					return nil, errInvalidGuideResponse
 				}
 				if origin != nil {
 					var data, info string
@@ -350,7 +350,7 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 		}
 	}
 	if !root || depth != 0 {
-		return nil, errors.New("incomplete XMLTV")
+		return nil, errInvalidGuideResponse
 	}
 	for id, s := range out {
 		if s.nextStart != 0 && len(s.names) == 0 && len(s.programmes) == 0 {

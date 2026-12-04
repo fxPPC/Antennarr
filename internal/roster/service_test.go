@@ -380,3 +380,26 @@ func TestMediaProbeFailuresReachActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestIdleWorkerAuditionsIndependentAccountForFullRoster(t *testing.T) {
+	s, ch, candidates, probe, _ := fixture(t)
+	for _, c := range candidates[:2] {
+		if _, err := s.Store.DB.Exec("UPDATE accounts SET provider='shared.example', rate_key='shared.example' WHERE id=?", c.AccountID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Store.Record(c.StreamID, catalog.Result{Success: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.step(context.Background())
+	summary, err := s.Store.RosterState()
+	if err != nil || probe.calls.Load() != 1 {
+		t.Fatal("scheduled worker did not probe", probe.calls.Load(), err)
+	}
+	for _, c := range summary.Channels {
+		if c.ChannelID == ch && c.Count == 2 && c.Providers == 2 {
+			return
+		}
+	}
+	t.Fatal("new independent account was not verified and admitted")
+}

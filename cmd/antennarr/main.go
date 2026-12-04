@@ -18,6 +18,7 @@ import (
 	"antennarr/internal/roster"
 	"antennarr/internal/stream"
 	"antennarr/internal/systeminfo"
+	"antennarr/internal/transfer"
 	"antennarr/internal/tuner"
 	"context"
 	"encoding/json"
@@ -158,17 +159,29 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		return saved.Settings
 	}
-	client := netguard.Client(0) // Each check/import supplies a deadline; pacing waits must not consume an HTTP-client timeout.
-	client.Transport = &moderation.Transport{Store: store, Base: client.Transport, Settings: readChecks}
-	probeClient := netguard.Client(30 * time.Second)
-	probeClient.Transport = &moderation.Transport{Store: store, Base: probeClient.Transport, Settings: readChecks, ObserveOnly: true}
+	transfers := transfer.New()
+	backgroundClient := func(guarded *http.Client, purpose transfer.Purpose, observeOnly bool) *http.Client {
+		client := *guarded
+		client.Transport = &moderation.Transport{Store: store, Base: transfers.Transport(guarded.Transport, purpose), Settings: readChecks, ObserveOnly: observeOnly}
+		return &client
+	}
+	// Checks and imports supply their own deadlines. Share the guarded
+	// connection pools, including between guide and catalogue reads.
+	metadataHTTP := netguard.Client(0)
+	client := backgroundClient(metadataHTTP, transfer.Catalogue, false)
+	guideClient := backgroundClient(metadataHTTP, transfer.Guide, false)
+	probeHTTP := netguard.Client(30 * time.Second)
+	probeClient := backgroundClient(probeHTTP, transfer.Probe, true)
+	portalClient := backgroundClient(probeHTTP, transfer.Catalogue, true)
 	checkGateway, err := media.NewGateway(probeClient)
 	if err != nil {
 		slog.Error("check gateway unavailable")
 		return false, errServerStopped
 	}
 	defer checkGateway.Close()
-	gateway, err := media.NewGateway(nil)
+	liveClient := netguard.Client(0)
+	liveClient.Transport = transfers.Transport(liveClient.Transport, transfer.LiveCandidate)
+	gateway, err := media.NewGateway(liveClient)
 	if err != nil {
 		slog.Error("media gateway unavailable")
 		return false, errServerStopped
@@ -185,7 +198,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return false, errServerStopped
 	}
 	checks := &roster.Service{Settings: readChecks, Activity: work, Store: store, Budget: limits, Gateway: checkGateway, Client: client, Binary: binary, Live: func() bool { return m != nil && m.Status().Viewers > 0 }}
-	guides, err := guide.New(store, client)
+	guides, err := guide.New(store, guideClient)
 	if err != nil {
 		startupError("programme guide unavailable", root, err)
 		return false, errServerStopped
@@ -198,7 +211,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		checks.Preempt()
 	}
 	eng := &engine.Engine{Activity: work, RaceSize: c.Settings.StartupRace, Buffer: time.Duration(c.Settings.BufferSeconds) * time.Second, StallTimeout: time.Duration(c.Settings.StallTimeoutMS) * time.Millisecond, Catalogue: checks, Budget: limits, Binary: binary, Preempt: preempt, Copy: func(ctx context.Context, u string, emit func([]byte)) error {
-		url, err := store.ResolvePortalStream(ctx, probeClient, u)
+		url, err := store.ResolvePortalStream(ctx, portalClient, u)
 		if err != nil {
 			return err
 		}
@@ -260,7 +273,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		state := checks.CheckerState().State
 		return m.Status().Viewers > 0, state == "checking" || state == "discovering"
 	})
-	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState}
+	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers}
 	s := tuner.Server{Guide: guides, Guard: guard, ChannelList: channelList, Admin: &admin.API{GuideAdmin: guides.Admin, PortalBudget: limits.Reserve, PortalWork: portalWork, TunerPorts: ports, PrimaryDeviceID: c.DeviceID, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
 		restartRequested.Store(true)
 		stop()
@@ -415,7 +428,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.2.0", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.2.1", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

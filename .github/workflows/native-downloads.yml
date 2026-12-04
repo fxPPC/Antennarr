@@ -31,6 +31,7 @@ jobs:
     steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -89,6 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -117,6 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -151,6 +154,8 @@ jobs:
       matrix:
         include:
           - {target: macos-arm64, runner: macos-15}
+          - {target: macos-arm64, runner: macos-15, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
+          - {target: macos-amd64, runner: macos-15-intel, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
           - {target: macos-arm64, runner: macos-15, repeat: ' (second machine)'}
           - {target: macos-arm64, runner: macos-15, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
           - {target: macos-amd64, runner: macos-15-intel, baseline: v1.2.0-beta.1}
@@ -175,6 +180,7 @@ jobs:
           "$firewall" --getglobalstate | grep -qi enabled
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -197,6 +203,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then args+=(--sha256 "$INSTALLER_SHA256"); fi
           if [[ "$RUNNER_OS" == macOS && -n "$BASELINE" ]]; then
             previous="antennarr-$BASELINE-$TARGET.dmg"
+            if [[ "$BASELINE" == v1.2.0 ]]; then previous="antennarr-v1.2.0-macos-universal.dmg"; fi
             curl --fail --location --retry 3 "https://github.com/fxPPC/Antennarr/releases/download/$BASELINE/$previous" --output "$RUNNER_TEMP/$previous"
             args+=(--previous-macos-dmg "$RUNNER_TEMP/$previous")
           fi
@@ -217,6 +224,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
           - {target: windows-arm64, runner: windows-11-arm, baseline: v1.1.2}
           - {target: windows-arm64, runner: windows-11-arm, repeat: ' (clean install)'}
           - {target: windows-arm64, runner: windows-11-arm, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}

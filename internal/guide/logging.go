@@ -3,7 +3,10 @@ package guide
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"math"
+	"net/http"
 	"strconv"
 	"time"
 )
@@ -20,6 +23,12 @@ func guideFailureClass(err error) string {
 		return "timeout"
 	case errors.As(err, &limit):
 		return "feed_limit"
+	case errors.Is(err, errGuideTransport):
+		return "transport_error"
+	case errors.Is(err, errGuideParse):
+		return "parse_error"
+	case errors.Is(err, errInvalidGuideResponse):
+		return "invalid_response"
 	default:
 		return "source_error"
 	}
@@ -27,7 +36,11 @@ func guideFailureClass(err error) string {
 
 func (s *Service) logRefresh(run *refreshRun, result error, now time.Time) {
 	if errors.Is(result, context.Canceled) {
-		slog.Debug("guide refresh interrupted")
+		if run == nil {
+			slog.Debug("guide refresh interrupted")
+		} else {
+			slog.Debug("guide refresh interrupted", "received_bytes", run.receivedBytes)
+		}
 		return
 	}
 	state := "finished"
@@ -56,11 +69,42 @@ func (s *Service) logRefresh(run *refreshRun, result error, now time.Time) {
 	s.mu.Unlock()
 	attrs := []any{"outcome", state}
 	if run != nil {
-		attrs = append(attrs, "sources_read", run.successes, "sources_failed", run.failures,
+		attrs = append(attrs, "sources_read", run.successes, "sources_failed", run.failures, "bulk_sources_reused", run.reused, "received_bytes", run.receivedBytes,
 			"deferred", run.deferred, "more_pending", run.backlog)
 		if len(run.failureClasses) != 0 {
 			attrs = append(attrs, "failures", run.failureClasses)
 		}
 	}
 	slog.Log(context.Background(), level, "guide refresh", attrs...)
+}
+
+var errGuideTransport = errors.New("guide transfer failed")
+var errGuideParse = errors.New("guide data could not be parsed")
+
+type guideBytesKey struct{}
+
+func withGuideBytes(ctx context.Context, total *int64) context.Context {
+	return context.WithValue(ctx, guideBytesKey{}, total)
+}
+
+type guideBody struct {
+	io.ReadCloser
+	total *int64
+}
+
+// Count only response bytes the parser consumes. No body, credentials or URLs
+// are retained. Each refresh reads one body at a time, including fallback attempts.
+func (b guideBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.total != nil {
+		*b.total += min(int64(n), math.MaxInt64-*b.total)
+	}
+	if err != nil && err != io.EOF {
+		return n, errors.Join(errGuideTransport, err)
+	}
+	return n, err
+}
+func countGuideBody(ctx context.Context, resp *http.Response) {
+	total, _ := ctx.Value(guideBytesKey{}).(*int64)
+	resp.Body = guideBody{resp.Body, total}
 }

@@ -8,6 +8,7 @@ import (
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/media"
+	"antennarr/internal/transfer"
 	"context"
 	"errors"
 	"fmt"
@@ -73,6 +74,8 @@ type Status struct {
 	Width            int    `json:"width"`
 	Height           int    `json:"height"`
 	Standby          string `json:"standby"`
+
+	LastHandoff *HandoffTiming `json:"last_handoff,omitempty"`
 }
 
 func (e *Engine) Status() []Status {
@@ -80,6 +83,10 @@ func (e *Engine) Status() []Status {
 	defer e.mu.Unlock()
 	out := []Status{}
 	for _, v := range e.live {
+		if v.LastHandoff != nil {
+			latest := *v.LastHandoff
+			v.LastHandoff = &latest
+		}
 		out = append(out, v)
 	}
 	return out
@@ -99,6 +106,7 @@ type chunk struct {
 }
 type feed struct {
 	role           string
+	traffic        *transfer.LiveRole
 	process        atomic.Int64
 	bufferDuration time.Duration
 	stallTimeout   time.Duration
@@ -178,10 +186,13 @@ func (f *feed) replay() [][]byte {
 	return out
 }
 func (f *feed) unhealthy(now time.Time) bool {
+	s := f.analyzer.Snapshot()
+	if s.ClockIssue != "" {
+		return true
+	}
 	if !f.ready {
 		return now.Sub(f.started) > 15*time.Second
 	}
-	s := f.analyzer.Snapshot()
 	return now.Sub(s.LastPacket) > f.stallTimeout || now.Sub(s.LastVideo) > f.stallTimeout+300*time.Millisecond || now.Sub(s.LastAudio) > f.stallTimeout+time.Second || len(f.stalls) >= 3 || s.InvalidAudio >= 3
 }
 
@@ -191,25 +202,26 @@ func (f *feed) unhealthy(now time.Time) bool {
 // live delivery. Cancellation closes the shared output and every upstream.
 func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) error {
 	started := time.Now()
-	var lastOutput, firstOutput, switchGap, measuredSwitches atomic.Int64
-	var handoff atomic.Bool
-	deliver := func(b []byte) {
+	var firstOutput atomic.Int64
+	var handoff handoffTrace
+	logHandoff := func(v *HandoffTiming) {
+		if v != nil {
+			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", v.OutputGapMS, "phases", v)
+		}
+	}
+	deliverFromMux := func(muxID uint64, b []byte) {
 		if len(b) == 0 {
 			return
 		}
-		elapsed := time.Since(started)
-		previous := lastOutput.Swap(elapsed.Nanoseconds())
-		switched := handoff.Swap(false)
+		now := time.Now()
+		first, completed := handoff.output(muxID, now)
 		emit(b)
-		if previous == 0 {
-			firstOutput.Store(elapsed.Milliseconds())
-			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed.Milliseconds())
-		} else if switched {
-			gap := (elapsed - time.Duration(previous)).Milliseconds()
-			switchGap.Store(gap)
-			measuredSwitches.Add(1)
-			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", gap)
+		if first {
+			elapsed := now.Sub(started).Milliseconds()
+			firstOutput.Store(elapsed)
+			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed)
 		}
+		logHandoff(completed)
 	}
 	// An admitted upstream needs provider capacity. Viewers joining an
 	// existing channel share it without interrupting background checks.
@@ -306,6 +318,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	defer func() {
 		cancel()
 		for _, f := range feeds {
+			f.traffic.Set(transfer.Other)
 			f.cancel()
 		}
 		if mux != nil {
@@ -337,6 +350,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return false
 		}
 		sourceCtx, stop := context.WithCancel(ctx)
+		sourceCtx, traffic := transfer.WithLiveRole(sourceCtx)
 		buffer := e.Buffer
 		if buffer == 0 {
 			buffer = 3 * time.Second
@@ -352,7 +366,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		} else if hadPrimary {
 			role = "primary replacement candidate"
 		}
-		f := &feed{role: role, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		f := &feed{role: role, traffic: traffic, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -409,8 +423,22 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if f == nil {
 			return
 		}
+		stalls := 1
+		// A latched clock fault takes precedence over EOF, stall checks, or
+		// release of an unused racer. Its media was still arriving.
+		if issue := f.analyzer.Snapshot().ClockIssue; issue != "" {
+			failed = true
+			stalls = 0
+			reason = "source media clock drift"
+			lastIssue = issue
+		}
 		delete(feeds, f.candidate.StreamID)
+		f.traffic.Set(transfer.Other)
 		f.cancel()
+		if primary == nil && f.role == "primary" {
+			// The old primary is leaving before another source is available.
+			handoff.start(time.Now(), f.analyzer.Snapshot(), "primary_unavailable")
+		}
 		if !failed {
 			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
 		}
@@ -421,10 +449,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			recordEvent("source_failure", channel, f.candidate.StreamID, f.role+": "+reason)
 			failedPass[f.candidate.StreamID] = time.Now().Unix()
-			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
+			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: stalls, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
 	var clock media.SpliceClock
+	var timeline media.MuxTimeline
 	var leading media.RecoveryPictures
 	var preferIDRUntil time.Time
 	switchPending := false
@@ -440,15 +469,16 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				p := b[i : i+188]
 				if p[0] == 0x47 && p[1]&0x9f == 1 && p[2] == 0 && p[3]&0x10 != 0 {
 					switched = true
-					handoff.Store(true)
+					handoff.submitting(time.Now())
 					break
 				}
 			}
 		}
-		if !mux.Send(b) {
-			if switched {
-				handoff.Store(false)
-			}
+		accepted := mux.Send(b)
+		if switched {
+			logHandoff(handoff.submitted(accepted))
+		}
+		if !accepted {
 			return false
 		}
 		if switched {
@@ -460,17 +490,23 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	}
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
-			mux.Close()
+			if old, ok := mux.(interface{ Finish() }); ok {
+				old.Finish()
+			} else {
+				mux.Close()
+			}
 			muxVersion = (muxVersion + 1) % 32
 			mux = nil
 		}
 		if mux == nil {
 			clock = media.SpliceClock{}
 			var err error
+			muxID := handoff.newMux()
+			deliver := func(b []byte) { deliverFromMux(muxID, b) }
 			if e.NewOutput != nil {
 				mux, err = e.NewOutput(ctx, deliver, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
+				mux, err = timeline.Remux(ctx, e.Binary, deliver, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
@@ -657,14 +693,24 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	}
 	promote := func(f *feed) error {
 		old := primary
+		if old != nil && preferIDRUntil.IsZero() {
+			// With a ready standby the selection itself is the decision. A
+			// subsequent choice of a better entry picture retains that decision.
+			handoff.start(time.Now(), old.analyzer.Snapshot(), "replacement_selected")
+		}
 		primary = f
 		f.role = "primary"
+		f.traffic.Set(transfer.LivePrimary)
 		if ghost == f {
 			ghost = nil
+		}
+		if old != nil {
+			old.traffic.Set(transfer.Other)
 		}
 		restart := old != nil && old.info.Codec != f.info.Codec
 		preferIDRUntil = time.Time{}
 		if hadPrimary {
+			handoff.promote(time.Now())
 			switchPending = true
 			switchReason = "replacement source ready"
 			if old != nil {
@@ -681,6 +727,21 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		hadPrimary = true
 		return startMux(f, restart)
 	}
+	failSource := func(f *feed, now time.Time, reason string) {
+		if ghost == f {
+			ghost = nil
+		}
+		if primary == f {
+			if ghost != nil && !ghost.unhealthy(now) {
+				if err := promote(ghost); err != nil {
+					outputFailed("Could not start replacement output")
+				}
+			} else {
+				primary = nil
+			}
+		}
+		remove(f, true, reason)
+	}
 	recruit()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -695,21 +756,10 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if feeds[f.candidate.StreamID] != f {
 				continue
 			}
-			if ev.err != nil {
-				wasPrimary := primary == f
-				if ghost == f {
-					ghost = nil
-				}
-				if wasPrimary {
-					if ghost != nil && !ghost.unhealthy(time.Now()) {
-						if err := promote(ghost); err != nil {
-							outputFailed("Could not start replacement output")
-						}
-					} else {
-						primary = nil
-					}
-				}
-				remove(f, true, "source stopped")
+			// The analyser runs ahead of the event queue. Check its latched clock
+			// verdict before announcing readiness or forwarding another packet.
+			if ev.err != nil || f.analyzer.Snapshot().ClockIssue != "" {
+				failSource(f, time.Now(), "source stopped")
 				continue
 			}
 			if ev.ready {
@@ -724,10 +774,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				} else if ghost == nil && f != primary {
 					ghost = f
 					f.role = "standby"
+					f.traffic.Set(transfer.LiveStandby)
 				} else if ghost != nil && f != primary && ghost.candidate.UHD != primary.candidate.UHD && f.candidate.UHD == primary.candidate.UHD {
 					old := ghost
 					ghost = f
 					f.role = "standby"
+					f.traffic.Set(transfer.LiveStandby)
 					remove(old, false, "")
 				}
 				if primary != nil && ghost != nil {
@@ -755,7 +807,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 		case now := <-tick.C:
-			if primary != nil && !preferIDRUntil.IsZero() {
+			if primary != nil && !preferIDRUntil.IsZero() && !primary.unhealthy(now) {
 				_, kind := primary.h264Point()
 				// Keep a viable open-GOP feed as standby if a new candidate has
 				// a closed decoder entry point before the preference expires.
@@ -766,6 +818,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 							outputFailed("Could not start replacement output")
 						}
 						ghost, old.role = old, "standby"
+						old.traffic.Set(transfer.LiveStandby)
 					}
 				}
 				if !preferIDRUntil.IsZero() && (kind == avc.IDR || !now.Before(preferIDRUntil)) {
@@ -838,24 +891,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 			if primary != nil && (primary.unhealthy(now) || audioStalled) {
-				bad := primary
-				if ghost != nil && !ghost.unhealthy(now) {
-					if err := promote(ghost); err != nil {
-						outputFailed("Could not start replacement output")
-					}
-				} else {
-					primary = nil
-				}
 				reason := "video, audio, or transport stalled"
 				if audioStalled {
 					reason = "source audio could not be decoded"
 				}
-				remove(bad, true, reason)
+				failSource(primary, now, reason)
 			}
 			if ghost != nil && ghost.unhealthy(now) {
-				bad := ghost
-				ghost = nil
-				remove(bad, true, "standby stalled")
+				failSource(ghost, now, "standby stalled")
 			}
 			for _, f := range feeds {
 				if !f.ready && f.unhealthy(now) {
@@ -885,7 +928,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if now.Before(outputRetry) {
 				retrySeconds = int(outputRetry.Sub(now).Seconds()) + 1
 			}
-			status := Status{FirstOutputMS: firstOutput.Load(), SwitchGapMS: switchGap.Load(), MeasuredSwitches: measuredSwitches.Load(), Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			lastHandoff, measuredSwitches := handoff.snapshot()
+			status := Status{FirstOutputMS: firstOutput.Load(), LastHandoff: lastHandoff, MeasuredSwitches: measuredSwitches, Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			if lastHandoff != nil {
+				status.SwitchGapMS = lastHandoff.OutputGapMS
+			}
 			if primary != nil {
 				status.Primary = primary.candidate.AccountID
 				status.PrimaryProcess = int(primary.process.Load())

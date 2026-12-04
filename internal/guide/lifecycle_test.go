@@ -93,6 +93,12 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("validated/rostered plan %d: %v", len(in.jobs), err)
 	}
 	queued := in.jobs[0]
+	canReuse := func() bool {
+		return s.canReuseBulk(ctx, map[bulkKey]*job{{queued.account, queued.url}: queued})
+	}
+	if !canReuse() {
+		t.Fatal("current subscription must remain eligible for deferred retry")
+	}
 	if err = s.Refresh(ctx); err != nil || calls != 1 {
 		t.Fatal("normal guide", err, calls)
 	}
@@ -102,6 +108,9 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 	rejectQueued := func(step string, want error) {
 		t.Helper()
 		n := calls
+		if canReuse() != errors.Is(want, errGuideBusy) {
+			t.Fatalf("%s: cached guide did not follow subscription lifecycle", step)
+		}
 		_, _, err := s.fetch(ctx, queued, now.Unix(), nil)
 		if !errors.Is(err, want) || n != calls {
 			t.Fatalf("%s: superseded request sent or failed incorrectly, calls=%d", step, calls-n)

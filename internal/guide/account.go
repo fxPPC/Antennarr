@@ -262,15 +262,28 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 	if err == nil {
 		run.successes++
 	} else if errors.Is(err, errGuideBusy) || errors.Is(err, errGuideChanged) {
-		msg = err.Error()
+		msg = errGuideBusy.Error()
+		if errors.Is(err, errGuideChanged) {
+			msg = errGuideChanged.Error()
+		}
 		run.deferred = true
 	} else {
 		run.failures++
 		if run.failureClasses == nil {
 			run.failureClasses = make(map[string]int)
 		}
-		run.failureClasses[guideFailureClass(err)]++
-		msg = "Guide source could not be read."
+		kind := guideFailureClass(err)
+		run.failureClasses[kind]++
+		switch kind {
+		case "transport_error":
+			msg = "The guide connection failed."
+		case "parse_error":
+			msg = "The guide data could not be parsed."
+		case "invalid_response":
+			msg = "The source returned an invalid guide response."
+		default:
+			msg = "Guide source could not be read."
+		}
 		var status guideHTTPStatus
 		if errors.As(err, &status) {
 			msg = status.Error()
@@ -389,7 +402,10 @@ func (s *Service) shortGuide(ctx context.Context, j *job, account ingest.Entry, 
 		rowLimit = 2048
 	}
 	data, err := io.ReadAll(io.LimitReader(contextReader{ctx, resp.Body}, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(data)) > limit {
 		return nil, "", errInvalidGuideResponse
 	}
 	var response struct {
@@ -400,7 +416,10 @@ func (s *Service) shortGuide(ctx context.Context, j *job, account ingest.Entry, 
 			Description string      `json:"description"`
 		} `json:"epg_listings"`
 	}
-	if json.Unmarshal(data, &response) != nil || response.Listings == nil || len(response.Listings) > rowLimit {
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, "", errors.Join(errInvalidGuideResponse, errGuideParse)
+	}
+	if response.Listings == nil || len(response.Listings) > rowLimit {
 		return nil, "", errInvalidGuideResponse
 	}
 	id := shortStation(row)

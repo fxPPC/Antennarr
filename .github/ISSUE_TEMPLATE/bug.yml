@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Antennarr version and Docker image digest (if applicable)
-      placeholder: "v1.2.0 (Docker digest sha256:…)"
+      placeholder: "v1.2.1 (Docker digest sha256:…)"
     validations:
       required: true
   - type: dropdown

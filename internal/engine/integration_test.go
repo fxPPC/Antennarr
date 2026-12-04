@@ -6,6 +6,7 @@ import (
 	"antennarr/internal/ingest"
 	"antennarr/internal/media"
 	"antennarr/internal/stream"
+	"antennarr/internal/transfer"
 	"context"
 	"fmt"
 	"net/http"
@@ -139,7 +140,10 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	defer source.Close()
 	target, _ := url.Parse(source.URL)
 	client := &http.Client{Transport: fixtureTransport{target, http.DefaultTransport}}
-	g, e := media.NewGateway(client)
+	upstream := transfer.New()
+	liveClient := *client
+	liveClient.Transport = upstream.Transport(client.Transport, transfer.LiveCandidate)
+	g, e := media.NewGateway(&liveClient)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -268,7 +272,11 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		if len(states) != 1 || states[0].MeasuredSwitches == 0 || states[0].FirstOutputMS <= 0 || states[0].SwitchGapMS > 5000 {
 			t.Errorf("missing output or excessive switch gap: %+v", states)
 		} else {
-			t.Logf("first output %d ms, switch output gap %d ms", states[0].FirstOutputMS, states[0].SwitchGapMS)
+			v := states[0].LastHandoff
+			if v == nil || v.Trigger == "" || v.LastVideoAgeMS < 0 || v.DecisionToPromoteMS < 0 || v.PromoteToSubmitMS < 0 || v.SubmitToNextWriteMS < 0 || v.OutputGapMS != states[0].SwitchGapMS {
+				t.Errorf("missing source-to-output phases: %+v", v)
+			}
+			t.Logf("first output %d ms, last handoff %+v", states[0].FirstOutputMS, v)
 		}
 	}
 	cancel()
@@ -276,6 +284,12 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	outputMu.Lock()
 	file.Close()
 	outputMu.Unlock()
+	reads := upstream.Snapshot().BodyBytes
+	for _, bucket := range []string{"live_candidate", "live_primary", "live_standby"} {
+		if reads[bucket] == 0 {
+			t.Errorf("no upstream bytes attributed to %s: %v", bucket, reads)
+		}
+	}
 	if limits.Snapshot().Total != 0 {
 		t.Fatal("upstream reservations leaked")
 	}

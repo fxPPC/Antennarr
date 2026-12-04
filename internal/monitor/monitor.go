@@ -8,6 +8,7 @@ import (
 	"antennarr/internal/engine"
 	"antennarr/internal/roster"
 	"antennarr/internal/stream"
+	"antennarr/internal/transfer"
 	"context"
 	"log/slog"
 	"sync"
@@ -15,6 +16,8 @@ import (
 )
 
 type Snapshot struct {
+	Transfers *transfer.Snapshot `json:"upstream_transfers,omitempty"`
+
 	DatabaseError string                 `json:"database_error,omitempty"`
 	Collected     int64                  `json:"collected"`
 	Database      catalog.MonitorSummary `json:"database"`
@@ -24,6 +27,8 @@ type Snapshot struct {
 	Checker       roster.CheckerState    `json:"checker"`
 }
 type Collector struct {
+	Transfers *transfer.Meter
+
 	Store      *catalog.Store
 	Playback   func() stream.Status
 	Live       func() []engine.Status
@@ -53,7 +58,12 @@ func (c *Collector) Snapshot(ctx context.Context) (Snapshot, error) {
 	db := c.cached
 	dbError := c.lastError
 	c.mu.Unlock()
-	return Snapshot{DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
+	var transfers *transfer.Snapshot
+	if c.Transfers != nil {
+		totals := c.Transfers.Snapshot()
+		transfers = &totals
+	}
+	return Snapshot{Transfers: transfers, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
 }
 
 func (c *Collector) refresh() {

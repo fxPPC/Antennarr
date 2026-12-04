@@ -56,6 +56,12 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | POST `/api/restore` | Upload/validate/restore a full backup; requires idle playback |
 | POST `/api/reset` | Confirmed application reset; requires idle playback |
 
+### Upstream transfers
+
+`GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The status dashboard shows the same figures under **Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.
+
+`transport_decoded_bytes` is the subset measured **after** the HTTP client transparently decompressed a response. A compressed file delivered as identity-encoded content counts at its compressed size. HTTP headers, TLS and network overhead, unread bodies, and loopback exchanges are outside these measurements. Totals reset when the server restarts. The public tuner and XMLTV interfaces do not expose them.
+
 ### Operation payloads
 
 Send JSON with `Content-Type: application/json`, Basic authentication, and `X-Antennarr-Request: 1`.
@@ -122,6 +128,8 @@ Short or full station schedules target the next three days plus 12 hours. Curren
 
 **Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
 
+**Guide retries.** If a source is busy or a station lookup is queued, the one-minute retry can reuse successful bulk XMLTV reads from the same pass for up to 15 minutes. It checks the current channel, station, and subscription plan first. Scheduled full refreshes, **Refresh listings**, and service restarts read the feeds again. Unavailable programme times remain gaps. Guide refresh logs report source reads, failures by category, reused bulk reads, and `received_bytes` consumed from HTTP response bodies, including fallback requests. HTTP headers and transport overhead are excluded.
+
 A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
 
 Queued requests recheck the subscription, credentials, and capacity before contacting the provider. If the account changed during playback or a pacing delay, the old request is discarded and a fresh check queued.
@@ -148,5 +156,18 @@ Other forms include JSON with `portal_url`, `mac`, `playlist_url`, and `guide_ur
 A portal URL and MAC alone create an account marked **Needs subscriber playlist**. Import it again with the device’s subscriber playlist or REST credentials to load channels. Reimporting only its MAC preserves a working setup. MAC-only records never attempt a device login. Channel URLs stay with the device account and its connection limit.
 
 In 1.2, guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a station refill was deferred because its source was busy. Per-source feed errors are listed separately in `source_issues`. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
+
+Playback status includes `last_handoff` after the first measured switch. The `channel output after switch` log carries the same fields under `phases`.
+
+| Field | Measurement in milliseconds |
+| --- | --- |
+| `last_packet_age_ms`, `last_video_age_ms`, `last_audio_age_ms` | Time since the departing source last delivered transport bytes or changed its video or audio timestamp, measured when the controller decided to replace it. |
+| `last_output_age_ms` | Time since the last write to the shared output when the controller made that decision. |
+| `decision_to_promote_ms` | Time from that decision until the controller selected the replacement. |
+| `promote_to_submit_ms` | Time from selection until the accepted submission of the replacement's first video data began. This can include the wait for a decodable picture. |
+| `submit_to_next_write_ms` | Time from the start of that submission to the next write from the same output process. A reused process can still have earlier bytes buffered. |
+| `output_gap_ms` | Interval between that write and the preceding write to the shared output. |
+
+`trigger` distinguishes selection of an available replacement (`replacement_selected`) from release of the former primary while waiting for a replacement (`primary_unavailable`). The separate source failure or policy event records why the former primary left. An age of `-1` means the corresponding input had not been observed. Superseded selections and rejected submissions do not increment `measured_switches`.
 
 Stable 1.2 uses schema 11. Back up before upgrading and restore the earlier version’s backup when returning to an older schema. [Upgrade and rollback](INSTALL.md#upgrade)
