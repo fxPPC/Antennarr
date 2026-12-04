@@ -1,6 +1,10 @@
 Antennarr @VERSION@ for desktop
 
-Docker is the recommended installation. This download includes FFmpeg,
+This package is for existing 1.1 installations. New installations should use
+the supported 1.2 series. Downloads are available at
+https://github.com/fxPPC/Antennarr/releases/latest
+
+This download includes FFmpeg,
 FFprobe, and their runtime dependencies. No separate tool installation is needed.
 
 Start

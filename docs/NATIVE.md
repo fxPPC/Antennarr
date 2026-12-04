@@ -1,6 +1,10 @@
-# macOS and Windows
+# macOS and Windows downloads
 
-Docker on Linux remains the best-supported installation. The 1.1 desktop apps include Antennarr, FFmpeg, FFprobe, and their media libraries. Choose the v1.1.3 installer for your processor. [All releases](https://github.com/fxPPC/Antennarr/releases)
+For a new installation, use the supported 1.2 series. The Mac disk image supports Intel and Apple silicon. The Windows installer supports x64 and ARM64. [Current downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [1.2 desktop setup](https://github.com/fxPPC/Antennarr/blob/stable/docs/NATIVE.md)
+
+## Archived 1.1.3 installers
+
+These downloads are for existing installations that need v1.1.3. The desktop apps include FFmpeg and FFprobe.
 
 | Computer | Download |
 | --- | --- |
