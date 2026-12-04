@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"database/sql"
 	"log/slog"
 	"time"
 )
@@ -8,7 +9,41 @@ import (
 // Additive v1 metadata: old images ignore these columns, and manual backups
 // preserve them. No credentials or unbounded failure archive is added.
 func (s *Store) ensureAccountDiagnostics() error {
-	rows, e := s.DB.Query("PRAGMA table_info(accounts)")
+	tx, e := s.DB.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if e = ensureAccountColumns(tx, "accounts", []diagnosticColumn{
+		{"last_failure_kind", "TEXT NOT NULL DEFAULT ''"},
+		{"last_failure_phase", "TEXT NOT NULL DEFAULT ''"},
+		{"last_failure_status", "INTEGER NOT NULL DEFAULT 0"},
+		{"capacity_strikes", "INTEGER NOT NULL DEFAULT 0"},
+		{"last_capacity_strike", "INTEGER NOT NULL DEFAULT 0"},
+		{"capacity_observed_ns", "INTEGER NOT NULL DEFAULT 0"},
+	}); e != nil {
+		return e
+	}
+	if e = ensureAccountColumns(tx, "events", []diagnosticColumn{
+		{"account_id", "INTEGER NOT NULL DEFAULT 0"},
+		{"previous_account_id", "INTEGER NOT NULL DEFAULT 0"},
+		{"capacity_strikes", "INTEGER NOT NULL DEFAULT 0"},
+	}); e != nil {
+		return e
+	}
+	if _, e = tx.Exec("CREATE INDEX IF NOT EXISTS events_account ON events(account_id,id) WHERE account_id>0"); e != nil {
+		return e
+	}
+	if e = tx.Commit(); e != nil {
+		return e
+	}
+	return s.repairCatalogueLimitStrikes()
+}
+
+type diagnosticColumn struct{ name, definition string }
+
+func ensureAccountColumns(tx *sql.Tx, table string, columns []diagnosticColumn) error {
+	rows, e := tx.Query("PRAGMA table_info(" + table + ")")
 	if e != nil {
 		return e
 	}
@@ -28,14 +63,14 @@ func (s *Store) ensureAccountDiagnostics() error {
 	if e != nil {
 		return e
 	}
-	for _, c := range []struct{ name, definition string }{{"last_failure_kind", "TEXT NOT NULL DEFAULT ''"}, {"last_failure_phase", "TEXT NOT NULL DEFAULT ''"}, {"last_failure_status", "INTEGER NOT NULL DEFAULT 0"}} {
+	for _, c := range columns {
 		if !cols[c.name] {
-			if _, e = s.DB.Exec("ALTER TABLE accounts ADD COLUMN " + c.name + " " + c.definition); e != nil {
+			if _, e = tx.Exec("ALTER TABLE " + table + " ADD COLUMN " + c.name + " " + c.definition); e != nil {
 				return e
 			}
 		}
 	}
-	return s.repairCatalogueLimitStrikes()
+	return nil
 }
 
 // Beta 4 counted the local catalogue bounds as provider failures. Clear those

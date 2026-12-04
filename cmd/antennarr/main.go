@@ -231,6 +231,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		return eng.Run(ctx, id, emit)
 	})
+	m.EnableThumbnails(binary)
 	checks.ActiveChannels = func() map[string]bool {
 		out := map[string]bool{}
 		for _, v := range m.Status().Outgoing {
@@ -428,7 +429,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.2.1", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.3.0-alpha.1", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

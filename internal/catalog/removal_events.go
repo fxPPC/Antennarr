@@ -13,10 +13,10 @@ func recordCatalogueRemovals(tx *sql.Tx, providerReason string, reserveTrim ...b
 	if err := detachChannelHistory(tx, "prune_streams"); err != nil {
 		return err
 	}
-	result, err := tx.Exec(`INSERT INTO events(happened,kind,reason)
+	result, err := tx.Exec(`INSERT INTO events(happened,kind,reason,account_id,capacity_strikes)
  SELECT unixepoch(),'account_removed','Deleted account #'||a.id||': '||
- CASE WHEN ?!='' THEN ? WHEN a.state='retired' AND a.failures>0 THEN a.failures||' consecutive failed account checks' WHEN a.state='retired' THEN 'account retired' ELSE 'no remaining matching streams' END||
- '; '||(SELECT count(*) FROM streams s WHERE s.account_id=a.id)||' streams removed; provider '||a.provider||'; last failure '||CASE WHEN a.last_failure_kind='' THEN 'not recorded' ELSE a.last_failure_kind END||CASE WHEN a.last_failure_phase='' THEN '' ELSE ' ('||a.last_failure_phase||')' END||CASE WHEN a.last_failure_status=0 THEN '' ELSE ' HTTP '||a.last_failure_status END
+ CASE WHEN a.state='retired' AND a.last_failure_kind='full_connections' THEN a.capacity_strikes||' consecutive full checks' WHEN ?!='' THEN ? WHEN a.state='retired' AND a.failures>0 THEN a.failures||' consecutive failed account checks' WHEN a.state='retired' THEN 'account retired' ELSE 'no remaining matching streams' END||
+ '; '||(SELECT count(*) FROM streams s WHERE s.account_id=a.id)||' streams removed; provider '||a.provider||'; last failure '||CASE WHEN a.last_failure_kind='' THEN 'not recorded' ELSE a.last_failure_kind END||CASE WHEN a.last_failure_phase='' THEN '' ELSE ' ('||a.last_failure_phase||')' END||CASE WHEN a.last_failure_status=0 THEN '' ELSE ' HTTP '||a.last_failure_status END,a.id,a.capacity_strikes
  FROM accounts a JOIN prune_accounts p ON p.id=a.id`, providerReason, providerReason)
 	if err != nil {
 		return err
@@ -32,8 +32,8 @@ func recordCatalogueRemovals(tx *sql.Tx, providerReason string, reserveTrim ...b
 			return e
 		}
 	}
-	query := `INSERT INTO events(happened,kind,reason)
- SELECT unixepoch(),'stream_removed','Deleted stream #'||s.id||' from account #'||s.account_id||': '||CASE WHEN s.consecutive_failures>0 THEN s.consecutive_failures||' consecutive failed media checks' ELSE 'stream retired' END
+	query := `INSERT INTO events(happened,kind,reason,account_id)
+ SELECT unixepoch(),'stream_removed','Deleted stream #'||s.id||' from account #'||s.account_id||': '||CASE WHEN s.consecutive_failures>0 THEN s.consecutive_failures||' consecutive failed media checks' ELSE 'stream retired' END,s.account_id
  FROM streams s JOIN prune_streams p ON p.id=s.id WHERE NOT EXISTS(SELECT 1 FROM prune_accounts a WHERE a.id=s.account_id)`
 	if len(reserveTrim) > 0 && reserveTrim[0] {
 		query += " AND NOT EXISTS(SELECT 1 FROM excess_streams x WHERE x.id=s.id)"

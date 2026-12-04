@@ -74,7 +74,7 @@ func TestCompleteDiscoveryFailureStreakAndRandomQueueRotation(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
-	s.SaveRemovalPolicy(RemovalPolicy{2, 2})
+	s.SaveRemovalPolicy(RemovalPolicy{AccountFailures: 2, StreamFailures: 2})
 	for i := 0; i < 30; i++ {
 		v, _ := ingest.FromURL(fmt.Sprintf("https://p%d.example/get.php?username=fixture&password=fixture", i), "", "")
 		s.Import([]ingest.Entry{v}, "fixture")

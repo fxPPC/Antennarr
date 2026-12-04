@@ -102,7 +102,7 @@ func (s *Service) discover(parent context.Context, v config.Settings, urgent boo
 		return
 	}
 	if len(relevant) > 0 {
-		if _, e = s.Store.Import(relevant, "Provider catalogue"); e != nil {
+		if _, e = s.Store.ImportDiscoveredCatalogue(relevant); e != nil {
 			job.Detail("catalogue", "local_catalogue_error", 0)
 			s.report("Import provider catalogue", e)
 			return
@@ -266,6 +266,7 @@ func (s *Service) checkAccount(ctx context.Context, id int64, force, reset bool,
 		s.accountFailure(id, false)
 		return false, "failed"
 	}
+	observed := time.Now()
 	info, e := (ingest.Xtream{Client: s.Client}).Validate(ctx, entry)
 	var deferred moderation.DeferredError
 	if ctx.Err() == context.Canceled {
@@ -274,6 +275,9 @@ func (s *Service) checkAccount(ctx context.Context, id int64, force, reset bool,
 	if errors.As(e, &deferred) && !deferred.Failure {
 		job.Detail("access", ingest.FailureKind(e), ingest.FailureStatus(e))
 		return false, "deferred"
+	}
+	if e == nil && ctx.Err() != nil {
+		return false, "timeout"
 	}
 	if e != nil || !info.Active {
 		kind, status := ingest.FailureKind(e), ingest.FailureStatus(e)
@@ -290,25 +294,21 @@ func (s *Service) checkAccount(ctx context.Context, id int64, force, reset bool,
 	// The provider includes our existing live feeds in active_cons. They are
 	// already budgeted locally and must not be counted again as external use.
 	owned := max(0, s.Budget.AccountUsage(id)-1)
-	reported := info.ActiveConnections
-	info.ActiveConnections = max(0, reported-owned)
-	slog.Debug("account capacity checked", "account_id", id, "reported_connections", reported, "local_connections", owned, "external_connections", info.ActiveConnections, "connection_limit", info.Limit)
-	if e = s.Store.AccountMetadata(id, info.Limit, info.Expires, info.ActiveConnections); e != nil {
-		s.report("Save account metadata", e)
+	access, e := s.Store.ObserveAccountAccess(id, info.ProviderLimit, info.Expires, info.ActiveConnections, owned, info.CapacityKnown, observed)
+	if e != nil {
+		s.report("Save account access", e)
 		return false, "failed"
 	}
-	// A provider may report our own primary/backup as occupying its last slot.
-	// Defer extra probing without treating our playback as an external failure.
-	if reported >= max(1, info.Limit) && owned > 0 {
+	slog.Debug("account capacity checked", "account_id", id, "capacity", access, "reported_connections", info.ActiveConnections, "local_connections", owned, "provider_limit", info.ProviderLimit)
+	if access == catalog.AccessLocal {
 		job.Detail("access", "local_capacity", 0)
 		return false, "deferred"
 	}
-	// An authenticated account without a free connection cannot supply a fallback.
-	// Release memberships without a strike so vacancies can recruit usable sources.
-	// Ordinary cancellation and our own live connections are handled above.
-	if info.ActiveConnections >= max(1, info.Limit) {
+	if access == catalog.AccessDeferred {
+		return false, "deferred"
+	}
+	if access == catalog.AccessFull {
 		job.Detail("access", "full_connections", 0)
-		s.report("Return full account to queue", s.Store.AccountFull(id))
 		return false, "unavailable"
 	}
 	// Cached catalogue plus refreshed access is a complete usable account check.

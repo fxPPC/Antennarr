@@ -25,16 +25,22 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 |---|---|
 | GET `/`, `/admin` | Web interface |
 | GET `/api/status` | Viewer and channel-controller counts |
+| GET `/api/timeline` | Paginated playback, source checks, capacity, retirements and imports. Optional `profile` (a tuner ID or `shared`), `type`, `hours` (1–720), `q`, and `offset`. |
+| GET `/api/outgoing/{id}/thumbnail` | Cached JPEG from the live outgoing channel, 204 while pending and 404 when inactive. Use `playback.outgoing_streams[].thumbnail_revision` from monitor as the image revision. |
 | GET `/api/monitor` | Playback, primary/backup feeds, work, coverage, queue stages, and saved check-pass progress |
 | GET `/api/connection` | Addresses Plex can use |
 | GET `/api/system` | Host, resource, and background/streaming load information |
 | GET, POST `/api/login` | Current username/change login; current password required |
 | GET, POST `/api/setup` | Read first-run progress and whether an enabled tuner and source account exist. Save wizard progress with `state` (`active`, `dismissed`, or `complete`). |
 | GET, POST `/api/settings` | Settings; immediate changes and restart requirements are reported by the save response |
-| GET, POST `/api/removal-policy` | `{account_failures,stream_failures}`, 0–100; zero disables that automatic retirement threshold |
-| POST `/api/import` | `{text,authorised:true}`; list URLs, optionally Base64 encoded; starts asynchronous import |
+| GET, POST `/api/removal-policy` | `{account_failures,stream_failures,account_capacity}`, 0–100; zero disables retirement under that rule. POST preserves omitted values. New installs use 2 account failures, 2 stream failures, and 5 full checks. |
+| POST `/api/removal-policy/preview` | Accepts proposed thresholds and returns counts under the same three keys. Counts cover newly enabled or lowered rules. Saving applies the change on the next eligible observation for each rule. |
+| POST `/api/import` | `{text,authorised:true}` accepts list URLs, optionally Base64 encoded, and returns an asynchronous job ID |
 | GET `/api/input/import` | Latest import state and result |
-| GET `/api/input/accounts?q=...&offset=0` | Paginated, redacted accounts; search provider/status or account/stream IDs; `{items,total,offset,limit,has_next}` |
+| GET `/api/input/import/{id}` | Status and redacted result of one submission |
+| GET `/api/input/import/history?offset=0` | Redacted submissions, newest first, with `items,total,offset,limit,has_next` |
+| GET `/api/input/accounts?q=...&offset=0&status=full` | Paginated, redacted accounts; search provider/status or account/stream IDs. Optional status values are `full`, `ready`, `suspect`, `queued`, `inactive`, `retired`, `manually_blocked`, and `needs_playlist`. |
+| GET `/api/input/accounts/{id}?offset=0` | Redacted `{account,checks,streams}`. The account has `consecutive_failures` and `capacity_strikes`, checks are bounded recent outcomes, and streams are paginated with their own consecutive failure counts. |
 | GET `/api/output/search?q=...` | Redacted stream metadata and matching channel IDs; at most 100 stream detail rows, with `truncated` when more match |
 | POST `/api/input/clear` | Confirmed removal of unassigned input accounts; active/rostered accounts protected |
 | GET `/api/profiles`, `/api/presets` | Saved tuners with addresses and channel counts; available portable presets |
@@ -86,6 +92,14 @@ POST `/api/backup` needs authentication and the request header, with no JSON bod
 
 Conflicting operations or active playback when idle is required return 409. A confirmation field still requires authentication. Backups are manual and contain credentials. Restoring the same tuner ID, channels, and reachable URL preserves Antennarr’s Plex registration details. Plex manages its own database.
 
+### URL imports
+
+Send list URLs in `text`, one per line. Each URL can be plain text or Base64. The dashboard and external tools use the same authenticated endpoint. Confirm that you are authorised to use the submitted sources by setting `authorised` to `true`.
+
+An accepted submission returns HTTP 202 with `job_id`, `state`, and a `Location` header for its status URL. Poll that URL through `queued` and `running` until it reports `imported`, `failed`, or `interrupted`. A result includes `processed`, `accounts_added`, `accounts_existing`, `failed_items`, `pages`, `duplicates`, and `warnings`. An import can add accounts while reporting a failed page or record. The `origin` field indicates manual URL submission or a submission by the bundled Autofeed integration.
+
+External tools can send an `Idempotency-Key` header of up to 200 printable ASCII characters without spaces. A retry with the same key and text returns the original job, with HTTP 200 once it has finished. The same key with different text returns HTTP 409. Use a fresh key for a deliberate resubmission. The queue holds up to eight pending jobs and returns HTTP 429 when full. A restart marks unfinished jobs as interrupted, keeping any accounts already saved. The history receipts exclude the submitted URLs and keys.
+
 ## Matching and checking
 
 Aliases and exclusions ignore case. An alias starting with `-` and optional whitespace excludes a whole word or contiguous phrase, even when a name or learned TV ID matches. Region matters. Joined names like `ESPNUHD` count as UHD.
@@ -99,7 +113,7 @@ Use `account:42` or `stream:42` for one exact ID. `account #42` and `stream #42`
 
 Filters stay in the URL, for example `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. A missing explicit ID shows as removed or unavailable. Output searches saved candidates outside rosters and can expand channels. The cap applies to stream details. All matching channel IDs are returned.
 
-A valid but full account releases roster places and returns to the queue with its failure count intact. Saved configs may contain the retired `count_full_connections_as_failures` setting. Antennarr ignores it and excludes its own live connections from external occupancy. Lowering a roster target preserves existing eligible members.
+A valid but full account releases roster places and returns to the queue with its ordinary failure count intact. Consecutive checks confirming external occupancy can add one capacity strike at least six hours after the previous strike. A confirmed free slot resets the capacity streak. Unknown occupancy leaves the streak intact. Antennarr excludes its own connections when checking provider capacity. Imports can reintroduce capacity-retired accounts with zero account strikes. Saved configs may contain the retired `count_full_connections_as_failures` setting. Antennarr ignores it. Lowering a roster target preserves existing eligible members.
 
 Imports validate endpoints before the first write and commit in small batches so playback can write health updates. A database error rolls back the current batch. Earlier batches stay committed, and a retry deduplicates their entries.
 
