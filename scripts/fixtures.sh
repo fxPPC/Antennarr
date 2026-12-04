@@ -10,5 +10,7 @@ done
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=720x576:rate=25' -f lavfi -i 'sine=frequency=880:sample_rate=48000' -t 8 -c:v mpeg2video -g 12 -b:v 1500k -c:a mp2 -b:a 128k -f mpegts "$out/mpeg2.ts"
 # Reordered H.264 pictures can remain queued when a primary drops mid-GOP.
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=30000/1001' -f lavfi -i 'sine=frequency=660:sample_rate=48000' -t 5 -c:v libx264 -preset veryfast -g 30 -bf 3 -x264-params 'scenecut=0:b-adapt=0' -pix_fmt yuv420p -c:a aac -muxdelay 0 -f mpegts "$out/bframes.ts"
+# High-frame-rate broadcasts can have valid B-picture reordering below 20 ms.
+ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=60000/1001' -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 -bf 1 -x264-params 'scenecut=0:b-adapt=0' -c:a aac -muxdelay 0 -f mpegts "$out/bframes-5994.ts"
 # Open-GOP recovery pictures carry the same transport flag as a closed IDR.
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=sample_rate=48000' -t 6 -c:v libx264 -preset veryfast -g 24 -bf 3 -x264-params 'open-gop=1:scenecut=0:b-adapt=0' -pix_fmt yuv420p -c:a aac -muxdelay 0 -f mpegts "$out/open-gop.ts"

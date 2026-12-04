@@ -8,12 +8,18 @@ import (
 	"antennarr/internal/media"
 )
 
-func (e *Engine) checkPresentation(f *feed, now time.Time, workers *sync.WaitGroup, send func(event)) {
+func (e *Engine) checkPresentation(f *feed, now time.Time, workers *sync.WaitGroup, events chan<- event) {
 	if !f.ready || f.info.Codec != "h264" || e.Binary == "" || now.Before(f.nextPresentationCheck) || f.ringBytes > 4<<20 {
 		return
 	}
 	reorders := f.analyzer.Snapshot().VideoReorders
-	if reorders-f.checkedReorders < 3 || !e.presentationBusy.CompareAndSwap(false, true) {
+	if reorders-f.checkedReorders < 3 {
+		return
+	}
+	check := media.TryLivePresentationCheck()
+	if check == nil {
+		// Preserve the hints until a decoder actually admits this feed.
+		f.nextPresentationCheck = now.Add(250 * time.Millisecond)
 		return
 	}
 	f.checkedReorders = reorders
@@ -25,9 +31,17 @@ func (e *Engine) checkPresentation(f *feed, now time.Time, workers *sync.WaitGro
 		chunks[i] = c.data
 	}
 	workers.Go(func() {
-		defer e.presentationBusy.Store(false)
-		if f.ctx.Err() == nil && media.PresentationRewinds(f.ctx, e.Binary, bytes.Join(chunks, nil)) {
-			send(event{f: f, presentationFault: true})
+		var sample []byte
+		if f.ctx.Err() == nil {
+			sample = bytes.Join(chunks, nil)
+		}
+		if check(f.ctx, e.Binary, sample) {
+			// The decoder is free before reporting to a possibly busy tuner.
+			// Cancelling the retired feed also releases a blocked reporter.
+			select {
+			case events <- event{f: f, presentationFault: true}:
+			case <-f.ctx.Done():
+			}
 		}
 	})
 }
