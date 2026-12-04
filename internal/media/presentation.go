@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const presentationRewindTicks = 1800 // 20 ms on the MPEG-TS 90 kHz clock
+
 const ClockVideoPresentation = "video presentation timestamps repeatedly move backwards"
 
 var ErrVideoPresentation = errors.New(ClockVideoPresentation)
@@ -17,7 +19,43 @@ var ErrVideoPresentation = errors.New(ClockVideoPresentation)
 // This cheap signal merely decides when a bounded local sample is worth decoding.
 func suspectPacketOrder(stamp, previous uint64) bool {
 	delta := clockDelta(stamp, previous)
-	return delta <= -10800 && delta > -90000
+	// Short rewinds can span several pictures at broadcast frame rates. Use
+	// the same minimum as decoder confirmation; legitimate B-picture
+	// reordering here only requests a bounded check.
+	return delta <= -presentationRewindTicks && delta > -90000
+}
+
+// Clean constant-rate B pictures commonly move backwards by whole frame
+// intervals. Confirm these at startup and then once per minute. Off-grid
+// reversals can indicate a changed source and keep the usual live cadence.
+// Both hints still need real decoded evidence before a source can be rejected.
+type livePresentationHints struct {
+	regularCount int
+	nextRegular  time.Time
+}
+
+func (h *livePresentationHints) observe(stamp, previous uint64, dtsStep int64, now time.Time) bool {
+	if !suspectPacketOrder(stamp, previous) {
+		return false
+	}
+	if dtsStep <= 0 || dtsStep > 90000 {
+		return true
+	}
+	back := -clockDelta(stamp, previous)
+	remainder := back % dtsStep
+	// Allow rounding of fractional frame intervals and millisecond input clocks.
+	if min(remainder, dtsStep-remainder) > max(1, dtsStep/8) {
+		return true
+	}
+	if now.Before(h.nextRegular) {
+		return false
+	}
+	h.regularCount++
+	if h.regularCount == 3 {
+		h.regularCount = 0
+		h.nextRegular = now.Add(time.Minute)
+	}
+	return true
 }
 
 // Presentation clocks can restart at an explicitly signalled discontinuity.
@@ -88,7 +126,7 @@ func decodedRewinds(frames []sampledFrame) bool {
 			}
 			// Ignore the decoder's opening pictures. Require substantial repeated
 			// reversals and two later frames, so truncated tail flushing cannot decide.
-			if count >= 4 && delta <= -1800 && delta > -90000 {
+			if count >= 4 && delta <= -presentationRewindTicks && delta > -90000 {
 				reversals++
 				if reversals == 3 {
 					third = count
@@ -104,9 +142,10 @@ func decodedRewinds(frames []sampledFrame) bool {
 	return false
 }
 
-// At most two jobs in this process may request additional frame decoding;
-// ordinary startup inspection remains available when all slots are in use.
-var presentationSlots = make(chan struct{}, 2)
+// Admission and live playback each have one process-wide decoder slot. A
+// burst of background probes cannot consume a live tuner's capacity.
+var admissionPresentationSlot = make(chan struct{}, 1)
+var livePresentationSlot = make(chan struct{}, 1)
 
 // Reuse the existing stream-inspection process for suspect startup samples. If
 // frame inspection is inconclusive, the usual stream and decode checks still run.
@@ -117,11 +156,11 @@ func sampleInfo(ctx context.Context, binary string, sample []byte) (Info, error)
 			return inspectStreams(ctx, binary, sample, inspectMetadata)
 		}
 		select {
-		case presentationSlots <- struct{}{}:
+		case admissionPresentationSlot <- struct{}{}:
 			c, cancel := context.WithTimeout(ctx, 2*time.Second)
 			info, err := inspectStreams(c, binary, clockRun, inspectStreamFrames)
 			cancel()
-			<-presentationSlots
+			<-admissionPresentationSlot
 			if err == nil || errors.Is(err, ErrVideoPresentation) || ctx.Err() != nil {
 				return info, err
 			}
@@ -131,16 +170,20 @@ func sampleInfo(ctx context.Context, binary string, sample []byte) (Info, error)
 	return inspectStreams(ctx, binary, sample, inspectMetadata)
 }
 
-// PresentationRewinds checks only the existing source bytes, once. An incomplete
-// GOP, decoder timeout, or busy inspector is inconclusive and preserves the feed.
-func PresentationRewinds(ctx context.Context, binary string, sample []byte) bool {
-	if binary == "" || len(sample) == 0 || len(sample) > 4<<20 {
-		return false
-	}
+// TryLivePresentationCheck reserves the live slot before a tuner snapshots
+// its replay buffer. Invoke the returned check exactly once, even on cancellation.
+func TryLivePresentationCheck() func(context.Context, string, []byte) bool {
 	select {
-	case presentationSlots <- struct{}{}:
-		defer func() { <-presentationSlots }()
+	case livePresentationSlot <- struct{}{}:
+		return runLivePresentationCheck
 	default:
+		return nil
+	}
+}
+
+func runLivePresentationCheck(ctx context.Context, binary string, sample []byte) bool {
+	defer func() { <-livePresentationSlot }()
+	if ctx.Err() != nil || binary == "" || len(sample) == 0 || len(sample) > 4<<20 {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
