@@ -17,6 +17,7 @@ This is a Linux ARM64 Docker prerelease. It adds the redesigned web interface, U
 ## Install
 
 Published image: \`$IMAGE:$VERSION\`
+
 Verified digest: \`$IMAGE@$DIGEST\`
 
 \`\`\`shell
@@ -38,7 +39,7 @@ To roll back, stop the alpha and start the previous image against its original a
 
 ## Verification
 
-The [native Linux ARM64 workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) records the source, browser, media, upgrade/rollback, and runtime scan checks. The image was pulled by digest and smoke-tested on ARM64 before publication.
+The [native Linux ARM64 workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) records the source, browser, media, upgrade/rollback, and runtime scan checks. The image was pulled by digest and smoke-tested on ARM64 before publication. The release includes one reviewed, unfixed Low FFmpeg finding ([CVE-2026-137076](https://access.redhat.com/security/cve/cve-2026-137076)). The vulnerability report is attached.
 NOTES
 
 info="$RUNNER_TEMP/alpha-release.json"
