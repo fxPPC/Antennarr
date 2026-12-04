@@ -41,6 +41,7 @@ async function run(viewport) {
       case 'import': receivedImport=body; return {job_id:7,state:'running'};
       case 'setup': setup={...setup,...body}; return setup;
       case 'removal-policy/preview': return {account_capacity:4};
+      case 'input/portal/refresh': assert.equal(body.account_id,13); return {channels:42};
       case 'removal-policy': rules={...rules,...body}; return rules;
       default: throw Error('Unexpected POST /api/' + path);
     }
@@ -68,7 +69,13 @@ async function run(viewport) {
       case 'input/accounts': return v13 ? {items:[savedAccount], offset:Number(query.get('offset')),limit:50,total:2486,has_next:true}
         : {items:[],offset:0,limit:50,total:0,has_next:false};
       case 'input/accounts/12': return {account:savedAccount,checks:[{kind:'account_capacity_strike',reason:'Account was full',happened:1700000000}],streams:{items:[{id:5,name:'Fixture channel',state:'ready',consecutive_failures:1}],total:1,offset:0,limit:50,has_next:false}};
+      case 'input/accounts/13': case 'input/accounts/14': {
+        const id = Number(path.split('/').at(-1));
+        return {account:{id,provider:'fixtures.example',kind:'portal',status:id === 13 ? 'ready' : 'needs_playlist',
+          state:id === 13 ? 'healthy' : 'needs_playlist'},checks:[],streams:{items:[],total:0,offset:0,limit:50,has_next:false}};
+      }
       case 'input/import/history': return {items:[],offset:0,limit:50,total:0,has_next:false};
+      case 'input/import/31': return {job_id:31,state:'imported',origin:'autofeed',accounts_added:8};
       case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'promoted live ghost',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
       default: throw Error('Unexpected GET /api/' + path);
     }
@@ -247,6 +254,17 @@ async function run(viewport) {
   await page.getByRole('dialog').getByRole('button',{name:'Confirm'}).click();
   await page.getByText('Strike rules saved.').waitFor();
   assert.equal(rules.account_capacity,3);
+  await page.evaluate(() => {location.hash = '#input?account=13';});
+  const account = page.locator('#account-detail');
+  await account.getByRole('button',{name:'Refresh portal channels'}).click();
+  await account.getByText('42 channels imported.').waitFor();
+  await page.evaluate(() => {location.hash = '#input?account=14';});
+  await account.getByText(/Add an operator playlist URL/).waitFor();
+  assert.equal(await account.getByRole('button',{name:'Refresh portal channels'}).count(),0);
+  await page.evaluate(() => {location.hash = '#input?view=history&job=31';});
+  await page.locator('#import-history').getByText('8 accounts added', {exact:false}).waitFor();
+  await page.getByRole('link',{name:'← Import history'}).click();
+  await page.locator('#import-history').getByText('No imports yet.').waitFor();
   assert.deepEqual(errors,[]);
   await page.close();
   console.log('PASS real browser UI ' + viewport.width + 'x' + viewport.height);
