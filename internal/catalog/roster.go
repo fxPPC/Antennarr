@@ -185,9 +185,23 @@ func (s *Store) readCandidates(q string, args ...any) ([]Candidate, error) {
 
 // QueueCandidates only fetches a bounded window. No media or provider API is requested here.
 func (s *Store) QueueCandidates(channel string, limit int) ([]Candidate, error) {
-	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind IN ('stream','deferred') AND l.resource=s.id AND l.until>?)`
+	return s.queueCandidates(channel, limit, true)
+}
+
+// PlaybackFallbacks can still tune a source that is waiting for a background
+// probe. Actual playback connections use their own provider and account budgets.
+func (s *Store) PlaybackFallbacks(channel string, limit int) ([]Candidate, error) {
+	return s.queueCandidates(channel, limit, false)
+}
+
+func (s *Store) queueCandidates(channel string, limit int, forProbe bool) ([]Candidate, error) {
+	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='stream' AND l.resource=s.id AND l.until>?)`
 	now := time.Now().Unix()
 	args := []any{channel, now * 1000, now}
+	if forProbe {
+		q += " AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='deferred' AND l.resource=s.id AND l.until>?)"
+		args = append(args, now)
+	}
 	p, e := s.EffectivePolicy(channel)
 	if e != nil {
 		return nil, e

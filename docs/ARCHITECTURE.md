@@ -26,6 +26,8 @@ Transport-stream packaging repairs continuity counters. When a compatible backup
 
 An H.264 standby with an instantaneous decoder refresh (IDR) picture can take over immediately. If none is buffered, the controller waits up to two seconds for one before falling back to a random-access picture. It keeps the tuner connection open and records the fallback in diagnostics. If every available feed uses only open groups of pictures (open GOPs), a running decoder can briefly display pictures out of order. A new viewer can join at a verified recovery picture.
 
+Background media checks honour the global probe schedule during playback as well as idle scanning. If a redirected media host is cooling down, its affected stream stays pending until the recorded retry time. Other streams on the same account remain eligible. Deferred task diagnostics include the phase, reason, and known retry time.
+
 ## State and recovery
 
 Persistent data lives under `/data`. Moving from 1.0 to 1.1 upgrades SQLite schema 8 to 9 and keeps primary tuner and channel IDs. The 1.2 migration adds guide and source data in schema 10 and replaces stream lookup hashes with keys derived from an installation secret in schema 11. Stream IDs and channel mappings survive the migration. Tuners own their channels and rosters. Their private listeners share one stream manager, keyed by channel ID, and one set of account and stream limits. Startup stops on a database integrity failure. Full backups are manual and cover Antennarr. Back up Plex separately. [Upgrade and recovery](INSTALL.md#upgrade)

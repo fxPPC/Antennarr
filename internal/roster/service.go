@@ -145,7 +145,7 @@ func (s *Service) Candidates(ch string, healthy bool) ([]catalog.Candidate, erro
 	}
 	out := s.availableCandidates(rows)
 	if !healthy && len(out) < 2 {
-		extra, e := s.Store.QueueCandidates(ch, 20)
+		extra, e := s.Store.PlaybackFallbacks(ch, 20)
 		if e != nil {
 			return nil, e
 		}
@@ -326,8 +326,8 @@ func (s *Service) step(ctx context.Context) {
 	// Global pacing applies before candidate selection. Previously a future slot
 	// generated a deferred job every tick, obscuring real progress and deferring
 	// streams unnecessarily. Catalogue discovery has its own independent budget.
-	var nextProbe int64
-	if err := s.Store.DB.QueryRow("SELECT coalesce((SELECT next_probe FROM provider_rates WHERE provider='*'),0)").Scan(&nextProbe); err != nil {
+	nextProbe, err := s.Store.NextGlobalProbe()
+	if err != nil {
 		s.report("Read probe schedule", err)
 		return
 	}
@@ -417,6 +417,15 @@ func (s *Service) replenishActive(ctx context.Context, v config.Settings) {
 	}
 	if len(channels) == 0 {
 		s.state("playback_priority", 0)
+		return
+	}
+	nextProbe, err := s.Store.NextGlobalProbe()
+	if err != nil {
+		s.report("Read live probe schedule", err)
+		return
+	}
+	if nextProbe > time.Now().UnixMilli() {
+		s.state("probe_cooldown", (nextProbe+999)/1000)
 		return
 	}
 	s.state("live_replenishment", 0)

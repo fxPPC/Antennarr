@@ -65,13 +65,24 @@ func (s *Store) ReserveCheck(provider, kind string, now int64, globalGap, provid
 	}
 	return now, tx.Commit()
 }
-func (s *Store) ProviderDeferred(provider string, now int64) bool {
+func (s *Store) ProviderBlockedUntil(provider string) (int64, error) {
 	var until int64
 	err := s.DB.QueryRow("SELECT blocked_until FROM provider_rates WHERE provider=?", ProviderKey(provider)).Scan(&until)
-	if err != nil && err != sql.ErrNoRows {
-		return true
-	} // A database error must not bypass a provider cooldown.
-	return until > now
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return until, err
+}
+
+func (s *Store) NextGlobalProbe() (int64, error) {
+	var next int64
+	err := s.DB.QueryRow("SELECT coalesce((SELECT next_probe FROM provider_rates WHERE provider='*'),0)").Scan(&next)
+	return next, err
+}
+
+func (s *Store) ProviderDeferred(provider string, now int64) bool {
+	until, err := s.ProviderBlockedUntil(provider)
+	return err != nil || until > now
 }
 func (s *Store) ProviderTrouble(provider string, now, retryUntil int64, rateLimited bool) error {
 	key := ProviderKey(provider)
