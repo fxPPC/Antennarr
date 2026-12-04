@@ -24,6 +24,8 @@ External media goes through DNS/IP validation and a loopback-only FFmpeg gateway
 
 Transport-stream packaging repairs continuity counters. When a compatible backup takes over, the controller aligns its decode and presentation clocks at the replacement keyframe. It applies the same offset to audio and video so they retain their relative timing. Each outgoing AAC frame has room for all 1,024 samples. Switching sources can change resolution, codecs, or programme parameters. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.
 
+Source checks compare each track’s media clock with elapsed time and, for ADTS AAC, compare timestamps with the duration of the encoded audio frames. A sustained timing fault disqualifies a candidate or triggers replacement of an active source. The outgoing tuner stream also paces both tracks against a monotonic clock, with a bounded allowance for the first frames. These checks apply to every channel and to both tuner endpoints.
+
 An H.264 standby with an instantaneous decoder refresh (IDR) picture can take over immediately. If none is buffered, the controller waits up to two seconds for one before falling back to a random-access picture. It keeps the tuner connection open and records the fallback in diagnostics. If every available feed uses only open groups of pictures (open GOPs), a running decoder can briefly display pictures out of order. A new viewer can join at a verified recovery picture.
 
 ## State and recovery
