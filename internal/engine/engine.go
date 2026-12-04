@@ -393,9 +393,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: stalls, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
+	var timeline media.MuxTimeline
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
-			mux.Close()
+			if old, ok := mux.(interface{ Finish() }); ok {
+				old.Finish()
+			} else {
+				mux.Close()
+			}
 			muxVersion = (muxVersion + 1) % 32
 			mux = nil
 		}
@@ -404,7 +409,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if e.NewOutput != nil {
 				mux, err = e.NewOutput(ctx, emit, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, emit, muxVersion)
+				timeline.Next()
+				mux, err = media.Remux(ctx, e.Binary, func(b []byte) {
+					timeline.Apply(b)
+					emit(b)
+				}, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec

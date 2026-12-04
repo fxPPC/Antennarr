@@ -58,16 +58,16 @@ func TestRealMediaProbeRejectsCompressedAudioClock(t *testing.T) {
 			if int(p[1]&31)<<8|int(p[2]) != 257 {
 				continue
 			}
-			pos := timedPES(p)
+			pos, _ := clockFields(p)
 			if pos == 0 {
 				continue
 			}
 			pes := p[pos:]
 			stamp := pts(pes[9:])
-			shiftFixturePES(pes[9:], stamp/2-stamp)
+			shiftPES(pes[9:], stamp/2-stamp)
 			if pes[7]&0x40 != 0 && pes[8] >= 10 && len(pes) >= 19 {
 				dts := pts(pes[14:])
-				shiftFixturePES(pes[14:], dts/2-dts)
+				shiftPES(pes[14:], dts/2-dts)
 			}
 		}
 	})

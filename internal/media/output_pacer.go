@@ -40,7 +40,7 @@ func (p *outputPacer) deadline(data []byte, now time.Time) (time.Time, bool) {
 		default:
 			continue
 		}
-		pos := timedPES(packet)
+		pos, _ := clockFields(packet)
 		if pos == 0 {
 			continue
 		}
@@ -95,20 +95,4 @@ func (p *outputPacer) wait(ctx context.Context, data []byte) error {
 		p.timer.Stop()
 		return ctx.Err()
 	}
-}
-
-// timedPES locates the timestamp header in a complete 188-byte packet.
-func timedPES(p []byte) int {
-	start := 4
-	if p[3]&0x20 != 0 {
-		start += 1 + int(p[4])
-	}
-	if p[1]&0x40 == 0 || p[3]&0x10 == 0 || start+14 > len(p) {
-		return 0
-	}
-	pes := p[start:]
-	if pes[0] != 0 || pes[1] != 0 || pes[2] != 1 || pes[7]&0x80 == 0 || pes[8] < 5 {
-		return 0
-	}
-	return start
 }

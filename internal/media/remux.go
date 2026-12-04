@@ -24,6 +24,7 @@ type Mux struct {
 	analyzer     Analyzer
 	Input        chan []byte
 	done         chan struct{}
+	finish       chan struct{}
 	cancel       context.CancelFunc
 	pipe         io.WriteCloser
 	once         sync.Once
@@ -48,7 +49,7 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 		stdin.Close()
 		return nil, e
 	}
-	m := &Mux{Input: make(chan []byte, muxInputSlots), done: make(chan struct{}), cancel: cancel, pipe: stdin}
+	m := &Mux{Input: make(chan []byte, muxInputSlots), done: make(chan struct{}), finish: make(chan struct{}), cancel: cancel, pipe: stdin}
 	cmd.Stderr = &decoderMonitor{mux: m}
 	if e = cmd.Start(); e != nil {
 		cancel()
@@ -63,6 +64,8 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 			select {
 			case <-ctx.Done():
 				return
+			case <-m.finish:
+				return
 			case b := <-m.Input:
 				if _, e := stdin.Write(b); e != nil {
 					return
@@ -74,25 +77,33 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 		defer close(m.done)
 		buf := make([]byte, 188*7)
 		var pacer outputPacer
-		var clockError error
+		var audio audioPacketBuffer
+		deliver := func(b []byte) {
+			_ = m.analyzer.Push(b)
+			m.lastOutput.Store(time.Now().UnixNano())
+			emit(b)
+		}
+		var outputError error
 		for {
 			n, e := io.ReadFull(stdout, buf)
 			if n > 0 {
-				if clockError = pacer.wait(ctx, buf[:n]); clockError != nil {
+				if outputError = pacer.wait(ctx, buf[:n]); outputError != nil {
 					cancel()
 					break
 				}
-				_ = m.analyzer.Push(buf[:n])
-				m.lastOutput.Store(time.Now().UnixNano())
-				emit(buf[:n])
+				if !audio.push(buf[:n], deliver) {
+					outputError = errors.New("incomplete encoded audio packet")
+					cancel()
+					break
+				}
 			}
 			if e != nil {
 				break
 			}
 		}
 		m.Err = cmd.Wait()
-		if clockError != nil {
-			m.Err = clockError
+		if outputError != nil {
+			m.Err = outputError
 		}
 		cancel()
 		stdin.Close()
@@ -128,6 +139,24 @@ func (m *Mux) Send(b []byte) bool {
 		return false
 	}
 }
+
+// Finish closes the old input at a planned codec change and lets FFmpeg flush
+// complete encoded packets. A stalled process must not hold the shared tuner.
+func (m *Mux) Finish() {
+	m.once.Do(func() {
+		close(m.finish)
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-m.done:
+		case <-timer.C:
+			m.cancel()
+			m.pipe.Close()
+			<-m.done
+		}
+	})
+}
+
 func (m *Mux) Close() { m.once.Do(func() { m.cancel(); m.pipe.Close(); <-m.done }) }
 
 // OutputStats verifies that expected audio still advances after decoding.

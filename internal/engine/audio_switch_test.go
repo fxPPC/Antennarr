@@ -206,7 +206,7 @@ func testAudioSwitches(t *testing.T, corruptAudio, preserveHeaders bool) {
 	if delivered.Load() < 100000 || writeFailed.Load() || recorderErr != nil || playerErr != nil {
 		t.Fatalf("Plex copy pipeline ended: recorder=%v player=%v writeFailed=%v bytes=%d\n%s", recorderErr, playerErr, writeFailed.Load(), delivered.Load(), logs)
 	}
-	for _, bad := range []string{"not in ADTS", "Error parsing ADTS", "Error applying bitstream", "Error muxing", "Malformed AAC"} {
+	for _, bad := range []string{"not in ADTS", "Error parsing ADTS", "Error applying bitstream", "Error muxing", "Malformed AAC", "timestamp discontinuity", "out of order", "PES packet size mismatch"} {
 		if strings.Contains(logs, bad) {
 			t.Fatalf("audio handover broke packaging: %s", logs)
 		}

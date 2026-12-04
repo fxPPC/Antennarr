@@ -43,8 +43,8 @@ func clockPacket(pid int, ptsValue, dtsValue uint64) []byte {
 	p[6], p[7] = 1, 0xe0
 	p[10], p[11], p[12] = 0x80, 0xc0, 10
 	p[13], p[18] = 0x31, 0x11
-	shiftFixturePES(p[13:18], ptsValue)
-	shiftFixturePES(p[18:23], dtsValue)
+	shiftPES(p[13:18], ptsValue)
+	shiftPES(p[18:23], dtsValue)
 	return p
 }
 
@@ -116,13 +116,4 @@ func TestClockRateShortBurstIsInconclusive(t *testing.T) {
 			t.Fatalf("one short window marked as sustained drift: %s", issue)
 		}
 	}
-}
-
-func shiftFixturePES(b []byte, offset uint64) {
-	t := pts(b) + offset
-	b[0] = b[0]&0xf1 | byte(t>>29)&0x0e
-	b[1] = byte(t >> 22)
-	b[2] = byte(t>>14)&0xfe | 1
-	b[3] = byte(t >> 7)
-	b[4] = byte(t<<1) | 1
 }
