@@ -8,6 +8,7 @@ import (
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/media"
+	"antennarr/internal/transfer"
 	"context"
 	"errors"
 	"fmt"
@@ -99,6 +100,7 @@ type chunk struct {
 }
 type feed struct {
 	role           string
+	traffic        *transfer.LiveRole
 	process        atomic.Int64
 	bufferDuration time.Duration
 	stallTimeout   time.Duration
@@ -306,6 +308,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	defer func() {
 		cancel()
 		for _, f := range feeds {
+			f.traffic.Set(transfer.Other)
 			f.cancel()
 		}
 		if mux != nil {
@@ -337,6 +340,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return false
 		}
 		sourceCtx, stop := context.WithCancel(ctx)
+		sourceCtx, traffic := transfer.WithLiveRole(sourceCtx)
 		buffer := e.Buffer
 		if buffer == 0 {
 			buffer = 3 * time.Second
@@ -352,7 +356,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		} else if hadPrimary {
 			role = "primary replacement candidate"
 		}
-		f := &feed{role: role, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		f := &feed{role: role, traffic: traffic, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -410,6 +414,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return
 		}
 		delete(feeds, f.candidate.StreamID)
+		f.traffic.Set(transfer.Other)
 		f.cancel()
 		if !failed {
 			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
@@ -659,8 +664,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		old := primary
 		primary = f
 		f.role = "primary"
+		f.traffic.Set(transfer.LivePrimary)
 		if ghost == f {
 			ghost = nil
+		}
+		if old != nil {
+			old.traffic.Set(transfer.Other)
 		}
 		restart := old != nil && old.info.Codec != f.info.Codec
 		preferIDRUntil = time.Time{}
@@ -724,10 +733,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				} else if ghost == nil && f != primary {
 					ghost = f
 					f.role = "standby"
+					f.traffic.Set(transfer.LiveStandby)
 				} else if ghost != nil && f != primary && ghost.candidate.UHD != primary.candidate.UHD && f.candidate.UHD == primary.candidate.UHD {
 					old := ghost
 					ghost = f
 					f.role = "standby"
+					f.traffic.Set(transfer.LiveStandby)
 					remove(old, false, "")
 				}
 				if primary != nil && ghost != nil {
@@ -766,6 +777,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 							outputFailed("Could not start replacement output")
 						}
 						ghost, old.role = old, "standby"
+						old.traffic.Set(transfer.LiveStandby)
 					}
 				}
 				if !preferIDRUntil.IsZero() && (kind == avc.IDR || !now.Before(preferIDRUntil)) {

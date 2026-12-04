@@ -6,6 +6,7 @@ import (
 	"antennarr/internal/ingest"
 	"antennarr/internal/media"
 	"antennarr/internal/stream"
+	"antennarr/internal/transfer"
 	"context"
 	"fmt"
 	"net/http"
@@ -139,7 +140,10 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	defer source.Close()
 	target, _ := url.Parse(source.URL)
 	client := &http.Client{Transport: fixtureTransport{target, http.DefaultTransport}}
-	g, e := media.NewGateway(client)
+	upstream := transfer.New()
+	liveClient := *client
+	liveClient.Transport = upstream.Transport(client.Transport, transfer.LiveCandidate)
+	g, e := media.NewGateway(&liveClient)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -276,6 +280,12 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	outputMu.Lock()
 	file.Close()
 	outputMu.Unlock()
+	reads := upstream.Snapshot().BodyBytes
+	for _, bucket := range []string{"live_candidate", "live_primary", "live_standby"} {
+		if reads[bucket] == 0 {
+			t.Errorf("no upstream bytes attributed to %s: %v", bucket, reads)
+		}
+	}
 	if limits.Snapshot().Total != 0 {
 		t.Fatal("upstream reservations leaked")
 	}

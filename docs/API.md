@@ -56,6 +56,12 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | POST `/api/restore` | Upload/validate/restore a full backup; requires idle playback |
 | POST `/api/reset` | Confirmed application reset; requires idle playback |
 
+### Upstream transfers
+
+`GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The status dashboard shows the same figures under **Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.
+
+`transport_decoded_bytes` is the subset measured **after** the HTTP client transparently decompressed a response. A compressed file delivered as identity-encoded content counts at its compressed size. HTTP headers, TLS and network overhead, unread bodies, and loopback exchanges are outside these measurements. Totals reset when the server restarts. The public tuner and XMLTV interfaces do not expose them.
+
 ### Operation payloads
 
 Send JSON with `Content-Type: application/json`, Basic authentication, and `X-Antennarr-Request: 1`.
