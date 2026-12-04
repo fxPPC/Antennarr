@@ -729,22 +729,31 @@ export async function route() {
   }
 }
 async function filterChannels() {
- const generation=++searchGeneration, q=routeParams().get('q')||'';
+ const generation=++searchGeneration, params=routeParams(), q=params.get('q')||'';
  if(q!==searchQuery)$('#output-search').elements.q.value=q;
  searchQuery=q;
  const root=$('#output-search-results');
  if(!q){
   searchSignature=null;searchMatches=new Set();root.replaceChildren();
-  const coverage=view().coverage;
-  const term=(routeParams().get('filter')||'').trim().toLowerCase();
+  const coverage=params.get('coverage') || '';
+  const query=params.get('filter') || '';
+  const term=query.trim().toLowerCase();
+  const health=params.get('health') || '';
+  // The filters stay mounted when tabs or browser history change the URL.
+  const controls=profileCards.get(params.get('tuner'))?.querySelector('.channel-filters');
+  if (controls) {
+    const input=controls.querySelector('input[type=search]');
+    const select=controls.querySelector('select[name=channel_health]');
+    if (input.value !== query) input.value=query;
+    if (select.value !== health) select.value=health;
+  }
   for(const {card,ch} of channelCards.values()){
     const r=rosterByChannel.get(ch.id);
-    const health = routeParams().get('health');
     card.hidden=!!health && (!ch.enabled || !matchesChannelFilter(health,guideByChannel.get(ch.id),r,liveByChannel.get(ch.id))) || (term && !(ch.number+' '+ch.name).toLowerCase().includes(term)) || !!coverage && (!ch.enabled || !r || coverage!==(r.count===0?'empty':r.count>=r.policy.target?'full':'partial'));
     card.classList.remove('search-match');
   }
   for(const card of profileCards.values())card.hidden=!!coverage && !card.querySelector('.tuner-channels > details:not([hidden])');
-  if((coverage || routeParams().get('filter') || routeParams().get('health')) && ![...channelCards.values()].some(v=>!v.card.hidden))root.append(el('p','No channels in this group.'));
+  if((coverage || query || health) && ![...channelCards.values()].some(v=>!v.card.hidden))root.append(el('p','No channels in this group.'));
   return;
  }
  const v=await api('/api/output/search?q='+encodeURIComponent(q));
