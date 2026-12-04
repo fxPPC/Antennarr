@@ -16,7 +16,7 @@ Some earlier alphas have a separate ARM64 Docker preview. For an explicitly requ
 2. Use `main` for development previews and `stable` for current 1.2 releases. The final 1.1.4 backport uses the release workflow in `release/1.1`. Before running **Actions → Approved release**, check that the selected branch’s [release policy](../scripts/release-policy.py) accepts the tag and branch. Preflight checks the source, branch, version, and published history.
 3. Check the source, media, and upgrade results. GitHub-hosted Linux amd64 and ARM64 runners build candidates, test fresh defaults and permissions, generate SPDX inventories, and record image digests. They use generated media and disposable data. Fork checks receive no release secrets. Candidates remain short-lived workflow artefacts until approval.
 
-The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.2`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
+The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.2`). Publishing a Docker preview from `main` updates `testing`. Set `promote_latest` only if the run should fail when the version cannot become Latest.
 
 ## Required approval
 
