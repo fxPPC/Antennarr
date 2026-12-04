@@ -204,7 +204,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", v.OutputGapMS, "phases", v)
 		}
 	}
-	deliver := func(muxID uint64, b []byte) {
+	deliverFromMux := func(muxID uint64, b []byte) {
 		if len(b) == 0 {
 			return
 		}
@@ -480,11 +480,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			clock = media.SpliceClock{}
 			var err error
 			muxID := handoff.newMux()
-			output := func(b []byte) { deliver(muxID, b) }
+			deliver := func(b []byte) { deliverFromMux(muxID, b) }
 			if e.NewOutput != nil {
-				mux, err = e.NewOutput(ctx, output, muxVersion)
+				mux, err = e.NewOutput(ctx, deliver, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, output, muxVersion)
+				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
