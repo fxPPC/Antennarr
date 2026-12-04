@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The release workflow records the manifest digest of each tested architecture, scans each candidate, and publishes their multi-platform image. Each release gets a version tag. The `testing` tag follows published previews. Stable 1.1.3 is tagged `v1.1.3`, `1.1`, and `latest`. [Release procedure](RELEASING.md)
+The release workflow records the manifest digest of each tested architecture, scans each candidate, and publishes their multi-platform image. Each release gets a version tag. The `testing` tag follows published previews. A 1.1 maintenance release advances only the `1.1` moving tag. Docker `latest` and GitHub Latest follow the current stable series, 1.2. [Release procedure](RELEASING.md)
 
 ## macOS disk image
 

@@ -1,6 +1,8 @@
-# Installation, upgrades, and manual recovery
+# Installation, upgrades, and manual recovery for 1.1
 
-Antennarr 1.1.3 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
+For new installations or an upgrade from 1.1, use the supported 1.2 series. [Install 1.2](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [Upgrade and rollback](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade)
+
+The instructions below are for existing users maintaining a 1.1 installation. Antennarr 1.1.3 runs on Linux amd64 and ARM64 with Docker, its best-supported platform. The image includes FFmpeg and FFprobe. Use a dedicated writable directory on local storage for SQLite. For macOS and Windows, see the [desktop installers](NATIVE.md).
 
 ## Start a fresh installation
 

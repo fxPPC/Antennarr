@@ -2,25 +2,23 @@
 
 # Antennarr
 
-Bring your authorised IPTV streams into Plex Live TV & DVR. Pick a city, import your Xtream account list, and let Antennarr find and test feeds for each channel. Plex sees each lineup as an HDHomeRun-compatible tuner and supplies its programme guide and recordings.
+Antennarr brings authorised IPTV streams into Plex Live TV & DVR. The current stable 1.2 series also supports Jellyfin Live TV with M3U playlists and XMLTV guides.
 
-## Get Antennarr 1.1.3
+## Install the supported 1.2 series
 
-Docker on Linux is the best-supported installation, on both amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow this minor series, or `v1.1.3` to pin this release.
+On Linux amd64 or ARM64, use the `1.2` Docker tag to follow this series. The `latest` tag follows the newest stable release. [Docker setup](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [Mac and Windows downloads](https://github.com/fxPPC/Antennarr/releases/latest)
 
 ```sh
-docker pull antennarr/antennarr:latest
+docker pull antennarr/antennarr:1.2
 ```
 
-1. [Start the Docker container](docs/INSTALL.md#start-a-fresh-installation), or install the [macOS or Windows app](docs/NATIVE.md). Desktop downloads include FFmpeg and FFprobe for ARM64 and Intel/AMD processors.
-2. Open the web UI and sign in with `admin/admin`. Change the login, then use the first-run wizard to choose a city and import your authorised sources.
-3. In Plex **Live TV & DVR**, add the tuner address from the wizard, select the local guide, and map the channels.
+**Upgrading from 1.1?** Save a full backup under **Admin → Backup & restore** before upgrading. Keep your appdata, ports, and tuner addresses. To return to 1.1, restore the backup taken on 1.1. [Upgrade to 1.2](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade)
 
-Choose from 20 editable city presets, including New York, London, Brussels, Zürich, Buenos Aires, and Bogotá. A fresh installation starts empty. The default port range supports up to six tuners, each with its own Plex address and lineup. [Cities, guides, and tuner setup](docs/MULTI-TUNER.md)
+## Existing 1.1 installations
 
-**Upgrading from 1.0?** Download a full backup under **Admin → Backup & restore**. Keep the same appdata, network, port mappings, and Plex addresses when switching images. Restoring 1.0 requires that backup. [Upgrade instructions](docs/INSTALL.md#upgrade)
+This branch contains the deprecated 1.1 series. A final fixes-only release, v1.1.4, is planned. Existing users staying on 1.1 can follow the `1.1` Docker tag. [1.1 Docker instructions](docs/INSTALL.md) · [1.1 desktop downloads](docs/NATIVE.md) · [Support policy](docs/VERSIONING.md#branches-and-support)
 
-The original US-only series remains available as **v1.0.9**, its final release, with one tuner and 150 editable channels. [Previous release](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
+In 1.1, Plex sees each lineup as an HDHomeRun-compatible tuner and supplies the guide and recordings. Choose from 20 editable city presets. The default port range supports up to six tuners, each with its own Plex address and lineup. [Cities, guides, and tuner setup](docs/MULTI-TUNER.md)
 
 ## How playback works
 
