@@ -46,6 +46,13 @@ class ReleasePolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.latest_published([released("v1.2.0-rc.1", prerelease=True)])
 
+    def test_default_download_during_the_1_3_cycle(self):
+        history = [released("v1.2.0"), released("v1.1.4"), released("v1.3.0-alpha.1", prerelease=True)]
+        self.assertEqual(policy.latest_published(history), "v1.2.0")
+        current_patch = policy.plan("v1.2.1", "refs/heads/stable", "1.2", history)
+        self.assertTrue(current_patch["promote_latest"])
+        self.assertEqual(current_patch["minor_tag"], "1.2")
+
     def test_rejects_wrong_branch_line_and_noncanonical_versions(self):
         for version, ref, line in [
             ("v1.1.0", "refs/heads/main", "1.1"),

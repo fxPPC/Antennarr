@@ -1,6 +1,6 @@
 # macOS and Windows
 
-Download the installer for your operating system. The Mac app runs on Apple silicon and Intel, and Windows Setup selects x64 or ARM64 automatically. Both include FFmpeg and FFprobe.
+Install the current stable 1.2 series. Choose the installer for your operating system from [the latest stable release](https://github.com/fxPPC/Antennarr/releases/latest). The Mac app runs on Apple silicon and Intel, and Windows Setup selects x64 or ARM64 automatically. Both include FFmpeg and FFprobe.
 
 [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-windows-universal-setup.exe)
 

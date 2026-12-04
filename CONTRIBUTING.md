@@ -18,7 +18,7 @@ go vet ./...
 node --test scripts/ui.test.mjs
 sh scripts/fixtures.sh /tmp/antennarr-fixtures
 ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...
-docker compose -f compose.portable.yaml up -d --build
+ANTENNARR_IMAGE=antennarr:local docker compose -f compose.portable.yaml up -d --build
 ```
 
 ## Work on the UI separately
