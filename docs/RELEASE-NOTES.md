@@ -1,3 +1,15 @@
+# v1.2.1
+
+Antennarr now checks each source’s audio and video timing against elapsed time during Plex and Jellyfin recordings. If a source runs fast or slow for a sustained period, Antennarr switches to an eligible backup. A change between AAC and Dolby audio keeps complete audio packets and preserves the shared tuner's recording clock.
+
+A channel whose verified sources all come from one provider now checks an eligible feed from a different provider. A full roster keeps its existing sources until the new feed passes a fresh media check. Background checks respect known retry times and provider capacity. An active tune can still try an otherwise eligible source when it has run through its alternatives.
+
+Guide retries reuse successful bulk listings while waiting for a busy source. Live status shows when Antennarr selected the replacement, submitted its first video, and next wrote to the shared output. **Upstream data received** shows HTTP response bytes by task and live source role since Antennarr started.
+
+This is a schema 11 patch. Keep your existing data directory, ports, and tuner URLs when upgrading from v1.2.0. Both versions can read and write the same catalogue. Save a full backup before changing versions. [Upgrade and rollback](INSTALL.md#upgrade)
+
+The Linux runtime has one known unfixed Low finding, CVE-2026-137076, in Wolfi FFmpeg 9.1-r1. The v1.2.1 review requires both final architecture scans to match this finding exactly. [Upstream FFmpeg fix](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211) · [Version-specific review](../scripts/release-security-reviews.json)
+
 # v1.2.0
 
 Each tuner now works with Jellyfin through its M3U playlist and XMLTV programme guide. Plex and Jellyfin can share an upstream feed. The lineup shows current and upcoming programmes, conflicting listings, the first guide gap, and whether a busy subscription delayed a refill.

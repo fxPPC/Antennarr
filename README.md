@@ -4,11 +4,13 @@
 
 Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city and import your sources. Antennarr finds and tests feeds for each channel.
 
-## Get Antennarr 1.2.0
+## Download Antennarr 1.2
 
-[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0/antennarr-v1.2.0-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
+Use 1.2 for new installations. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
 
-On Linux amd64 or ARM64, use `1.2` to follow the stable 1.2 series, `v1.2.0` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0)
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.1/antennarr-v1.2.1-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.1/antennarr-v1.2.1-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
+
+On Linux amd64 or ARM64, use `1.2` to follow the stable 1.2 series, `v1.2.1` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.1)
 
 ```sh
 docker pull antennarr/antennarr:1.2
@@ -28,7 +30,7 @@ Channels with the fewest working feeds get checked first. People watching the sa
 
 ## Project links
 
-- [Releases and roadmap](https://github.com/fxPPC/Antennarr/discussions/137) · [GitHub downloads](https://github.com/fxPPC/Antennarr/releases) · [Docker tags](https://hub.docker.com/r/antennarr/antennarr/tags)
+- [Releases and roadmap](https://github.com/fxPPC/Antennarr/discussions/137) · [All releases and previews](https://github.com/fxPPC/Antennarr/releases) · [Docker tags](https://hub.docker.com/r/antennarr/antennarr/tags)
 - [Release notes](docs/RELEASE-NOTES.md) · [Versioning and rollbacks](docs/VERSIONING.md)
 - [Build from source](docs/BUILD.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [Testing](docs/TESTING.md)
 - [Setup questions](https://github.com/fxPPC/Antennarr/discussions) · [Bug reports](https://github.com/fxPPC/Antennarr/issues/new/choose) · [Private security reports](https://github.com/fxPPC/Antennarr/security/advisories/new)

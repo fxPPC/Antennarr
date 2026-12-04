@@ -72,10 +72,12 @@ func (s *Store) EnsureRosterPass(now int64) error {
           SELECT 1 FROM roster_pass_work w JOIN streams s ON s.id=w.stream_id
           JOIN accounts a ON a.id=s.account_id LEFT JOIN provider_rates p ON p.provider=a.rate_key
           WHERE w.status=0 AND coalesce(p.blocked_until,0)<=?
+          AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='deferred' AND l.resource=w.stream_id AND l.until>?)
         ) AND EXISTS (
           SELECT 1 FROM roster r JOIN active_channels c ON c.id=r.channel_id AND c.enabled=1 JOIN accounts a ON a.id=r.account_id
           LEFT JOIN provider_rates p ON p.provider=a.rate_key WHERE coalesce(p.blocked_until,0)<=?
-        )`, now*1000, now*1000).Scan(&canRoll); e != nil {
+          AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='deferred' AND l.resource=r.stream_id AND l.until>?)
+        )`, now*1000, now, now*1000, now).Scan(&canRoll); e != nil {
 			return e
 		}
 		if !canRoll {
@@ -117,7 +119,7 @@ func (s *Store) NextRosterCheck(now int64) (Candidate, bool, error) {
  WHERE w.status=0 AND s.enabled=1 AND s.state NOT IN('retired','manually_blocked') AND a.state NOT IN('retired','inactive','manually_blocked')
  AND EXISTS(SELECT 1 FROM roster r JOIN active_channels c ON c.id=r.channel_id AND c.enabled=1 WHERE r.stream_id=s.id)
  AND (a.connection_limit>a.external_connections OR NOT EXISTS(SELECT 1 FROM roster_pass_accounts pa WHERE pa.account_id=a.id))
- AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE ((l.kind='stream' AND l.resource=s.id) OR(l.kind='account' AND l.resource=a.id)) AND l.until>?)
+ AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE ((l.kind IN ('stream','deferred') AND l.resource=s.id) OR(l.kind='account' AND l.resource=a.id)) AND l.until>?)
  AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND
  (p.blocked_until>? OR (NOT EXISTS(SELECT 1 FROM roster_pass_accounts pa WHERE pa.account_id=a.id) AND p.next_api>?) OR(EXISTS(SELECT 1 FROM roster_pass_accounts pa WHERE pa.account_id=a.id) AND p.next_probe>?)))`
 	q += s.qualitySQL() + " ORDER BY w.position,s.id LIMIT 1"
@@ -158,13 +160,32 @@ func (s *Store) FinishRosterCheck(id int64) error {
 	return tx.Commit()
 }
 
+// PlaybackFallbacks can still tune a source that is waiting for a background
+// probe. Actual playback uses its own provider and account budgets.
+func (s *Store) PlaybackFallbacks(channel string, limit int) ([]Candidate, error) {
+	p, err := s.EffectivePolicy(channel)
+	if err != nil {
+		return nil, err
+	}
+	return s.queueCandidates(channel, limit, p.Preference == "diversity", "playback")
+}
+
+// DeferStreamProbe keeps a temporary transport or redirect wait out of both
+// background queues. It neither strikes the stream nor completes its pass.
+func (s *Store) DeferStreamProbe(id, untilMS int64) error {
+	_, err := s.DB.Exec(`INSERT INTO work_leases(kind,resource,until)
+ SELECT 'deferred',id,? FROM streams WHERE id=?
+ ON CONFLICT(kind,resource) DO UPDATE SET until=max(until,excluded.until)`, (untilMS+999)/1000, id)
+	return err
+}
+
 // NextRosterCheckAt describes the earliest saved provider/lease window for the
 // pending pass. It does not reserve a slot or shorten any upstream cooldown.
 func (s *Store) NextRosterCheckAt(now int64) (int64, error) {
 	var at int64
 	err := s.DB.QueryRow(`SELECT coalesce(min(max(coalesce(p.blocked_until,0),
  CASE WHEN EXISTS(SELECT 1 FROM roster_pass_accounts pa WHERE pa.account_id=a.id) THEN coalesce(p.next_probe,0) ELSE coalesce(p.next_api,0) END,
- coalesce((SELECT max(l.until)*1000 FROM work_leases l WHERE (l.kind='stream' AND l.resource=s.id) OR(l.kind='account' AND l.resource=a.id)),0))),0)
+ coalesce((SELECT max(l.until)*1000 FROM work_leases l WHERE (l.kind IN ('stream','deferred') AND l.resource=s.id) OR(l.kind='account' AND l.resource=a.id)),0))),0)
  FROM roster_pass_work w JOIN streams s ON s.id=w.stream_id JOIN accounts a ON a.id=s.account_id LEFT JOIN provider_rates p ON p.provider=a.rate_key
  WHERE w.status=0 AND s.enabled=1 AND s.state NOT IN('retired','manually_blocked') AND a.state NOT IN('retired','inactive','manually_blocked')
  AND EXISTS(SELECT 1 FROM roster r JOIN active_channels c ON c.id=r.channel_id AND c.enabled=1 WHERE r.stream_id=s.id)` + s.qualitySQL()).Scan(&at)

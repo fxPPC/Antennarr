@@ -24,6 +24,7 @@ type Mux struct {
 	analyzer     Analyzer
 	Input        chan []byte
 	done         chan struct{}
+	finish       chan struct{}
 	cancel       context.CancelFunc
 	pipe         io.WriteCloser
 	once         sync.Once
@@ -40,6 +41,13 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 	if len(versions) > 0 {
 		version = versions[0] % 32
 	}
+	return new(MuxTimeline).Remux(parent, binary, emit, version)
+}
+
+// Remux starts an encoder on this tuner's existing delivery timeline.
+// The previous mux must have finished before its replacement starts.
+func (clock *MuxTimeline) Remux(parent context.Context, binary string, emit func([]byte), version int) (*Mux, error) {
+	clock.Next()
 	ctx, cancel := context.WithCancel(parent)
 	cmd := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-probesize", "262144", "-analyzeduration", "500000", "-fflags", "+genpts+discardcorrupt", "-dts_delta_threshold", "0.5", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-threads:a", "1", "-bsf:a", aacTimestamps, "-mpegts_flags", "+resend_headers+initial_discontinuity", "-tables_version", strconv.Itoa(version), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
 	stdin, e := cmd.StdinPipe()
@@ -53,7 +61,7 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 		stdin.Close()
 		return nil, e
 	}
-	m := &Mux{Input: make(chan []byte, muxInputSlots), done: make(chan struct{}), cancel: cancel, pipe: stdin}
+	m := &Mux{Input: make(chan []byte, muxInputSlots), done: make(chan struct{}), finish: make(chan struct{}), cancel: cancel, pipe: stdin}
 	cmd.Stderr = &decoderMonitor{mux: m}
 	if e = cmd.Start(); e != nil {
 		cancel()
@@ -68,6 +76,8 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 			select {
 			case <-ctx.Done():
 				return
+			case <-m.finish:
+				return
 			case b := <-m.Input:
 				if _, e := stdin.Write(b); e != nil {
 					return
@@ -78,18 +88,35 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 	go func() {
 		defer close(m.done)
 		buf := make([]byte, 188*7)
+		var audio audioPacketBuffer
+		var outputError error
+		deliver := func(b []byte) {
+			if outputError = clock.pace(ctx, b); outputError != nil {
+				return
+			}
+			_ = m.analyzer.Push(b)
+			m.lastOutput.Store(time.Now().UnixNano())
+			emit(b)
+		}
 		for {
 			n, e := io.ReadFull(stdout, buf)
 			if n > 0 {
-				_ = m.analyzer.Push(buf[:n])
-				m.lastOutput.Store(time.Now().UnixNano())
-				emit(buf[:n])
+				if !audio.push(buf[:n], deliver) {
+					outputError = errors.New("incomplete encoded audio packet")
+				}
+				if outputError != nil {
+					cancel()
+					break
+				}
 			}
 			if e != nil {
 				break
 			}
 		}
 		m.Err = cmd.Wait()
+		if outputError != nil {
+			m.Err = outputError
+		}
 		cancel()
 		stdin.Close()
 		<-writerDone
@@ -124,6 +151,24 @@ func (m *Mux) Send(b []byte) bool {
 		return false
 	}
 }
+
+// Finish closes the old input at a planned codec change and lets FFmpeg flush
+// complete encoded packets. A stalled process must not hold the shared tuner.
+func (m *Mux) Finish() {
+	m.once.Do(func() {
+		close(m.finish)
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-m.done:
+		case <-timer.C:
+			m.cancel()
+			m.pipe.Close()
+			<-m.done
+		}
+	})
+}
+
 func (m *Mux) Close() { m.once.Do(func() { m.cancel(); m.pipe.Close(); <-m.done }) }
 
 // OutputStats verifies that expected audio still advances after decoding.

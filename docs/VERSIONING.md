@@ -20,8 +20,16 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 ## Branches and support
 
-- `main` is the development branch. New features and prereleases go here.
+| Series | Status |
+| --- | --- |
+| 1.2 | Current stable series and default for new installations. |
+| 1.1 | Deprecated. 1.1.4 is its final backport of fixes. |
+| 1.0 | Unsupported. 1.0.9 was its last release. |
+| 1.3 | Next development series. |
+
+- `main` is the development branch for new features and previews. The next cycle is 1.3.
 - `stable` is for the current stable series (1.2). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
+- `release/1.1` holds the final 1.1 backports. Its release updates the Docker `1.1` tag.
 - Use short-lived branches for PRs. Past releases have their own tags, including `v1.0.9`, the last US-only release.
 - I plan to keep future alpha milestones on GitHub. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
 

@@ -98,7 +98,8 @@ jobs:
             for file in $overlays; do args+=(-f "$file"); done
             docker compose "${args[@]}" config --format json | jq -e '
               .services.antennarr
-              | .environment.ANTENNARR_PORT_RANGE == "41000-41006"
+              | .image == "antennarr/antennarr:1.2"
+                and .environment.ANTENNARR_PORT_RANGE == "41000-41006"
                 and (.environment.ANTENNARR_ADMIN_LISTEN // "") == ""
                 and (.environment.ANTENNARR_TUNER_PORTS // "") == ""
                 and .environment.ANTENNARR_BASE_URL == "http://antennarr"

@@ -20,6 +20,7 @@ type ownerKey struct{}
 type ownerState struct {
 	key      string
 	deferred atomic.Bool
+	retryAt  atomic.Int64
 }
 
 func WithProvider(ctx context.Context, provider string) context.Context {
@@ -28,6 +29,15 @@ func WithProvider(ctx context.Context, provider string) context.Context {
 func ProbeDeferred(ctx context.Context) bool {
 	o, ok := ctx.Value(ownerKey{}).(*ownerState)
 	return ok && o.deferred.Load()
+}
+
+// ProbeRetryAt includes a redirect host's existing cooldown, which may be
+// longer than that of the owning account. Returned times are Unix milliseconds.
+func ProbeRetryAt(ctx context.Context) int64 {
+	if owner, ok := ctx.Value(ownerKey{}).(*ownerState); ok {
+		return owner.retryAt.Load()
+	}
+	return 0
 }
 
 // Failure distinguishes a completed failed request from pacing or HTTP 429.
@@ -99,6 +109,10 @@ func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	key := catalog.ProviderKey(r.URL.Host)
 	deferred := func(failed ...bool) (*http.Response, error) {
 		if owner, ok := r.Context().Value(ownerKey{}).(*ownerState); ok {
+			if until, err := t.Store.ProviderBlockedUntil(key); err == nil {
+				for old := owner.retryAt.Load(); until > old && !owner.retryAt.CompareAndSwap(old, until); old = owner.retryAt.Load() {
+				}
+			}
 			owner.deferred.Store(true)
 		}
 		return nil, DeferredError{Failure: len(failed) > 0 && failed[0]}
@@ -191,7 +205,6 @@ func RetryAfter(value string, now time.Time) time.Time {
 	}
 	return now
 }
-func WaitProbe(ctx context.Context, s *catalog.Store, provider string, settings config.Settings) (bool, error) {
-	ready, e := s.ReserveCheck(provider, "probe", 0, jitter(settings.CheckStreamGlobalSeconds), jitter(settings.CheckStreamSeconds))
-	return ready == 0, e
+func ReserveProbe(s *catalog.Store, provider string, settings config.Settings) (int64, error) {
+	return s.ReserveCheck(provider, "probe", 0, jitter(settings.CheckStreamGlobalSeconds), jitter(settings.CheckStreamSeconds))
 }
