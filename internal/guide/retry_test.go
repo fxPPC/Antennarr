@@ -32,15 +32,23 @@ func TestDeferredRetryKeepsBulkVotesAndRealGaps(t *testing.T) {
 	if _, err = store.SaveChannel(ch); err != nil {
 		t.Fatal(err)
 	}
+	secondChannel := catalog.Channel{ID: "recovering-test", ProfileID: second.ID, Number: "901", Name: "Recovered station", Enabled: true}
+	if _, err = store.SaveChannel(secondChannel); err != nil {
+		t.Fatal(err)
+	}
 	// This successful bulk source knows the next show but supplies no current one.
 	now := time.Now().UTC()
 	xml := fmt.Sprintf(`<tv><channel id="fixture"><display-name>Fixture station</display-name></channel><programme channel="fixture" start="%s" stop="%s"><title>Next programme</title></programme></tv>`, now.Add(time.Hour).Format("20060102150405 -0700"), now.Add(2*time.Hour).Format("20060102150405 -0700"))
+	recoveredXML := fmt.Sprintf(`<tv><channel id="recovered"><display-name>Recovered station</display-name></channel><programme channel="recovered" start="%s" stop="%s"><title>Recovered programme</title></programme></tv>`, now.Add(-time.Minute).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700"))
 	requests := map[string]int{}
 	busy := true
 	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		requests[r.URL.Host]++
-		if r.URL.Host == "busy.example" && busy {
-			return nil, errGuideBusy
+		if r.URL.Host == "busy.example" {
+			if busy {
+				return nil, errGuideBusy
+			}
+			return guideResponse(r, 200, recoveredXML), nil
 		}
 		return guideResponse(r, 200, xml), nil
 	})}
@@ -83,6 +91,10 @@ func TestDeferredRetryKeepsBulkVotesAndRealGaps(t *testing.T) {
 	refresh(true)
 	if requests["readable.example"] != 1 || requests["busy.example"] != 3 || s.deferredRun != nil {
 		t.Fatal("deferred source failed to recover", requests)
+	}
+	rows, err = s.Programmes(ctx, second.ID)
+	if err != nil || len(rows[secondChannel.ID]) != 1 || rows[secondChannel.ID][0].Title != "Recovered programme" {
+		t.Fatal("recovered listings missing from tuner", rows[secondChannel.ID], err)
 	}
 	busy = true
 	refresh(false)
