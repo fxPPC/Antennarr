@@ -160,6 +160,16 @@ func (s *Store) FinishRosterCheck(id int64) error {
 	return tx.Commit()
 }
 
+// PlaybackFallbacks can still tune a source that is waiting for a background
+// probe. Actual playback uses its own provider and account budgets.
+func (s *Store) PlaybackFallbacks(channel string, limit int) ([]Candidate, error) {
+	p, err := s.EffectivePolicy(channel)
+	if err != nil {
+		return nil, err
+	}
+	return s.queueCandidates(channel, limit, p.Preference == "diversity", "playback")
+}
+
 // DeferStreamProbe keeps a temporary transport or redirect wait out of both
 // background queues. It neither strikes the stream nor completes its pass.
 func (s *Store) DeferStreamProbe(id, untilMS int64) error {
