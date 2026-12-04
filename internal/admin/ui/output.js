@@ -453,6 +453,7 @@ async function renderProfiles(scope,current) {
   if (!profiles.length) root.append(el('p', 'No tuners configured. Add a preset below to begin.'));
   renderPresets();
   updateToolScope();
+  applyTunerTab(requested);
   searchSignature = null;
   await filterChannels();
 }
@@ -687,12 +688,11 @@ function paintRoster(node, roster) {
     : 'No verified feeds';
 }
 
-// Search only saved metadata; displaying results never opens an upstream feed.
-export async function route() {
-  const scope = view(), key = tunerViewKey(scope), tuner = scope.tuner;
-  if (viewKey !== key || loadingProfiles) await loadChannels();
-  if (tunerViewKey() !== key) return;
-  const tab = routeParams().get('tab') || 'lineup';
+function applyTunerTab(tuner) {
+  const tabName = routeParams().get('tab');
+  const tab = ['guide','settings'].includes(tabName) ? tabName : 'lineup';
+  $('#output-profile-tools').hidden = !profileCards.has(tuner) || tab !== 'lineup';
+  if (!tuner) return;
   for (const item of document.querySelectorAll('[data-tuner-tab]')) {
     item.setAttribute('aria-current', item.dataset.tunerTab === tab ? 'page' : 'false');
   }
@@ -701,7 +701,14 @@ export async function route() {
     node.hidden = !!tuner && section !== tab && !(section === 'channels' && (tab === 'lineup' || tab === 'guide'));
     if ((tab === 'guide' || tab === 'settings') && section === tab) node.open = true;
   }
-  $('#output-profile-tools').hidden = !tuner || tab !== 'lineup';
+}
+
+// Search only saved metadata; displaying results never opens an upstream feed.
+export async function route() {
+  const scope = view(), key = tunerViewKey(scope), tuner = scope.tuner;
+  if (viewKey !== key || loadingProfiles) await loadChannels();
+  if (tunerViewKey() !== key) return;
+  applyTunerTab(tuner);
   await filterChannels();
   if (tuner && routeParams().has('connect')) {
     const client = routeParams().get('connect') === 'jellyfin' ? 'jellyfin' : 'plex';
