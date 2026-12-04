@@ -491,6 +491,7 @@ def windows_host_arch():
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.2.0": {"universal": "f99b622c1f71fa4bd4c8caa54d7fb62bd97db136ad8d2dcc262fcafddd72d3ad"},
         "v1.2.0-beta.1": {
             "amd64": "0462bd3800cadb4e05a2b44be143766c1bfaae636517c5f297e2bb92ba07ea41",
             "arm64": "d9be9cc02f78cee8c9063fa44ddb471ef6cba119baf26feafeb7a043af3d165a",
@@ -506,7 +507,7 @@ def windows_reference_installer(root, version):
     }
     if version not in digests:
         raise ValueError("Unsupported Windows upgrade fixture")
-    arch = windows_host_arch()
+    arch = "universal" if version == "v1.2.0" else windows_host_arch()
     url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
@@ -755,6 +756,7 @@ def seed_mac_upgrade(previous, root, arch):
                   "v1.2.0-beta.1": "cbc43021734ccdd220aadf334f72c3f50fff9ec424c9e81d5ecd37e88a6c6302"},
     }
     expected = {f"antennarr-{tag}-macos-{arch}.dmg": digest for tag, digest in checksums[arch].items()}
+    expected["antennarr-v1.2.0-macos-universal.dmg"] = "b8063baca3d8a739939e25cd97538ea14b064771f359aa0ac4376792d64a00f0"
     assert hashlib.sha256(previous.read_bytes()).hexdigest() == expected.get(previous.name), "Incorrect Mac upgrade fixture"
     stable = root / "Stable installer"
     stable.mkdir()
@@ -933,7 +935,7 @@ def exercise(package, root, os_name, arch, universal_mac=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by the published v1.1.2 or v1.2.0-beta.1 Mac app")
+    parser.add_argument("--previous-macos-dmg", type=Path, help="Exercise a profile created by a checksum-pinned published Mac app")
     parser.add_argument("--sha256", help="Trusted SHA-256 from the Windows installer build")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-native-") as scratch:
