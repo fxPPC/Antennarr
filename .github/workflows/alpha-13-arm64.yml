@@ -12,11 +12,37 @@ defaults:
     shell: bash
 
 env:
-  VERSION: v1.3.0-alpha.1
   IMAGE: antennarr/antennarr
+  STABLE_BASELINE_TAG: v1.2.1
+  STABLE_BASELINE_IMAGE: antennarr/antennarr@sha256:d13efa9c7f314a4d43098fabdf6b3aacd2406c8d517902a12e61d11c8b378e19
 
 jobs:
+  select-version:
+    name: Select the unpublished 1.3 alpha
+    if: github.ref == 'refs/heads/1.3' && github.repository == 'fxPPC/Antennarr'
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unpublished: ${{ steps.version.outputs.unpublished }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(bash scripts/alpha13-version.sh)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --refs origin "refs/tags/$version" > /dev/null; then
+            printf '%s already has a Git tag.\n' "$version"
+            echo unpublished=false >> "$GITHUB_OUTPUT"
+          else
+            test "$?" = 2 || exit 1
+            echo unpublished=true >> "$GITHUB_OUTPUT"
+          fi
+
   candidate:
+    needs: select-version
+    if: needs.select-version.outputs.unpublished == 'true'
     name: Build and verify Linux ARM64 candidate
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
@@ -24,6 +50,7 @@ jobs:
       group: alpha-13-arm64-candidate
       cancel-in-progress: true
     env:
+      VERSION: ${{ needs.select-version.outputs.version }}
       ANTENNARR_TEST_IMAGE: antennarr:alpha-13-candidate
       ANTENNARR_TEST_FIXTURES: /tmp/antennarr-alpha-fixtures
     steps:
@@ -94,22 +121,24 @@ jobs:
           ANTENNARR_TEST_THUMBNAIL_CPU=1 sh packaging/test-runtime-media.sh \
             | tee "$RUNNER_TEMP/alpha-evidence/runtime-media-arm64.txt"
           python3 scripts/alpha12/jellyfin.py --image "$ANTENNARR_TEST_IMAGE" --report "$RUNNER_TEMP/alpha-evidence/jellyfin-arm64.json"
-      - name: Rehearse upgrade and rollback from published v1.2.0
+      - name: Rehearse upgrade and rollback from the published stable image
         run: |
           set -euo pipefail
           scratch=$(mktemp -d)
           trap 'rm -rf "$scratch"' EXIT
           mkdir "$scratch/source"
-          git archive refs/tags/v1.2.0 | tar -x -C "$scratch/source"
-          docker pull "$IMAGE:v1.2.0"
+          git archive "refs/tags/$STABLE_BASELINE_TAG" | tar -x -C "$scratch/source"
+          docker pull --platform linux/arm64 "$STABLE_BASELINE_IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$STABLE_BASELINE_IMAGE")" = linux/arm64
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STABLE_BASELINE_IMAGE")" = "$(git rev-list -n 1 "refs/tags/$STABLE_BASELINE_TAG")"
           for role in baseline candidate; do
             image="$ANTENNARR_TEST_IMAGE"
-            if [[ $role == baseline ]]; then image="$IMAGE:v1.2.0"; fi
+            if [[ $role == baseline ]]; then image="$STABLE_BASELINE_IMAGE"; fi
             container=$(docker create "$image")
             docker cp "$container:/usr/local/bin/antennarr" "$scratch/$role"
             docker rm "$container"
           done
-          python3 scripts/alpha13-upgrade.py "$scratch/baseline" "$scratch/candidate" "$scratch/source" \
+          python3 scripts/alpha13-upgrade.py --baseline-version "$STABLE_BASELINE_TAG" "$scratch/baseline" "$scratch/candidate" "$scratch/source" \
             | tee "$RUNNER_TEMP/alpha-evidence/upgrade-arm64.txt"
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
@@ -158,12 +187,14 @@ jobs:
   publish:
     name: Publish and smoke-test the verified Linux ARM64 image
     if: github.ref == 'refs/heads/1.3' && github.repository == 'fxPPC/Antennarr'
-    needs: candidate
+    needs: [select-version, candidate]
+    env:
+      VERSION: ${{ needs.select-version.outputs.version }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     environment: release
     concurrency:
-      group: publish-antennarr-v1.3.0-alpha.1
+      group: publish-antennarr-${{ needs.select-version.outputs.version }}
       cancel-in-progress: false
     permissions:
       contents: write

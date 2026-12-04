@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the published 1.2.0 binary and exact Linux ARM64 alpha candidate."""
+"""Exercise the published 1.2 stable binary and exact Linux ARM64 alpha candidate."""
 import argparse
 from contextlib import closing
 import importlib.util
@@ -69,7 +69,7 @@ def read_schema(data):
         return db.execute("PRAGMA user_version").fetchone()[0]
 
 
-def exercise(root, baseline, candidate, source):
+def exercise(root, baseline, candidate, source, baseline_version):
     data = seed_catalogue(root, source)
     app = compat.Installation(data)
     with app.running(baseline):
@@ -123,15 +123,17 @@ def exercise(root, baseline, candidate, source):
     with app.running(candidate):
         compat.check(web_snapshot(app, profile), expected, "restored alpha tuner, subscription, and guide")
         compat.check(database_snapshot(data), db_before, "restored alpha account and roster")
-    print("Passed v1.2.0 upgrade and pre-upgrade backup restoration on both binaries.")
+    print(f"Passed {baseline_version} upgrade and pre-upgrade backup restoration on both binaries.")
     print("Verified tuner identity and address, lineup, guide pin, account, roster, ordinary strikes, settings, and login.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline-version", default="v1.2.0")
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline_source", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-alpha13-upgrade-") as temp:
-        exercise(Path(temp), args.baseline.resolve(), args.candidate.resolve(), args.baseline_source.resolve())
+        exercise(Path(temp), args.baseline.resolve(), args.candidate.resolve(), args.baseline_source.resolve(),
+                 args.baseline_version)
