@@ -122,6 +122,8 @@ Short or full station schedules target the next three days plus 12 hours. Curren
 
 **Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
 
+**Guide retries.** If a source is busy or a station lookup is queued, the one-minute retry can reuse successful bulk XMLTV reads from the same pass for up to 15 minutes. It checks the current channel, station, and subscription plan first. Scheduled full refreshes, **Refresh now**, and service restarts read the feeds again. Unavailable programme times remain gaps. Guide refresh logs report source reads, failures by category, reused bulk reads, and `received_bytes` consumed from HTTP response bodies, including fallback requests. HTTP headers and transport overhead are excluded.
+
 A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
 
 Queued requests recheck the subscription, credentials, and capacity before contacting the provider. If the account changed during playback or a pacing delay, the old request is discarded and a fresh check queued.
