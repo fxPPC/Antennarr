@@ -18,6 +18,8 @@ External media uses DNS/IP-validated clients and a loopback-only FFmpeg gateway.
 
 TS packaging repairs continuity counters and handles source timestamp discontinuities. Sources can differ in timing, resolution, codec, and programme parameters. Compatible-source recovery is tested with controlled fixtures; codec changes can still interrupt Plex decoding. An open HTTP connection does not prove client playback survived. Long-duration and household-client tests are separate from automated fixture results.
 
+Background media checks honour the global probe schedule during playback as well as idle scanning. If a redirected media host is cooling down, its affected stream stays pending until the recorded retry time. Other streams on the same account remain eligible. Deferred task diagnostics include the phase, reason, and known retry time.
+
 ## State and recovery
 
 All persistent state is under /data. Version 1.1 migrates SQLite schema 8 to 9, retaining the primary tuner and channel identities. Each output profile owns its channel definitions and roster memberships; accounts and stream budgets remain shared. Private per-profile listeners use one stream manager, keyed by globally unique channel IDs. Backups/restores are manual, bounded, validated, and include application state; Plex state is external. Startup integrity failure refuses the database rather than replacing it. See INSTALL.md for upgrades and recovery.

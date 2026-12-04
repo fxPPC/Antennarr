@@ -149,13 +149,16 @@ func (s *Service) probe(parent context.Context, c catalog.Candidate, v config.Se
 		outcome = result
 		return
 	}
-	ready, e := moderation.WaitProbe(ctx, s.Store, c.Provider, v)
-	if e != nil || !ready {
+	retryAt, e := moderation.ReserveProbe(s.Store, c.Provider, v)
+	if e != nil {
+		job.Detail("media", "local_schedule_error", 0)
+		s.report("Reserve media probe", e)
+		return
+	}
+	if retryAt > 0 {
 		outcome = "deferred"
-		if netguard.IsTimeout(e) {
-			outcome = "timeout"
-		}
-		// Provider pacing leaves this pass item pending.
+		job.Detail("media", "probe_pacing", 0)
+		job.RetryAt(retryAt)
 		return
 	}
 	ctx = moderation.WithProvider(ctx, c.Provider)
@@ -169,6 +172,7 @@ func (s *Service) probe(parent context.Context, c catalog.Candidate, v config.Se
 	}
 	if moderation.ProbeDeferred(ctx) || s.Store.ProviderDeferred(c.Provider, time.Now().UnixMilli()) {
 		outcome = "deferred"
+		s.deferMedia(c, ctx, job)
 		// Provider pacing leaves this pass item pending.
 		return
 	}
@@ -193,6 +197,22 @@ func (s *Service) probe(parent context.Context, c catalog.Candidate, v config.Se
 	}
 }
 
+func (s *Service) deferMedia(c catalog.Candidate, ctx context.Context, job *activity.Job) {
+	job.Detail("media", "provider_cooldown", 0)
+	ownerUntil, err := s.Store.ProviderBlockedUntil(c.Provider)
+	if err != nil {
+		s.report("Read deferred probe deadline", err)
+		return
+	}
+	retryAt := max(ownerUntil, moderation.ProbeRetryAt(ctx))
+	job.RetryAt(retryAt)
+	if retryAt > ownerUntil && retryAt > time.Now().UnixMilli() {
+		// Provider selection already respects the owner's wait. A redirect
+		// can have a later deadline, specific to this background probe.
+		s.report("Remember redirected probe deadline", s.Store.DeferStreamProbe(c.StreamID, retryAt))
+	}
+}
+
 // Login metadata is cached for one traversal, not for a wall-clock interval.
 // Discovery deliberately preserves the streak until the catalogue also succeeds.
 func (s *Service) checkAccount(ctx context.Context, id int64, force, reset bool, job *activity.Job) (bool, string) {
@@ -203,6 +223,7 @@ func (s *Service) checkAccount(ctx context.Context, id int64, force, reset bool,
 		return false, "failed"
 	}
 	if state == "retired" || state == "manually_blocked" {
+		job.Detail("access", "account_unavailable", 0)
 		return false, "deferred"
 	}
 	if kind != "xtream" {
