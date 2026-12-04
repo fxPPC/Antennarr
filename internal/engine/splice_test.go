@@ -4,6 +4,7 @@ import (
 	"antennarr/internal/media"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,7 +15,7 @@ import (
 	"time"
 )
 
-// Exercise audio-copy packaging as Plex does, rather than accepting TS bytes alone.
+// Exercise audio-copy packaging as Plex does, then decode the captured video to verify each splice.
 func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	dir := os.Getenv("ANTENNARR_TEST_FIXTURES")
 	if dir == "" {
@@ -39,9 +40,11 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var writeErr error
+	var captured bytes.Buffer
 	mux, e := media.Remux(ctx, binary, func(b []byte) {
 		mu.Lock()
 		defer mu.Unlock()
+		captured.Write(b)
 		if writeErr == nil {
 			_, writeErr = input.Write(b)
 		}
@@ -70,8 +73,21 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 		if len(replay) == 0 {
 			t.Fatal("no keyframe replay")
 		}
-		replay = replay[:len(replay)-((n*19)%80+1)]
+		// The generated feeds contain 25 pictures per second. End each span at
+		// a different packet inside its 25th to 32nd picture, just as an
+		// abrupt upstream interruption can leave an incomplete final PES.
+		pictures, target := 0, 25+n%8
 		for _, b := range replay {
+			for i := 0; i+188 <= len(b); i += 188 {
+				p := b[i : i+188]
+				if p[1]&0x5f == 0x41 && p[2] == 0 && p[3]&0x10 != 0 {
+					pictures++
+					if pictures == target {
+						b = b[:min(len(b), i+188*(1+n%3))]
+						break
+					}
+				}
+			}
 			// Fixtures arrive many times faster than real-time video. Let the
 			// bounded packager drain rather than confusing overload with corruption.
 			deadline := time.Now().Add(5 * time.Second)
@@ -81,10 +97,20 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
+			if pictures >= target {
+				break
+			}
 		}
-		time.Sleep(150 * time.Millisecond)
+		if pictures < target {
+			t.Fatalf("splice %d had only %d pictures", n, pictures)
+		}
 	}
-	time.Sleep(time.Second)
+	for len(mux.Input) > 0 || mux.LastOutput().IsZero() || time.Since(mux.LastOutput()) < time.Second {
+		if mux.Stopped() || ctx.Err() != nil {
+			t.Fatal("interrupted spans did not reach the shared output")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	mux.Close()
 	input.Close()
 	e = consumer.Wait()
@@ -97,6 +123,26 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 		if bytes.Contains(stderr.Bytes(), []byte(bad)) {
 			t.Fatal(fmt.Sprintf("corrupt splice: %s", stderr.String()))
 		}
+	}
+	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height", "-of", "json", "pipe:0")
+	probe.Stdin = &captured
+	raw, err := probe.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct{ Frames []struct{ Height int } }
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	spans, height := 0, 0
+	for _, frame := range decoded.Frames {
+		if frame.Height != height {
+			spans++
+			height = frame.Height
+		}
+	}
+	if spans != 32 {
+		t.Fatalf("decoded %d of 32 alternating source spans", spans)
 	}
 	t.Logf("32 interrupted source splices packaged successfully; diagnostics=%s", stderr.String())
 }

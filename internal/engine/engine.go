@@ -164,10 +164,13 @@ func (f *feed) replay() [][]byte {
 	return out
 }
 func (f *feed) unhealthy(now time.Time) bool {
+	s := f.analyzer.Snapshot()
+	if s.ClockIssue != "" {
+		return true
+	}
 	if !f.ready {
 		return now.Sub(f.started) > 15*time.Second
 	}
-	s := f.analyzer.Snapshot()
 	return now.Sub(s.LastPacket) > f.stallTimeout || now.Sub(s.LastVideo) > f.stallTimeout+300*time.Millisecond || now.Sub(s.LastAudio) > f.stallTimeout+time.Second || len(f.stalls) >= 3 || s.InvalidAudio >= 3
 }
 
@@ -366,6 +369,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if f == nil {
 			return
 		}
+		stalls := 1
+		// A latched clock fault takes precedence over EOF, stall checks, or
+		// release of an unused racer. Its media was still arriving.
+		if issue := f.analyzer.Snapshot().ClockIssue; issue != "" {
+			failed = true
+			stalls = 0
+			reason = "source media clock drift"
+			lastIssue = issue
+		}
 		delete(feeds, f.candidate.StreamID)
 		f.cancel()
 		if !failed {
@@ -378,7 +390,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			recordEvent("source_failure", channel, f.candidate.StreamID, reason)
 			failedPass[f.candidate.StreamID] = time.Now().Unix()
-			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
+			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: stalls, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
 	startMux := func(f *feed, restart bool) error {
@@ -589,6 +601,21 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		hadPrimary = true
 		return startMux(f, restart)
 	}
+	failSource := func(f *feed, now time.Time, reason string) {
+		if ghost == f {
+			ghost = nil
+		}
+		if primary == f {
+			if ghost != nil && !ghost.unhealthy(now) {
+				if err := promote(ghost); err != nil {
+					outputFailed("Could not start replacement output")
+				}
+			} else {
+				primary = nil
+			}
+		}
+		remove(f, true, reason)
+	}
 	recruit()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -603,21 +630,10 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if feeds[f.candidate.StreamID] != f {
 				continue
 			}
-			if ev.err != nil {
-				wasPrimary := primary == f
-				if ghost == f {
-					ghost = nil
-				}
-				if wasPrimary {
-					if ghost != nil && !ghost.unhealthy(time.Now()) {
-						if err := promote(ghost); err != nil {
-							outputFailed("Could not start replacement output")
-						}
-					} else {
-						primary = nil
-					}
-				}
-				remove(f, true, "source stopped")
+			// The analyser runs ahead of the event queue. Check its latched clock
+			// verdict before announcing readiness or forwarding another packet.
+			if ev.err != nil || f.analyzer.Snapshot().ClockIssue != "" {
+				failSource(f, time.Now(), "source stopped")
 				continue
 			}
 			if ev.ready {
@@ -720,24 +736,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 			if primary != nil && (primary.unhealthy(now) || audioStalled) {
-				bad := primary
-				if ghost != nil && !ghost.unhealthy(now) {
-					if err := promote(ghost); err != nil {
-						outputFailed("Could not start replacement output")
-					}
-				} else {
-					primary = nil
-				}
 				reason := "video, audio, or transport stalled"
 				if audioStalled {
 					reason = "source audio could not be decoded"
 				}
-				remove(bad, true, reason)
+				failSource(primary, now, reason)
 			}
 			if ghost != nil && ghost.unhealthy(now) {
-				bad := ghost
-				ghost = nil
-				remove(bad, true, "standby stalled")
+				failSource(ghost, now, "standby stalled")
 			}
 			for _, f := range feeds {
 				if !f.ready && f.unhealthy(now) {

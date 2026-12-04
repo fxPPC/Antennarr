@@ -73,9 +73,15 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 	go func() {
 		defer close(m.done)
 		buf := make([]byte, 188*7)
+		var pacer outputPacer
+		var clockError error
 		for {
 			n, e := io.ReadFull(stdout, buf)
 			if n > 0 {
+				if clockError = pacer.wait(ctx, buf[:n]); clockError != nil {
+					cancel()
+					break
+				}
 				_ = m.analyzer.Push(buf[:n])
 				m.lastOutput.Store(time.Now().UnixNano())
 				emit(buf[:n])
@@ -85,6 +91,9 @@ func Remux(parent context.Context, binary string, emit func([]byte), versions ..
 			}
 		}
 		m.Err = cmd.Wait()
+		if clockError != nil {
+			m.Err = clockError
+		}
 		cancel()
 		stdin.Close()
 		<-writerDone
