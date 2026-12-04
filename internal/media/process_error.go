@@ -56,7 +56,7 @@ func (r ProbeResult) FailureDetail() (kind string, httpStatus int) {
 		return "http_error", 0
 	case "source connection timed out":
 		return "timeout", 0
-	case ClockVideoFast, ClockVideoSlow, ClockAudioFast, ClockAudioSlow, ClockAudioCadence:
+	case ClockVideoFast, ClockVideoSlow, ClockAudioFast, ClockAudioSlow, ClockAudioCadence, ClockVideoPresentation:
 		return "clock_drift", 0
 	case "source ended before sample completed", "source media process stopped":
 		return "source_stopped", 0

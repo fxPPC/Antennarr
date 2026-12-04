@@ -48,6 +48,8 @@ Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.jso
 
 ### Jellyfin scheduled recording
 
+With the generated media fixtures available, run `go test ./internal/media ./internal/engine -run 'Presentation'`. This exercises a valid H.264 B-picture feed and a live source that starts sending repeated backwards picture timestamps while its decode clock and AAC remain healthy. The production gateway must keep the clean source, detect the damaged one, and promote the verified standby on the same tuner output.
+
 Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. The replacement initially plays at normal speed, then develops a timing fault. The tuner must switch back to a healthy source and keep the recording open through its scheduled end. The two feeds have different frame rates and frame reordering delays. The test decodes the saved recording and the direct tuner output. It checks that each contains picture and sound from both sources, and compares both decoded timelines with elapsed wall time. It also rejects backwards presentation timestamps on either track. Use `--recording-seconds 3600` for a full-hour recording. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
 
 Build the exact patch candidate and run the full scheduled programme on isolated data.
