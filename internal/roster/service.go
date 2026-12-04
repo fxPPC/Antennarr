@@ -32,20 +32,21 @@ type Service struct {
 	Gateway         interface {
 		Probe(context.Context, string, string, time.Duration) media.ProbeResult
 	}
-	Live               func() bool
-	ActiveChannels     func() map[string]bool
-	LivePairReady      func(string) bool
-	replenishing       bool
-	mu                 sync.Mutex
-	cancel             context.CancelFunc
-	claimed            map[int64]bool
-	excluded           map[int64]int64
-	dirty              map[int64]bool
-	emergency          map[string]bool
-	cleanupNeeded      bool
-	lastCleanup        int64
-	lastRecruitChannel string
-	turn               int
+	Live                   func() bool
+	ActiveChannels         func() map[string]bool
+	LivePairReady          func(string) bool
+	replenishing           bool
+	mu                     sync.Mutex
+	cancel                 context.CancelFunc
+	claimed                map[int64]bool
+	excluded               map[int64]int64
+	dirty                  map[int64]bool
+	emergency              map[string]bool
+	cleanupNeeded          bool
+	lastCleanup            int64
+	lastRecruitChannel     string
+	lastIndependentChannel string
+	turn                   int
 }
 
 func (s *Service) Preempt() {
@@ -341,6 +342,9 @@ func (s *Service) step(ctx context.Context) {
 	s.state("waiting_candidates", 0)
 	// Keep verification moving even when vacancies persist.
 	s.turn++
+	if s.turn%3 == 1 && s.checkIndependentReserve(ctx, summary.Channels, v) {
+		return
+	}
 	if (s.turn%3 == 0 || summary.Deficit == 0) && s.maintainPass(ctx, now, v) {
 		return
 	}
