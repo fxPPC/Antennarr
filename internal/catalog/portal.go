@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"antennarr/internal/ingest"
 )
@@ -42,10 +43,26 @@ func (s *Store) RememberPortal(a ingest.PortalAccount) error {
 	}
 	s.catalogueWrites.Lock()
 	defer s.catalogueWrites.Unlock()
-	_, err = s.DB.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,state,created,rate_key,connection_limit)
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	identity := portalIdentity(a)
+	_, err = tx.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,state,created,rate_key,connection_limit)
 		VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,'portal',?,'needs_playlist',unixepoch(),?,1)
-		ON CONFLICT(identity) DO NOTHING`, portalIdentity(a), u.Host, secret, ProviderKey(u.Host))
-	return err
+		ON CONFLICT(identity) DO NOTHING`, identity, u.Host, secret, ProviderKey(u.Host))
+	if err != nil {
+		return err
+	}
+	var id int64
+	if err = tx.QueryRow("SELECT id FROM accounts WHERE identity=?", identity).Scan(&id); err != nil {
+		return err
+	}
+	if _, err = reviveCapacityRetirement(tx, id, time.Now()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) PortalAccount(id int64) (ingest.PortalAccount, error) {
@@ -102,6 +119,15 @@ func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.Po
 		portalIdentity(a), u.Host, secret, ProviderKey(u.Host)).Scan(&id)
 	if err != nil {
 		return 0, err
+	}
+	restored, err := reviveCapacityRetirement(tx, id, time.Now())
+	if err != nil {
+		return 0, err
+	}
+	if restored {
+		if _, err = tx.Exec("UPDATE accounts SET catalogue_checked=unixepoch() WHERE id=?", id); err != nil {
+			return 0, err
+		}
 	}
 	_, err = tx.Exec("CREATE TEMP TABLE portal_imported_streams(id INTEGER PRIMARY KEY)")
 	if err != nil {

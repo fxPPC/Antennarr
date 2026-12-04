@@ -11,4 +11,38 @@ concurrency:
   cancel-in-progress: true
 jobs:
   checks:
+    if: ${{ github.event_name != 'pull_request' || !(github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["review/1.3-alpha-core","review/1.3-alpha-ui"]'), github.head_ref)) }}
     uses: ./.github/workflows/source-checks.yml
+  alpha-review:
+    name: Linux ARM64 alpha review
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["review/1.3-alpha-core","review/1.3-alpha-ui"]'), github.head_ref)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      ANTENNARR_TEST_FIXTURES: /tmp/antennarr-alpha-review-fixtures
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: |
+          test "$(uname -m)" = aarch64
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+          node --test scripts/ui.test.mjs
+          sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
+          go test -race -p 2 -timeout 15m ./...
+      - name: Test the redesigned web UI in Chromium
+        if: github.head_ref == 'review/1.3-alpha-ui'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.55.1
+          "$RUNNER_TEMP/ui-deps/node_modules/.bin/playwright" install --with-deps chromium
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright"
+          node scripts/test-alpha-ui.mjs
+          python3 scripts/test-tuner-loading.py

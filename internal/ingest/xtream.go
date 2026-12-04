@@ -23,7 +23,9 @@ type AccountInfo struct {
 	Active            bool
 	Expires           int64
 	Limit             int
+	ProviderLimit     int
 	ActiveConnections int
+	CapacityKnown     bool
 }
 
 func (x Xtream) response(ctx context.Context, a Entry, action string) (*http.Response, error) {
@@ -115,6 +117,18 @@ func connectionCount(v any) int {
 	return int(n)
 }
 
+func knownConnectionCount(v any, minValue uint64) bool {
+	switch n := v.(type) {
+	case string:
+		value, err := strconv.ParseUint(n, 10, 31)
+		return err == nil && value >= minValue
+	case float64:
+		return n >= float64(minValue) && n <= math.MaxInt32 && math.Trunc(n) == n
+	default:
+		return false
+	}
+}
+
 func (x Xtream) Validate(ctx context.Context, a Entry) (AccountInfo, error) {
 	var r struct {
 		User map[string]any `json:"user_info"`
@@ -132,13 +146,7 @@ func (x Xtream) Validate(ctx context.Context, a Entry) (AccountInfo, error) {
 	default:
 		return AccountInfo{}, ProviderError{Kind: "malformed_response"}
 	}
-	limit := connectionCount(r.User["max_connections"])
-	if limit < 1 {
-		limit = 1
-	}
-	if limit > 20 {
-		limit = 20
-	}
+	providerLimit := max(1, connectionCount(r.User["max_connections"]))
 	expires := numeric(r.User["exp_date"])
 	active := authenticated && strings.EqualFold(fmtString(r.User["status"]), "Active") && (expires == 0 || expires > time.Now().Unix())
 	reason := ""
@@ -151,7 +159,15 @@ func (x Xtream) Validate(ctx context.Context, a Entry) (AccountInfo, error) {
 			reason = "expired_account"
 		}
 	}
-	return AccountInfo{FailureKind: reason, Active: active, Expires: expires, Limit: limit, ActiveConnections: connectionCount(r.User["active_cons"])}, nil
+	return AccountInfo{
+		FailureKind:       reason,
+		Active:            active,
+		Expires:           expires,
+		Limit:             min(20, providerLimit),
+		ProviderLimit:     providerLimit,
+		ActiveConnections: connectionCount(r.User["active_cons"]),
+		CapacityKnown:     knownConnectionCount(r.User["active_cons"], 0) && knownConnectionCount(r.User["max_connections"], 1),
+	}, nil
 }
 func fmtString(v any) string { s, _ := v.(string); return s }
 func (x Xtream) Live(ctx context.Context, a Entry) ([]Entry, error) {

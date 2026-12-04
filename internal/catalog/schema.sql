@@ -1,4 +1,4 @@
--- Base catalogue layout (schema 9). Startup applies the guide and stream-key migrations through schema 11.
+-- Base catalogue layout (schema 9). Startup applies guide, stream-key, and import receipt migrations.
 -- Existing v1 databases retain their data; older installs upgrade via Beta 2.
 CREATE TABLE accounts (
  id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,

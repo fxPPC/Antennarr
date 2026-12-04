@@ -2,6 +2,7 @@ package admin
 
 import (
 	"antennarr/internal/catalog"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -42,19 +43,28 @@ func (a *API) rosterPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	response(w, map[string]bool{"saved": true})
 }
-func (a *API) inputAccounts(w http.ResponseWriter, r *http.Request) {
-	offset := 0
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		value, err := strconv.ParseUint(raw, 10, 31)
-		if err != nil {
-			failure(w, 400, "Invalid page offset")
-			return
-		}
-		offset = int(value)
+func inputOffset(r *http.Request) (int, error) {
+	raw := r.URL.Query().Get("offset")
+	if raw == "" {
+		return 0, nil
 	}
-	v, e := a.Store.InputPage(r.URL.Query().Get("q"), offset)
+	value, err := strconv.ParseUint(raw, 10, 31)
+	return int(value), err
+}
+
+func (a *API) inputAccounts(w http.ResponseWriter, r *http.Request) {
+	offset, err := inputOffset(r)
+	if err != nil {
+		failure(w, 400, "Invalid page offset")
+		return
+	}
+	v, e := a.Store.FilteredInputPage(r.URL.Query().Get("q"), r.URL.Query().Get("status"), offset)
 	if errors.Is(e, catalog.ErrInvalidSearch) {
 		failure(w, 400, "Invalid search; use a positive account/stream ID or up to 120 characters")
+		return
+	}
+	if errors.Is(e, catalog.ErrInvalidAccountStatus) {
+		failure(w, 400, "Invalid account status")
 		return
 	}
 	if e != nil {
@@ -64,21 +74,29 @@ func (a *API) inputAccounts(w http.ResponseWriter, r *http.Request) {
 	response(w, v)
 }
 
-func (a *API) importStatus(w http.ResponseWriter, r *http.Request) {
-	var id, started, finished int64
-	var n int
-	var state, summary string
-	e := a.Store.DB.QueryRow("SELECT id,started,finished,state,processed,summary FROM import_jobs ORDER BY id DESC LIMIT 1").Scan(&id, &started, &finished, &state, &n, &summary)
-	if e != nil {
-		response(w, map[string]string{"state": "idle"})
+func (a *API) inputAccount(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		failure(w, 400, "Invalid account ID")
 		return
 	}
-	if state == "running" && !a.importing.Load() {
-		state = "interrupted"
-		summary = "Import interrupted by restart; submit the list again. Existing entries are retained."
+	offset, err := inputOffset(r)
+	if err != nil {
+		failure(w, 400, "Invalid page offset")
+		return
 	}
-	response(w, map[string]any{"job_id": id, "started": started, "finished": finished, "state": state, "processed": n, "summary": summary})
+	v, err := a.Store.InputAccount(id, offset)
+	if errors.Is(err, sql.ErrNoRows) {
+		failure(w, 404, "Account unavailable")
+		return
+	}
+	if err != nil {
+		failure(w, 500, "Account details unavailable")
+		return
+	}
+	response(w, v)
 }
+
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	v, e := a.Store.RecentRosterEvents()
 	if e != nil {

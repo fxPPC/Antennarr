@@ -231,6 +231,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		return eng.Run(ctx, id, emit)
 	})
+	m.EnableThumbnails(binary)
 	checks.ActiveChannels = func() map[string]bool {
 		out := map[string]bool{}
 		for _, v := range m.Status().Outgoing {

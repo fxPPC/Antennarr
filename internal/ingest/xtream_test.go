@@ -29,7 +29,7 @@ func TestXtreamMetadataOnlyAndSecretEncoding(t *testing.T) {
 	})}}
 	a := Entry{Kind: "xtream", Endpoint: "https://tv.example", Username: "u&x", Password: "p/x"}
 	info, e := x.Validate(context.Background(), a)
-	if e != nil || !info.Active || info.Limit != 2 {
+	if e != nil || !info.Active || info.Limit != 2 || info.ProviderLimit != 2 || !info.CapacityKnown {
 		t.Fatal(info, e)
 	}
 	rows, e := x.Live(context.Background(), a)
@@ -108,5 +108,29 @@ func TestOversizedProviderOccupancyStillReportsFull(t *testing.T) {
 	info, err := x.Validate(context.Background(), Entry{Endpoint: "https://fixture.example"})
 	if err != nil || !info.Active || info.Limit != 20 || info.ActiveConnections < info.Limit {
 		t.Fatalf("oversized occupancy lost its full state: %+v, %v", info, err)
+	}
+}
+
+func TestCapacityEvidenceRequiresReportedLimitAndOccupancy(t *testing.T) {
+	for _, tc := range []struct {
+		label, fields string
+		known         bool
+		providerLimit int
+	}{
+		{"known limit above local limit", `"max_connections":40,"active_cons":22`, true, 40},
+		{"no occupancy", `"max_connections":2`, false, 2},
+		{"no limit", `"active_cons":1`, false, 1},
+		{"malformed occupancy", `"max_connections":2,"active_cons":"invalid"`, false, 2},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			x := Xtream{Client: &http.Client{Transport: roundtrip(func(*http.Request) (*http.Response, error) {
+				body := `{"user_info":{"auth":1,"status":"Active",` + tc.fields + `}}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			info, err := x.Validate(context.Background(), Entry{Endpoint: "https://fixture.invalid"})
+			if err != nil || !info.Active || info.CapacityKnown != tc.known || info.ProviderLimit != tc.providerLimit {
+				t.Fatal(info, err)
+			}
+		})
 	}
 }
