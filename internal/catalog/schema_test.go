@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,5 +80,52 @@ func TestCatalogueUsesItsOwnDatabaseDirectory(t *testing.T) {
 	entries, err := os.ReadDir(outside)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("unexpected external files", entries, err)
+	}
+}
+
+func TestNonRegularSQLiteEntriesRejectedBeforeOpeningDatabase(t *testing.T) {
+	for _, name := range []string{"antennarr.db", "antennarr.db-wal", "antennarr.db-shm", "antennarr.db-journal"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dbDir := filepath.Join(root, "database")
+			if err := os.MkdirAll(filepath.Join(dbDir, name), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if s, err := Open(root); err == nil {
+				s.Close()
+				t.Fatal("accepted a directory where a SQLite file belongs")
+			} else {
+				var issue *StartupError
+				if !errors.As(err, &issue) || issue.Stage != "inspect database file" {
+					t.Fatalf("SQLite entry was not rejected by preflight: %v", err)
+				}
+			}
+			entries, err := os.ReadDir(dbDir)
+			if err != nil || len(entries) != 1 || entries[0].Name() != name {
+				t.Fatalf("database files changed during failed preflight: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestSQLiteFilenameCannotBeALink(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "database")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "archive"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("archive", filepath.Join(dir, "antennarr.db")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	s, err := Open(root)
+	if s != nil {
+		s.Close()
+	}
+	var issue *StartupError
+	if !errors.As(err, &issue) || issue.Stage != "inspect database file" {
+		t.Fatal("linked filename was not rejected by preflight")
 	}
 }

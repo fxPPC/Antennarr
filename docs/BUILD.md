@@ -72,10 +72,10 @@ $arch = 'amd64'  # use arm64 for the ARM64 payload
   -PayloadZip "downloads/antennarr-$version-windows-$arch.zip" -OutputDir installers
 ```
 
-Test the resulting installer on Windows with a clean user profile and the matching CPU. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
+Keep the SHA-256 printed by the build. On the clean Windows test machine, set `INSTALLER_SHA256` to that build-time value (or the matching entry from the published release checksums). Test on the matching CPU. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
 
 ```powershell
-python packaging/test-native.py "installers/antennarr-$version-windows-$arch-setup.exe"
+python packaging/test-native.py "installers/antennarr-$version-windows-$arch-setup.exe" --sha256 "$env:INSTALLER_SHA256"
 ```
 
 The desktop tests play generated audio and video through the tuner, exercise the native menu, and verify saved settings after restart. The Windows test also uninstalls the app and checks that its data survives. GitHub-hosted installer tests set `ANTENNARR_TEST_FIREWALL=1` to exercise the platform firewall on disposable machines. [Native build and test workflow](../.github/workflows/native-downloads.yml)

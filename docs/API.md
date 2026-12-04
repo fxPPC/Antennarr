@@ -47,7 +47,7 @@ A disabled tuner returns 503; an unused listener slot returns 404. Each device a
 | GET `/api/roster` | Enabled-tuner coverage; `?profile_id=...` includes that tuner’s saved disabled data; `?queue=1` adds global input totals |
 | GET `/api/roster/{id}` | Verified stream memberships |
 | POST `/api/roster/{id}/policy` | Channel overrides: `{target,preference,race}`; zero/empty inherits output settings |
-| GET `/api/events` | Bounded recent events |
+| GET `/api/events` | Bounded recent events. Failovers keep their original time and channel after source removal. The reason retains the former stream ID. |
 | POST `/api/outgoing/{id}/stop` | Stop a channel's outgoing viewers |
 | POST `/api/backup` | Manual full application ZIP; returns download address |
 | GET `/api/backups/{name}` | Download a manually created backup |

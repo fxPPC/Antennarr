@@ -147,6 +147,19 @@ func open(root string, defaults bool) (*Store, error) {
 			return nil, &StartupError{"prepare " + dir + " directory", fmt.Errorf("catalogue %s must be a directory under appdata", dir)}
 		}
 	}
+	// Reject file links before SQLite opens the database and its sidecars.
+	for _, name := range []string{"antennarr.db", "antennarr.db-wal", "antennarr.db-shm", "antennarr.db-journal"} {
+		info, err := data.Lstat("database/" + name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, &StartupError{"inspect database file", err}
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &StartupError{"inspect database file", errors.New("expected a regular database file")}
+		}
+	}
 	dbpath := filepath.Join(absolute, "database", "antennarr.db")
 	// SQLite file URIs use forward slashes and a leading slash for drive letters.
 	uriPath := filepath.ToSlash(dbpath)
@@ -235,7 +248,7 @@ func open(root string, defaults bool) (*Store, error) {
 			return fail("create indexes", e)
 		}
 	}
-	if e = os.Chmod(dbpath, 0600); e != nil {
+	if e = data.Chmod("database/antennarr.db", 0600); e != nil {
 		return fail("set database permissions", e)
 	}
 	store := &Store{DB: db, root: root}

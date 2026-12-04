@@ -33,7 +33,7 @@ func (s *Store) ClearQueue(protected []int64) (QueueClear, error) {
 	if e = tx.QueryRow("SELECT count(*) FROM clear_streams").Scan(&out.Streams); e != nil {
 		return out, e
 	}
-	if e = detachRemovalEvents(tx, "clear_streams"); e != nil {
+	if e = detachChannelHistory(tx, "clear_streams"); e != nil {
 		return out, e
 	}
 	for _, q := range []string{`DELETE FROM validations WHERE stream_id IN (SELECT id FROM clear_streams)`, `DELETE FROM mappings WHERE stream_id IN (SELECT id FROM clear_streams)`, `DELETE FROM events WHERE source_id IN (SELECT id FROM clear_streams)`, `DELETE FROM work_leases WHERE kind IN ('stream','cooldown','deferred','quality_invalid') AND resource IN (SELECT id FROM clear_streams)`, `DELETE FROM streams WHERE id IN (SELECT id FROM clear_streams)`, `CREATE TEMP TABLE clear_accounts AS SELECT id FROM accounts a WHERE NOT EXISTS(SELECT 1 FROM streams s WHERE s.account_id=a.id) AND NOT EXISTS(SELECT 1 FROM clear_protected p WHERE p.id=a.id)`, `DELETE FROM provenance WHERE account_id IN (SELECT id FROM clear_accounts)`, `DELETE FROM work_leases WHERE kind='account' AND resource IN (SELECT id FROM clear_accounts)`} {
