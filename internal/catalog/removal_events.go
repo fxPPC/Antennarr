@@ -10,7 +10,7 @@ import (
 // Removal notices outlive their source rows. Only IDs, provider hostnames, fixed failure categories, and
 // counts are retained; the existing bounded event history limits their lifetime.
 func recordCatalogueRemovals(tx *sql.Tx, providerReason string, reserveTrim ...bool) error {
-	if err := detachRemovalEvents(tx, "prune_streams"); err != nil {
+	if err := detachChannelHistory(tx, "prune_streams"); err != nil {
 		return err
 	}
 	result, err := tx.Exec(`INSERT INTO events(happened,kind,reason)
@@ -47,12 +47,12 @@ func recordCatalogueRemovals(tx *sql.Tx, providerReason string, reserveTrim ...b
 	return err
 }
 
-// Before deleting a stream, detach its roster-removal notices from the source
-// reference and retain the old ID as plain text for the UI's removed-ID link.
-func detachRemovalEvents(tx *sql.Tx, table string) error {
+// Keep channel switch and removal history when its stream is deleted. The UI
+// can still show the former stream ID, channel, and original event time.
+func detachChannelHistory(tx *sql.Tx, table string) error {
 	if table != "prune_streams" && table != "clear_streams" {
 		return errors.New("invalid removal table")
 	}
-	_, err := tx.Exec(`UPDATE events SET reason=reason||' · stream #'||source_id,source_id=0 WHERE kind='roster_removed' AND source_id IN(SELECT id FROM ` + table + `)`)
+	_, err := tx.Exec(`UPDATE events SET reason=reason||' · stream #'||source_id,source_id=0 WHERE kind IN ('roster_removed','failover') AND source_id IN(SELECT id FROM ` + table + `)`)
 	return err
 }

@@ -298,3 +298,66 @@ func TestReplacementWithoutStandbyRecordsFailover(t *testing.T) {
 	}
 	t.Fatal("replacement never delivered packets through a new output for its codec")
 }
+
+type attemptCatalogue struct {
+	fixtureCatalogue
+	failures chan string
+}
+
+func (c *attemptCatalogue) Event(kind, _ string, _ int64, reason string) {
+	if kind == "source_failure" {
+		c.failures <- reason
+	}
+}
+
+func TestFailuresIdentifyWhatTheControllerWasRecruiting(t *testing.T) {
+	cat := &attemptCatalogue{
+		fixtureCatalogue: fixtureCatalogue{candidates: []catalog.Candidate{
+			{StreamID: 1, AccountID: 1, Limit: 1, URL: "one"},
+			{StreamID: 2, AccountID: 2, Limit: 1, URL: "two"},
+		}},
+		failures: make(chan string, 32),
+	}
+	var active, closed atomic.Int32
+	source := progressingFixture(&active, &closed)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	first, drop := context.WithCancel(ctx)
+	e := &Engine{
+		Catalogue: cat, RaceSize: 2, Budget: budget.New(2, 2),
+		Copy: func(feedCtx context.Context, url string, emit func([]byte)) error {
+			if url == "one" && first.Err() == nil {
+				copyCtx, stop := context.WithCancel(feedCtx)
+				defer stop()
+				unsubscribe := context.AfterFunc(first, stop)
+				defer unsubscribe()
+				return source(copyCtx, url, emit)
+			}
+			return errors.New("fixture ended")
+		},
+		Inspect: func(context.Context, []byte) (media.Info, error) {
+			return media.Info{Codec: "h264", AudioCodec: "aac"}, nil
+		},
+		NewOutput: func(_ context.Context, emit func([]byte), _ int) (Output, error) {
+			return &testOutput{emit: emit}, nil
+		},
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx, "fixture", func([]byte) {}) }()
+	defer func() { drop(); cancel(); <-done; e.FlushMetrics(context.Background()) }()
+	for _, role := range []string{"startup candidate", "standby candidate", "primary", "primary replacement candidate"} {
+		for {
+			select {
+			case reason := <-cat.failures:
+				if reason != role+": source stopped" {
+					continue
+				}
+			case <-ctx.Done():
+				t.Fatalf("no failure for %v", role)
+			}
+			break
+		}
+		if role == "standby candidate" {
+			drop()
+		}
+	}
+}

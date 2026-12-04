@@ -5,6 +5,7 @@ import (
 	"antennarr/internal/config"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -24,6 +25,29 @@ func TestStartupReason(t *testing.T) {
 		if got := startupReason(tc.err); !strings.Contains(got, tc.want) {
 			t.Fatalf("got %q want %q", got, tc.want)
 		}
+	}
+}
+
+func TestCatalogueStartupReasons(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA query_only = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("CREATE TABLE example(id INTEGER)"); err == nil || !strings.Contains(startupReason(err), "catalogue is read-only") {
+		t.Fatalf("expected a read-only catalogue diagnostic, got %v", err)
+	}
+	missing, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "absent", "catalogue.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer missing.Close()
+	if err = missing.Ping(); err == nil || !strings.Contains(startupReason(err), "cannot open the catalogue") {
+		t.Fatalf("expected a database directory diagnostic, got %v", err)
 	}
 }
 

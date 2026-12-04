@@ -13,6 +13,8 @@ Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-
 | GET `/lineup.json`, `/lineup_status.json` | Enabled channels, stable stream URLs, and scan state |
 | POST `/lineup.post` | Plex-compatible scan acknowledgement |
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
+| GET `/playlist.m3u`, `/guide.xml` | Jellyfin M3U playlist and XMLTV guide for the selected tuner |
+| GET `/stream/{id}` | MPEG-TS session for a persistent Jellyfin channel ID |
 | GET `/healthz` | Process liveness |
 
 A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
@@ -128,7 +130,7 @@ Title comparison and cached output strip trailing `ᴺᵉʷ` and `ᴸᶦᵛᵉ` 
 
 `POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
 
-### Import MAC-based accounts in beta 1
+### Import MAC-based accounts
 
 In **Sources → Import list** or setup, paste a list URL in plain text or Base64. One list can mix stream URLs, Xtream accounts, and MAC-based records. You can also paste an operator-issued HTTPS `get.php` or `.m3u` URL with a `mac` query parameter, including as a Base64-encoded URL.
 
@@ -145,6 +147,6 @@ Other forms include JSON with `portal_url`, `mac`, `playlist_url`, and `guide_ur
 
 A portal URL and MAC alone create an account marked **Needs subscriber playlist**. Import it again with the device’s subscriber playlist or REST credentials to load channels. Reimporting only its MAC preserves a working setup. MAC-only records never attempt a device login. Channel URLs stay with the device account and its connection limit.
 
-Beta.3 guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a guide source reported it was busy. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
+In 1.2, guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a station refill was deferred because its source was busy. Per-source feed errors are listed separately in `source_issues`. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
 
-Beta.3 upgrades the catalogue to schema 11. Save a full backup before upgrading. Restoring the pre-upgrade backup allows a return to beta.2.
+Stable 1.2 uses schema 11. Back up before upgrading and restore the earlier version’s backup when returning to an older schema. [Upgrade and rollback](INSTALL.md#upgrade)

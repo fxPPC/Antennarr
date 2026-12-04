@@ -6,6 +6,7 @@ import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -66,12 +67,14 @@ def wait(label, action, seconds=90):
 
 
 def make_media(directory):
-    for name, resolution, colour, tone in [("720", "1280x720", "red", 440), ("480", "854x480", "lime", 880)]:
-        # Animated video gives the startup buffer a representative bitrate.
-        run("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r=25",
+    # Broadcast sources can have different frame rates and B-frame delays.
+    sources = [("720", "1280x720", "red", 440, "30000/1001", "30", "3"),
+               ("480", "854x480", "lime", 880, "24000/1001", "24", "0")]
+    for name, resolution, colour, tone, rate, gop, bframes in sources:
+        run("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r={rate}",
             "-f", "lavfi", "-i", f"sine=frequency={tone}:sample_rate=48000",
             "-vf", f"drawbox=x=0:y=0:w=64:h=64:color={colour}:t=fill", "-t", "6",
-            "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-b:v", "900k",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-bf", bframes, "-b:v", "900k",
             "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", str(directory / (name + ".ts")))
 
 
@@ -105,26 +108,43 @@ def verify_recording(path):
     for seq, first, second in [(colours, "red", "green"), (tones, "440", "880")]:
         if seq.count(first) < 4 or seq.count(second) < 4 or seq.index(first) > seq.index(second):
             raise RuntimeError(f"Recording lacks ordered primary and standby markers: {dict(Counter(seq))}")
-    frames = json.loads(run("ffprobe", "-v", "error", "-show_frames", "-show_entries",
-                            "frame=media_type,best_effort_timestamp_time", "-of", "json", str(path),
-                            stdout=subprocess.PIPE).stdout)["frames"]
-    gap = {}
-    spans = {}
-    for kind in ("video", "audio"):
-        stamps = [float(f["best_effort_timestamp_time"]) for f in frames
-                  if f.get("media_type") == kind and "best_effort_timestamp_time" in f]
-        if len(stamps) < 2:
-            raise RuntimeError("Missing decoded timestamps for " + kind)
-        deltas = [b - a for a, b in zip(stamps, stamps[1:])]
-        gap[kind] = round(max(deltas), 3)
-        spans[kind] = stamps[-1] - stamps[0]
-        if min(deltas) < -0.1 or max(deltas) > 2:
-            raise RuntimeError(f"{kind} timeline discontinuity: {min(deltas):.3f}…{max(deltas):.3f} s")
-    if abs(spans["video"] - spans["audio"]) > 2:
-        raise RuntimeError(f"Audio and video durations disagree: {spans}")
-    return {"max_decoded_gap_seconds": gap,
+    gap, minimum_step = decoded_timeline(path)
+    return {"max_decoded_gap_seconds": gap, "min_decoded_step_seconds": minimum_step,
             "video_samples": dict(Counter(colours)), "audio_seconds": dict(Counter(tones)),
             "bytes": path.stat().st_size}
+
+
+def decoded_timeline(path):
+    probe = json.loads(run("ffprobe", "-v", "error", "-show_frames", "-show_streams", "-show_entries",
+                           "frame=stream_index,pts,best_effort_timestamp,nb_samples:"
+                           "stream=index,codec_type,time_base,sample_rate", "-of", "json", str(path),
+                           stdout=subprocess.PIPE).stdout)
+    gap = {}
+    minimum_step = {}
+    spans = {}
+    for kind in ("video", "audio"):
+        stream = next(s for s in probe["streams"] if s.get("codec_type") == kind)
+        tick = Fraction(stream["time_base"])
+        frames = [f for f in probe["frames"] if f["stream_index"] == stream["index"]]
+        stamps = [f.get("pts", f.get("best_effort_timestamp")) for f in frames]
+        if len(stamps) < 2 or None in stamps:
+            raise RuntimeError("Missing decoded timestamps for " + kind)
+        deltas = [float((b - a) * tick) for a, b in zip(stamps, stamps[1:])]
+        gap[kind] = round(max(deltas), 3)
+        minimum_step[kind] = round(min(deltas), 6)
+        spans[kind] = float((stamps[-1] - stamps[0]) * tick)
+        if min(deltas) <= 0 or max(deltas) > 2:
+            raise RuntimeError(f"{kind} timeline discontinuity: {min(deltas):.3f}…{max(deltas):.3f} s")
+        if kind == "audio":
+            # A one-tick step advances the clock but overlaps the previous AAC frame.
+            # Allow one tick of rounding when the container quantises sample times.
+            rate = int(stream["sample_rate"])
+            for a, b, frame in zip(stamps, stamps[1:], frames):
+                if (b - a + 1) * tick * rate < frame["nb_samples"]:
+                    raise RuntimeError(f"Overlapping decoded audio at timestamp {b}")
+    if abs(spans["video"] - spans["audio"]) > 2:
+        raise RuntimeError(f"Audio and video durations disagree: {spans}")
+    return gap, minimum_step
 
 
 def capture_tuner(url, path, finished):

@@ -174,10 +174,12 @@ func (s *Service) addShortJobs(run *refreshRun) {
 	var needs []need
 	for _, c := range run.in.channels {
 		if len(c.short) == 0 {
+			c.old.RefillBusy = false
 			continue
 		}
 		depth := run.coverageDepth(c)
 		if depth >= refillDepth {
+			c.old.RefillBusy = false
 			continue
 		}
 		interval := int64(15 * 60)
@@ -235,7 +237,8 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			run.stationRequests++
 			break
 		}
-		if !selected && busy {
+		c.old.RefillBusy = !selected && busy
+		if c.old.RefillBusy {
 			run.deferred = true
 			c.reason = errGuideBusy.Error()
 			c.attempted = true
@@ -289,7 +292,13 @@ func (run *refreshRun) recordAttempt(j *job, err error) {
 			c.reason = msg
 			c.noteIssue(j.origin, msg)
 		}
-		if j.short != nil && !errors.Is(err, errGuideBusy) && !errors.Is(err, errGuideChanged) {
+		if j.short == nil {
+			continue
+		}
+		// Capacity can change after a station lookup is queued. Bulk feed
+		// diagnostics are shared by channels and cannot identify this outcome.
+		c.old.RefillBusy = errors.Is(err, errGuideBusy)
+		if !c.old.RefillBusy && !errors.Is(err, errGuideChanged) {
 			c.old.ExtendedPending = false
 			c.old.ShortChecked = run.now
 			if !j.extended {

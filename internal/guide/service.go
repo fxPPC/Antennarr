@@ -99,6 +99,7 @@ func (s *Service) Preempt() {
 }
 
 type snapshot struct {
+	RefillBusy      bool        `json:"refill_busy,omitempty"`
 	SourceIssues    []string    `json:"source_issues,omitempty"`
 	Schedule        []Programme `json:"schedule"`
 	Candidates      []Candidate `json:"candidates"`

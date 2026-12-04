@@ -35,7 +35,7 @@ Use `gofmt` and British English. Keep bug fixes focused. Test failure and cancel
 
 ## Submit a pull request
 
-Open development PRs against `main` and stable fixes against `stable`. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [1.1 acceptance tests](docs/V1.1-PLAN.md)
+Open development PRs against `main` and stable fixes against `stable`. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [Testing and compatibility](docs/TESTING.md)
 
 GitHub deletes merged PR branches automatically. If a combined PR replaces several others, check which changes landed, link the combined PR from each one it supersedes, then close those PRs and delete their branches.
 

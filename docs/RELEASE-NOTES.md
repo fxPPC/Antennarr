@@ -1,3 +1,15 @@
+# v1.2.0
+
+Each tuner now works with Jellyfin through its M3U playlist and XMLTV programme guide. Plex and Jellyfin can share an upstream feed. The lineup shows current and upcoming programmes, conflicting listings, the first guide gap, and whether a busy subscription delayed a refill.
+
+Recordings keep a continuous timeline when compatible backup feeds use different frame rates or picture reordering. Antennarr also prevents overlapping AAC audio frames. For H.264 feeds without a buffered decoder refresh picture, it waits up to two seconds for one before continuing with a logged fallback. Some open-GOP feeds can still produce a brief picture timing irregularity. Live status shows startup time and the output gap when playback switches sources. Event history retains failovers after a source is pruned. Diagnostics distinguish failed initial tune candidates from attempts to replace a primary or standby.
+
+Admin requests have input limits, and stream lookup keys use an installation-specific hash. Back up before upgrading. Version 1.2 migrates older catalogues to schema 11 and keeps the existing tuner, channel, and stream IDs. For rollback to 1.1, restore the full backup made on 1.1. Beta.3 already uses schema 11.
+
+Linux images are available for AMD64 and ARM64 under `v1.2.0`, `1.2`, and `latest`. The Mac disk image supports Intel and Apple silicon. Windows Setup selects x64 or ARM64.
+
+The Linux images use Wolfi FFmpeg 9.1-r1. The maintainer reviewed one unfixed Low decoder finding, CVE-2026-137076, for this release. [Security review](https://github.com/fxPPC/Antennarr/blob/v1.2.0/scripts/release-security-reviews.json)
+
 # v1.2.0-beta.3
 
 **Save a full backup before upgrading.** Beta 3 migrates the catalogue to schema 11 and preserves channel and stream IDs. Returning to beta 2 or an older version requires a backup from that version.

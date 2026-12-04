@@ -1,9 +1,9 @@
 # Build Antennarr
 
-Build v1.2.0-beta.2 from the same tag on every machine. Keep output outside the checkout so Docker doesn’t include it in the build.
+Build v1.2.0 from the same tag on every machine. Keep output outside the checkout so Docker doesn’t include it in the build.
 
 ```sh
-git clone --branch v1.2.0-beta.2 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.0 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -14,7 +14,7 @@ Use Go 1.27.4 and Python 3.9 or later. Go checks modules against `go.sum`. The d
 
 ## Linux Docker image
 
-The Dockerfile pins the Go builder and Wolfi base by digest. Each architecture has a verified runtime layer with FFmpeg 9.1-r0. Archive `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the release source. [Runtime digests](../packaging/runtime/lock.json)
+The Dockerfile pins the Go builder and Wolfi base by digest. The build applies the pinned Wolfi updates to each verified runtime layer, including FFmpeg 9.1-r1, its seven media libraries, and the glibc iconv modules. Archive `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the release source. [Runtime digests](../packaging/runtime/lock.json)
 
 `docker build -t antennarr:local .` fetches the runtime layer. To cache it first, run `go run ./packaging/runtime -arch amd64 -out packaging/runtime/wolfi-runtime-linux-amd64.tar.gz`. Use `arm64` in both places on ARM64. The build verifies pinned updates against Wolfi’s signed package index. For an archived build, extract the release’s `wolfi-updates-linux-<arch>.tar.gz` under `packaging/runtime/`. You’ll also need the pinned base images and Go modules. [Pinned updates](../packaging/runtime/updates.lock)
 
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.1.3 has the Docker tags `v1.1.3`, `1.1`, and `latest`. The `testing` tag follows published previews. [Release procedure](RELEASING.md)
+The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.2.0 has the Docker tags `v1.2.0`, `1.2`, and `latest`. The `testing` tag follows published previews. [Release procedure](RELEASING.md)
 
 ## Universal macOS disk image
 
@@ -79,10 +79,11 @@ $version = git describe --tags --exact-match
   -Arm64PayloadZip "downloads/antennarr-$version-windows-arm64.zip" -OutputDir installers
 ```
 
-Test the same installer on native x64 and ARM64 Windows. It selects the matching payload at install time. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
+Test the same installer on native x64 and ARM64 Windows. Supply the SHA-256 printed by the installer build (or the value in the published `SHA256SUMS`). It selects the matching payload at install time. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
 
 ```powershell
-python packaging/test-native.py "installers/antennarr-$version-windows-universal-setup.exe"
+$expected = Read-Host "Trusted installer SHA-256"
+python packaging/test-native.py "installers/antennarr-$version-windows-universal-setup.exe" --sha256 $expected
 ```
 
 The desktop tests play generated audio and video through the tuner, check the menu, and restart the app to check saved settings. On Windows they also check that uninstalling keeps the data. Hosted tests set `ANTENNARR_TEST_FIREWALL=1` to check the firewall on disposable machines. [Desktop build and tests](../.github/workflows/native-downloads.yml)

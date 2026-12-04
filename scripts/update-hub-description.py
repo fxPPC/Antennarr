@@ -20,7 +20,7 @@ def request(path, method="GET", data=None, token=None):
 
 def main():
     description = {
-        "description": "Bring your IPTV streams into Plex Live TV & DVR with 20 city presets and tested backup feeds.",
+        "description": "IPTV tuners for Plex and Jellyfin, with programme guides, 20 city presets, and tested backup feeds.",
         "full_description": Path("docs/DOCKER-HUB.md").read_text(),
     }
     token = request("auth/token", "POST", {

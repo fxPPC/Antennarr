@@ -42,9 +42,10 @@ type channel struct {
 	timer       *time.Timer
 }
 type viewer struct {
-	ready bool
-	sizes []int
-	bytes int
+	ready   bool
+	joining bool // This viewer entered at the current replay point.
+	sizes   []int
+	bytes   int
 }
 
 // A viewer must be bounded by bytes as well as slots. Some HD pictures are
@@ -146,11 +147,11 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 			}
 			if ctx.Err() == nil {
 				started := time.Now()
-				emit := func(b []byte) { m.broadcast(c, b, nil) }
+				emit := func(b []byte) { m.broadcast(c, b, nil, nil) }
 				if m.transport {
 					var frames transportFrames
 					emit = func(b []byte) {
-						frames.push(b, func(frame, tables []byte) { m.broadcast(c, frame, tables) }, func() { m.resetViewers(c) })
+						frames.push(b, func(frame, tables, cold []byte) { m.broadcast(c, frame, tables, cold) }, func() { m.resetViewers(c) })
 					}
 				}
 				err := m.runner(ctx, fixture, emit)
@@ -171,7 +172,7 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 	v := &viewer{ready: !m.transport}
 	if len(c.replay) > 0 {
 		v.offer(sub, append([]byte(nil), c.replay...))
-		v.ready = true
+		v.ready, v.joining = true, true
 	}
 	c.subscribers[sub] = v
 	m.active++
@@ -187,19 +188,22 @@ func (m *Manager) resetViewers(c *channel) {
 	}
 }
 
-func (m *Manager) broadcast(c *channel, b, tables []byte) {
+func (m *Manager) broadcast(c *channel, b, tables, cold []byte) {
 	// Runner memory may be reused; subscribers share this immutable copy.
 	data := append([]byte(nil), b...)
+	if cold == nil {
+		cold = data
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(tables) > 0 {
 		c.replay = append(c.replay[:0], tables...)
 	}
 	if len(c.replay) > 0 {
-		if len(c.replay)+len(data) > maxReplay {
+		if len(c.replay)+len(cold) > maxReplay {
 			c.replay = nil
 		} else {
-			c.replay = append(c.replay, data...)
+			c.replay = append(c.replay, cold...)
 		}
 	}
 	var first []byte
@@ -213,7 +217,14 @@ func (m *Manager) broadcast(c *channel, b, tables []byte) {
 				first = append(tables[:len(tables):len(tables)], data...)
 			}
 			send = first
-			v.ready = true
+			v.ready, v.joining = true, true
+		} else if len(tables) > 0 {
+			v.joining = false
+		} else if v.joining {
+			send = cold
+		}
+		if len(send) == 0 {
+			continue
 		}
 		if !v.offer(sub, send) {
 			// A stalled viewer cannot hold up live media for other viewers.

@@ -8,20 +8,20 @@ Keep the documented HTTP API, tuner endpoints and identities, environment variab
 
 On startup, recognise older supported data and migrate it before serving requests or starting workers. Keep the existing `/data` and preserve accounts, settings, channels, and tuners. Users should be able to upgrade directly without exporting data or installing intermediate versions.
 
-Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from every stable 1.0 format to 1.1.
+Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from the stable 1.0 and 1.1 data formats to 1.2.
 
-## Data compatibility within stable 1.0 and 1.1
+## Data compatibility within a stable series
 
 Stable patches within a minor series share a data format. Switching from 1.1.3 to 1.1.0 and back uses the same data. Stop Antennarr before changing versions. Only one instance can open a data directory at a time.
 
-**Before upgrading between minor versions, make a full backup in the older version.** For example, 1.1 upgrades 1.0 data automatically. To go back to 1.0, restore the 1.0 backup. It includes changes up to the time you made it. Test alphas and betas on a separate copy. Release candidates should pass the stable checks before promotion. [Upgrade and backup guide](INSTALL.md#upgrade)
+**Before upgrading between minor versions, make a full backup in the older version.** For example, 1.2 upgrades 1.1 data automatically. To go back to 1.1, restore the 1.1 backup. It includes changes up to the time you made it. Test alphas and betas on a separate copy. Release candidates should pass the stable checks before promotion. [Upgrade and backup guide](INSTALL.md#upgrade)
 
 For each stable patch, test every earlier patch as both reader and writer using synthetic data. Change settings and channels, let background cleanup run, make and restore a backup, and upgrade again. Keep user settings, credentials, channel rules, identities, and unknown optional metadata. Health and roster checks can run again without discarding user choices. If an older patch would ignore a new security or identity rule and make rollback unsafe, change the release plan.
 
 ## Branches and support
 
 - `main` is the development branch. New features and prereleases go here.
-- `stable` is for the current stable series (1.1). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
+- `stable` is for the current stable series (1.2). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
 - Use short-lived branches for PRs. Past releases have their own tags, including `v1.0.9`, the last US-only release.
 - I plan to keep future alpha milestones on GitHub. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
 
@@ -29,6 +29,8 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Tag | Meaning |
 | --- | --- |
+| `v1.2.0` | First stable release with Jellyfin M3U tuners and XMLTV listings |
+| `1.2` | Most recent stable 1.2 patch |
 | `v1.1.0` | First stable multi-tuner release |
 | `v1.0.9` | Final US-only release |
 | `1.0` | Final 1.0 patch (v1.0.9) |
@@ -38,9 +40,9 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 Exact Git and Docker tags identify one release. GitHub retains the source. Older Docker images may be removed. Previews have their own tags, and an older maintenance release cannot replace a newer stable release as `latest`. Installations update when their operator upgrades them.
 
-## 1.1 data format
+## 1.2 data format
 
-Stable 1.1 uses schema 9. An installation can have zero, one, or several tuners. Removing the last tuner leaves it empty. Disabling a tuner keeps its lineup and roster. Adding a market to the registry must preserve saved tuner selections, IDs, ports, channels, and assignments.
+Stable 1.2 and 1.2 beta 3 use schema 11. Stable 1.1 uses schema 9. The migration preserves channel and stream IDs while replacing the stored stream lookup hashes. An installation can have zero, one, or several tuners. Removing the last tuner leaves it empty. Disabling a tuner keeps its lineup and roster. Adding a market to the registry must preserve saved tuner selections, IDs, ports, channels, and assignments.
 
 Channel numbers are local to a tuner. Editing a channel keeps its internal ID. All enabled markets share account and provider limits. To estimate a full roster check, add the targets for enabled channels. At 500 channels with 15 entries each, a full pass needs 7,500 successful checks. Pacing, response times, playback, and retries affect how long that takes.
 
