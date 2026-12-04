@@ -195,13 +195,9 @@ func (s *Store) QueueCandidates(channel string, limit int) ([]Candidate, error) 
 type queueMode string
 
 func (s *Store) queueCandidates(channel string, limit int, preferIndependent bool, mode queueMode) ([]Candidate, error) {
-	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind IN ('stream',?) AND l.resource=s.id AND l.until>?)`
+	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE (l.kind='stream' OR (l.kind='deferred' AND ?)) AND l.resource=s.id AND l.until>?)`
 	now := time.Now().Unix()
-	leaseKind := "deferred"
-	if mode == "playback" {
-		leaseKind = "stream"
-	}
-	args := []any{channel, now * 1000, leaseKind, now}
+	args := []any{channel, now * 1000, mode != "playback", now}
 	uhd := s.UHDAllowed() || s.PreferredHeight(channel) == 2160
 	if !uhd {
 		q += " AND NOT is_uhd(s.name)"
