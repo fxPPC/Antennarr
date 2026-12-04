@@ -53,6 +53,8 @@ Open the web UI on the Docker host at `http://127.0.0.1:39192`. For the first tu
 
 ## NAS permissions
 
+SQLite requires ordinary files for `database/antennarr.db` and any `-wal`, `-shm`, or `-journal` sidecars. Antennarr checks these entries before opening its catalogue. If startup reports `inspect database file`, check the file types inside the appdata mount.
+
 Default application UID/GID is `10001:10001`. Add `-e PUID=YOUR_UID -e PGID=YOUR_GID` to the run command, or edit those values in `.env`, to use your NAS user/group. The entrypoint prepares ownership under the dedicated `/data` directory, then drops root privileges.
 
 If the NAS forbids ownership changes, use Docker `--user YOUR_UID:YOUR_GID` with an already writable appdata directory. Remove conflicting PUID/PGID values or make them match. Hardened containers using `--cap-drop ALL` need explicit non-root mode, or the ownership/setup capabilities listed in the supplied Compose template. Do not use privileged mode or world-writable appdata to solve a permissions error.
