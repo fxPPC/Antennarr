@@ -3,7 +3,10 @@
 // access units so timer expiry between HTTP writes leaves a complete picture.
 package stream
 
-import "bytes"
+import (
+	"antennarr/internal/avc"
+	"bytes"
+)
 
 const (
 	tsPacket  = 188
@@ -12,12 +15,14 @@ const (
 )
 
 type transportFrames struct {
-	frame             []byte
-	pat, pmt          []byte
-	tables            []byte
-	hevcConfig        []byte
-	videoType         byte
-	haveVideo, random bool
+	frame                               []byte
+	pat, pmt                            []byte
+	tables                              []byte
+	hevcConfig                          []byte
+	videoType                           byte
+	haveVideo, random                   bool
+	recovery, trimLeading, skippedVideo bool
+	recoveryPTS                         uint64
 }
 
 func packetPayload(p []byte) []byte {
@@ -58,7 +63,7 @@ func videoTypeInPMT(p []byte) byte {
 	return 0
 }
 
-func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), reset func()) {
+func (f *transportFrames) push(data []byte, emit func(frame, tables, cold []byte), reset func()) {
 	for len(data) >= tsPacket {
 		p := data[:tsPacket]
 		data = data[tsPacket:]
@@ -94,7 +99,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 				if f.random && len(f.tables) > 0 {
 					tables = f.startTables()
 				}
-				emit(f.frame, tables)
+				emit(f.frame, tables, f.coldFrame(tables))
 			}
 			f.frame = f.frame[:0]
 			f.haveVideo = true
@@ -124,6 +129,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables []byte), res
 // parameter sets to IDR pictures. Inspect the resulting Annex B stream across
 // packet boundaries, after any MP4-to-Annex-B conversion.
 func (f *transportFrames) startTables() []byte {
+	f.recovery = false
 	if f.videoType == 0x24 {
 		return f.hevcTables()
 	}
@@ -134,6 +140,9 @@ func (f *transportFrames) startTables() []byte {
 		return f.tables
 	}
 	elementary := videoPayload(f.frame)
+	// Recovery metadata must occur before the first H.264 slice. Bound the
+	// extra inspection of open GOPs to the same prefix as the input adapter.
+	prefix := elementary[:min(len(elementary), 64<<10)]
 	var sequence, picture, earlySEI bool
 	var parameters []byte
 	for {
@@ -166,6 +175,15 @@ func (f *transportFrames) startTables() []byte {
 					elementary = elementary[end+1:]
 					continue
 				}
+			case 1:
+				if avc.Classify(prefix) != avc.Recovery {
+					return nil
+				}
+				if _, ok := videoPTS(f.frame); !ok {
+					return nil
+				}
+				f.recovery = true
+				fallthrough
 			case 5:
 				if !sequence || !picture {
 					return nil
@@ -174,8 +192,6 @@ func (f *transportFrames) startTables() []byte {
 					return appendConfigPES(f.tables, parameters, f.frame[3]&15)
 				}
 				return f.tables
-			case 1:
-				return nil
 			}
 		} else {
 			switch elementary[0] {

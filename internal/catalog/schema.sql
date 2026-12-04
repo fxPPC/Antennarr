@@ -1,4 +1,4 @@
--- Current v1.1 catalogue schema (user_version 9).
+-- Base catalogue layout (schema 9). Startup applies the guide and stream-key migrations through schema 11.
 -- Existing v1 databases retain their data; older installs upgrade via Beta 2.
 CREATE TABLE accounts (
  id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,

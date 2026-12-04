@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -84,8 +85,14 @@ func (s *Store) record(id int64, r Result, channels map[string]bool) error {
 	defer tx.Rollback()
 	var successes, failures, consecutive int
 	var oldStartup float64
-	if e = tx.QueryRow("SELECT successes,failures,consecutive_failures,startup_ms FROM streams WHERE id=?", id).Scan(&successes, &failures, &consecutive, &oldStartup); e != nil {
+	var streamState string
+	if e = tx.QueryRow("SELECT successes,failures,consecutive_failures,startup_ms,state FROM streams WHERE id=?", id).Scan(&successes, &failures, &consecutive, &oldStartup, &streamState); e != nil {
 		return e
+	}
+	// A playback or probe result may finish after the provider withdrew this station.
+	// Only a new subscriber catalogue can make the stream eligible again.
+	if streamState == "portal_unsubscribed" {
+		return nil
 	}
 	weight := 1
 	if r.PlaybackSeconds >= 30 {
@@ -143,6 +150,17 @@ func (s *Store) record(id int64, r Result, channels map[string]bool) error {
 	return s.rosterObserved(id, r.Success, channels)
 }
 
+// Only log roles assigned by the playback engine; reasons may contain source details.
+func playbackEventRole(reason string) (role, detail string) {
+	role, detail, _ = strings.Cut(reason, ": ")
+	switch role {
+	case "primary", "standby", "startup candidate", "standby candidate", "primary replacement candidate":
+		return role, detail
+	default:
+		return "unknown", reason
+	}
+}
+
 func (s *Store) Event(kind, channel string, source int64, reason string) {
 	// Docker logs intentionally omit free-form reasons, URLs, and provider names.
 	// Detailed, bounded event history remains available through authenticated UI.
@@ -156,13 +174,15 @@ func (s *Store) Event(kind, channel string, source int64, reason string) {
 	case "output_recovery":
 		slog.Warn("channel output recovering", "channel_id", channel, "stream_id", source)
 	case "source_failure":
-		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid"}[reason]
+		role, detail := playbackEventRole(reason)
+		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid"}[detail]
 		if code == "" {
 			code = "media_failure"
 		}
-		slog.Warn("playback source failed", "channel_id", channel, "stream_id", source, "failure_kind", code)
+		slog.Warn("playback source failed", "channel_id", channel, "stream_id", source, "failure_kind", code, "role", role)
 	case "source_released":
-		slog.Debug("startup candidate released without failure", "channel_id", channel, "stream_id", source)
+		role, _ := playbackEventRole(reason)
+		slog.Debug("playback source released without failure", "channel_id", channel, "stream_id", source, "role", role)
 	}
 	if _, err := s.DB.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES(?,?,?,?,?)", time.Now().Unix(), kind, channel, source, reason); err != nil {
 		slog.Warn("playback event could not be saved", "event", kind)

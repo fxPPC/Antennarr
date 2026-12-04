@@ -12,19 +12,23 @@ Checks resume saved passes, oldest verification first, with random tie-breaking.
 
 A valid but full account releases its roster places and re-enters the queue with its failure count intact. Its catalogue stays saved. Readmission requires a fresh media check, even with a cached UHD assignment. The next access check confirms occupancy after an upgrade. It excludes locally reserved live feeds. Catalogue size limits defer discovery without adding a strike. Other failures follow the configured deletion threshold.
 
-Diagnostics expose categories and status codes. An account retains its last failure until success or deletion. Removal events keep IDs, provider hostnames, explanations, and counts for up to 10,000 ID positions or seven days. Validation history spans 50,000 ID positions. The UI identifies totals whose detailed events have expired.
+Diagnostics expose categories and status codes. An account retains its last failure until success or deletion. Failover events retain the channel, switch time, and former stream ID after catalogue pruning. Removal events keep IDs, provider hostnames, explanations, and counts for up to 10,000 ID positions or seven days. Validation history spans 50,000 ID positions. The UI identifies totals whose detailed events have expired.
 
 ## Live output
 
 People watching the same channel share a controller. At startup, the controller races eligible feeds within account, provider, and global limits. The first working feed becomes primary. A second receiving feed becomes its hot backup. If the primary fails, the controller promotes a ready backup and looks for another. A failing backup can be replaced independently. Each viewer has a bounded queue so a slow viewer can disconnect without interrupting others. After the last viewer leaves, a short grace period allows a reconnect before closing upstreams.
 
+Playback events label each attempt by its purpose when it began. A startup candidate races to establish the channel. A standby candidate competes for the backup slot while a primary is active. A primary replacement candidate tries to restore the channel after its primary has gone. Once a source takes the primary or standby slot, events identify it by that role.
+
 External media goes through DNS/IP validation and a loopback-only FFmpeg gateway. Antennarr copies the video and encodes stereo AAC at 48 kHz and 128 kbit/s, with one audio encoder thread per channel. It limits RAM, subprocesses, and connections. The host controls Plex scheduling priority.
 
-Transport-stream packaging repairs continuity counters and handles timestamp jumps. Switching sources can change resolution, codecs, or programme parameters. Controlled tests exercise compatible sources. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.
+Transport-stream packaging repairs continuity counters. When a compatible backup takes over, the controller aligns its decode and presentation clocks at the replacement keyframe. It applies the same offset to audio and video so they retain their relative timing. Each outgoing AAC frame has room for all 1,024 samples. Switching sources can change resolution, codecs, or programme parameters. Check picture and sound in Plex to measure recovery from a codec change. Long viewing sessions also need client tests.
+
+An H.264 standby with an instantaneous decoder refresh (IDR) picture can take over immediately. If none is buffered, the controller waits up to two seconds for one before falling back to a random-access picture. It keeps the tuner connection open and records the fallback in diagnostics. If every available feed uses only open groups of pictures (open GOPs), a running decoder can briefly display pictures out of order. A new viewer can join at a verified recovery picture.
 
 ## State and recovery
 
-Persistent data lives under `/data`. Moving from 1.0 to 1.1 upgrades SQLite schema 8 to 9 and keeps primary tuner and channel IDs. Tuners own their channels and rosters. Their private listeners share one stream manager, keyed by channel ID, and one set of account and stream limits. Startup stops on a database integrity failure. Full backups are manual and cover Antennarr. Back up Plex separately. [Upgrade and recovery](INSTALL.md#upgrade)
+Persistent data lives under `/data`. Moving from 1.0 to 1.1 upgrades SQLite schema 8 to 9 and keeps primary tuner and channel IDs. The 1.2 migration adds guide and source data in schema 10 and replaces stream lookup hashes with keys derived from an installation secret in schema 11. Stream IDs and channel mappings survive the migration. Tuners own their channels and rosters. Their private listeners share one stream manager, keyed by channel ID, and one set of account and stream limits. Startup stops on a database integrity failure. Full backups are manual and cover Antennarr. Back up Plex separately. [Upgrade and recovery](INSTALL.md#upgrade)
 
 ## Bounded candidate reserves
 

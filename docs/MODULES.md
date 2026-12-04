@@ -11,6 +11,7 @@
 | `media` | Validate media URLs, run FFmpeg and FFprobe, analyse transport streams, and package video without transcoding. |
 | `stream` | Share subscriptions, enforce viewer limits, and cancel sessions without disturbing another channel’s counts. |
 | `tuner` | Expose each device over HTTP. Output adapters request sessions from `stream` and share the engine. |
+| `guide` | Fetch guide data and serve the listings used by the 1.2 web interface and Jellyfin. |
 | `monitor` | Cache a consistent, read-only SQLite snapshot for five seconds. Sample live playback and work state per request without triggering checks. |
 | `systeminfo` | Sample host load in memory and report it for the actual playback or check activity. Requests cannot supply subprocess arguments. |
 | `admin` | Authenticate the web UI and API, validate settings, and send operations to the owning service. |
@@ -21,7 +22,7 @@
 
 Use the UI and environment variables for normal setup. `/data/config/config.json` contains the installation’s device identity. [config.example.json](../config.example.json) shows the structure. Copying it over a live configuration would replace that identity.
 
-Config saves retain `format_version`, the `primary` profile ID, and the `extensions` object. Unsupported newer versions stop with an error. In schema 9, `channels.profile_id` owns each channel. Channel numbers need only be unique within one tuner. The schema-8 migration removes the old assignment mirror and triggers while keeping channel IDs.
+Config saves retain `format_version`, the `primary` profile ID, and the `extensions` object. Unsupported newer versions stop with an error. Since schema 9, `channels.profile_id` owns each channel. Channel numbers need only be unique within one tuner. The schema-8 migration removes the old assignment mirror and triggers while keeping channel IDs.
 
 Accounts are shared. Profiles store their market, country, time zone, guide location, enabled state, device identity, and port slot. `tuner.Fleet` gives each private listener its own device view and shares the stream manager. Adding a preset copies its definitions. Future preset changes preserve saved edits.
 

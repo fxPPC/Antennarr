@@ -1,27 +1,59 @@
-# Compile the Windows desktop installer from the matching native payload ZIP.
+# Compile the Windows desktop installer from the x64 and ARM64 release payloads.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^v1\.1\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?\z')][string]$Version,
-    [Parameter(Mandatory)][ValidateSet('amd64', 'arm64')][string]$Arch,
-    [Parameter(Mandatory)][string]$PayloadZip,
+    [Parameter(Mandatory)][ValidatePattern('^v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?\z')][string]$Version,
+    [Parameter(Mandatory)][string]$Amd64PayloadZip,
+    [Parameter(Mandatory)][string]$Arm64PayloadZip,
     [Parameter(Mandatory)][string]$OutputDir
 )
 
 $ErrorActionPreference = 'Stop'
-$name = "antennarr-$Version-windows-$Arch"
-$zip = Get-Item -LiteralPath $PayloadZip
-if ($zip.Name -cne "$name.zip") {
-    throw "Expected $name.zip, received $($zip.Name)"
+$name = "antennarr-$Version-windows-universal"
+
+function Expand-NativePayload($Archive, $Arch, $Machine, $Destination) {
+    $zip = Get-Item -LiteralPath $Archive
+    $expected = "antennarr-$Version-windows-$Arch.zip"
+    if ($zip.Name -cne $expected) { throw "Expected $expected, received $($zip.Name)" }
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath $Destination
+    $description = Get-Content -LiteralPath (Join-Path $Destination 'README.txt') -TotalCount 1
+    if ($description -cne "Antennarr $Version for desktop") { throw "Wrong release in $expected" }
+
+    foreach ($relative in 'Antennarr.exe', 'antennarr-server.exe', 'media/bin/ffmpeg.exe', 'media/bin/ffprobe.exe') {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $Destination $relative)))
+        try {
+            if ($reader.ReadUInt16() -ne 0x5a4d) { throw "Invalid DOS header in $expected/$relative" }
+            $reader.BaseStream.Position = 0x3c
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $Machine) {
+                throw "Expected a native $Arch executable in $expected/$relative"
+            }
+        } finally {
+            $reader.Dispose()
+        }
+    }
 }
+
 $recipe = Join-Path $PSScriptRoot 'native/Antennarr.iss'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("antennarr-installer-" + [guid]::NewGuid())
 $null = New-Item -ItemType Directory -Path $work
 try {
-    $payload = Join-Path $work 'payload'
-    Expand-Archive -LiteralPath $zip.FullName -DestinationPath $payload
-    $description = Get-Content -LiteralPath (Join-Path $payload 'README.txt') -TotalCount 1
-    if ($description -cne "Antennarr $Version for desktop") {
-        throw 'The native payload does not match the requested release.'
+    $amd64 = Join-Path $work 'amd64'
+    $arm64 = Join-Path $work 'arm64'
+    $common = Join-Path $work 'common'
+    Expand-NativePayload $Amd64PayloadZip 'amd64' 0x8664 $amd64
+    Expand-NativePayload $Arm64PayloadZip 'arm64' 0xaa64 $arm64
+
+    # Store identical files once, including the corresponding FFmpeg source archive.
+    foreach ($file in Get-ChildItem -LiteralPath $amd64 -File -Recurse) {
+        $relative = $file.FullName.Substring($amd64.Length + 1)
+        $other = Join-Path $arm64 $relative
+        if (!(Test-Path -LiteralPath $other -PathType Leaf)) { continue }
+        if ($file.Length -ne (Get-Item -LiteralPath $other).Length) { continue }
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $other).Hash) { continue }
+        $shared = Join-Path $common $relative
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($shared))
+        Move-Item -LiteralPath $file.FullName -Destination $shared
+        Remove-Item -LiteralPath $other
     }
 
     $setup = Join-Path $work 'innosetup-6.7.3.exe'
@@ -40,7 +72,7 @@ try {
     }
 
     $staging = New-Item -ItemType Directory -Path (Join-Path $work 'installer')
-    & (Join-Path $tools 'ISCC.exe') "/DAppVersion=$Version" "/DAppArch=$Arch" "/DPayloadDir=$payload" "/DOutputDir=$($staging.FullName)" $recipe
+    & (Join-Path $tools 'ISCC.exe') "/DAppVersion=$Version" "/DAmd64PayloadDir=$amd64" "/DArm64PayloadDir=$arm64" "/DCommonPayloadDir=$common" "/DOutputDir=$($staging.FullName)" $recipe
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
     }

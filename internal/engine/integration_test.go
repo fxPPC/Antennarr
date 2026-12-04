@@ -3,6 +3,7 @@ package engine
 import (
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
+	"antennarr/internal/ingest"
 	"antennarr/internal/media"
 	"antennarr/internal/stream"
 	"context"
@@ -65,7 +66,14 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	}
 	var active, peak atomic.Int32
 	var faultAt atomic.Int64
+	primaryReady, standbyReady, drop := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var primaryOnce, standbyOnce, dropOnce sync.Once
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/account/catalogue" {
+			w.Header().Set("Content-Type", "audio/x-mpegurl")
+			fmt.Fprintln(w, "#EXTM3U\n#EXTINF:0 tvg-id=\"fixture\",Fixture TV\nhttp://authorised-fixture.example/1")
+			return
+		}
 		n := active.Add(1)
 		defer active.Add(-1)
 		for {
@@ -75,32 +83,37 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 			}
 		}
 		id := r.URL.Path
-		delay := time.Duration(0)
-		if id == "/2" {
-			delay = 250 * time.Millisecond
-		} else if id != "/1" {
-			delay = 2 * time.Second
+		if id == "/live/subscriber/fixture/2.ts" {
+			id = "/2"
 		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-time.After(delay):
+		// Establish the intended source roles regardless of CPU speed or codec probe time.
+		var gate <-chan struct{}
+		if id == "/2" {
+			gate = primaryReady
+		} else if id != "/1" {
+			gate = standbyReady
+		}
+		if gate != nil {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-gate:
+			}
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		faultMode := os.Getenv("ANTENNARR_TEST_FAULT")
 		if (id == "/1" && faultMode != "ghost") || (id == "/2" && faultMode == "ghost") {
-			delay := 7 * time.Second
-			if faultMode == "ghost" {
-				delay = 5 * time.Second
-			}
-			timer := time.AfterFunc(delay, func() {
-				faultAt.Store(time.Now().UnixNano())
-				if os.Getenv("ANTENNARR_TEST_FAULT") != "stall" {
-					cancel()
+			go func() {
+				select {
+				case <-ctx.Done():
+				case <-drop:
+					faultAt.CompareAndSwap(0, time.Now().UnixNano())
+					if faultMode != "stall" {
+						cancel()
+					}
 				}
-			})
-			defer timer.Stop()
+			}()
 		}
 		fixture := "720"
 		if id == "/2" {
@@ -125,7 +138,8 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	}))
 	defer source.Close()
 	target, _ := url.Parse(source.URL)
-	g, e := media.NewGateway(&http.Client{Transport: fixtureTransport{target, http.DefaultTransport}})
+	client := &http.Client{Transport: fixtureTransport{target, http.DefaultTransport}}
+	g, e := media.NewGateway(client)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -134,9 +148,44 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		cat.candidates = append(cat.candidates, catalog.Candidate{StreamID: int64(i), AccountID: int64(i), Provider: fmt.Sprint(i), Limit: 1, URL: fmt.Sprintf("http://authorised-fixture.example/%d", i)})
 	}
+	// Exercise subscriber-URL renewal and a switch to an Xtream feed through
+	// the release media gateway and the existing single-slot account budget.
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ch, err := store.SaveChannel(catalog.Channel{Number: "1", Name: "Fixture TV", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := ingest.PortalAccount{PortalURL: "https://authorised-fixture.example", MAC: "02:00:00:00:00:01", PlaylistURL: "https://authorised-fixture.example/account/catalogue"}
+	channels, err := account.Channels(context.Background(), client)
+	if err != nil || len(channels) != 1 {
+		t.Fatal("portal export", channels, err)
+	}
+	if _, err = store.SavePortalCatalogue(account, channels); err != nil {
+		t.Fatal(err)
+	}
+	portal, err := store.Candidates(ch, false)
+	if err != nil || len(portal) != 1 {
+		t.Fatal("portal candidate", portal, err)
+	}
+	cat.candidates[0] = portal[0]
+	xtream, err := ingest.FromURL("http://authorised-fixture.example/live/subscriber/fixture/2.ts", "Fixture TV", "fixture")
+	if err != nil || xtream.Kind != "xtream" {
+		t.Fatal("Xtream candidate", err)
+	}
+	cat.candidates[1].URL = xtream.URL
 	limits := budget.New(10, 5)
-	eng := &Engine{Catalogue: cat, Budget: limits, Binary: binary, Copy: func(ctx context.Context, u string, emit func([]byte)) error { return g.Copy(ctx, binary, u, emit) }, Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) }}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	eng := &Engine{Catalogue: cat, Budget: limits, Binary: binary, Copy: func(ctx context.Context, u string, emit func([]byte)) error {
+		resolved, err := store.ResolvePortalStream(ctx, client, u)
+		if err != nil {
+			return err
+		}
+		return g.Copy(ctx, binary, resolved, emit)
+	}, Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) }}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	out := filepath.Join(t.TempDir(), "failover.ts")
 	file, e := os.Create(out)
@@ -162,7 +211,7 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 			packets.Add(int64(len(b) / 188))
 		})
 	}()
-	deadline := time.Now().Add(22 * time.Second)
+	deadline := time.Now().Add(38 * time.Second)
 	passed := false
 	var initialPrimary int64
 	ghostWasReady := false
@@ -174,7 +223,14 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 			if initialPrimary == 0 && st.Primary != 0 {
 				initialPrimary = st.Primary
 			}
+			if st.Primary == 1 {
+				primaryOnce.Do(func() { close(primaryReady) })
+			}
 			if st.Ghost == 2 {
+				standbyOnce.Do(func() { close(standbyReady) })
+				if st.Primary == 1 && packets.Load() >= 1000 {
+					dropOnce.Do(func() { close(drop) })
+				}
 				ghostWasReady = true
 			}
 			valid := st.Failovers > 0 && st.Primary == 2 && st.Ghost != 0 && st.Ghost != 1
@@ -205,7 +261,16 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	if peak.Load() != 5 {
 		t.Errorf("startup race peak=%d", peak.Load())
 	}
+	postSwitchOffset := packets.Load() * 188
 	time.Sleep(3 * time.Second)
+	if os.Getenv("ANTENNARR_TEST_FAULT") != "ghost" {
+		states := eng.Status()
+		if len(states) != 1 || states[0].MeasuredSwitches == 0 || states[0].FirstOutputMS <= 0 || states[0].SwitchGapMS > 5000 {
+			t.Errorf("missing output or excessive switch gap: %+v", states)
+		} else {
+			t.Logf("first output %d ms, switch output gap %d ms", states[0].FirstOutputMS, states[0].SwitchGapMS)
+		}
+	}
 	cancel()
 	<-done
 	outputMu.Lock()
@@ -217,6 +282,22 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	if packets.Load() < 1000 {
 		t.Fatal("no meaningful output")
 	}
+	// Decode fresh bytes after the switch. Distinct fixture heights identify the source.
+	captured, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHeight := 480
+	if os.Getenv("ANTENNARR_TEST_FAULT") == "ghost" {
+		wantHeight = 720
+	} else if os.Getenv("ANTENNARR_TEST_GHOST_CODEC") == "mpeg2" {
+		wantHeight = 576
+	}
+	info, err := media.Inspect(context.Background(), binary, captured[postSwitchOffset:])
+	if err != nil || info.Height != wantHeight || info.AudioCodec != "aac" {
+		t.Fatalf("post-fault output: %+v, want height %d and AAC: %v", info, wantHeight, err)
+	}
+	t.Logf("post-fault capture decoded: %s %dx%d and %s", info.Codec, info.Width, info.Height, info.AudioCodec)
 	// Decode well before the arbitrary final capture cut. Switching resolution is intentional.
 	cmd := exec.Command(binary, "-v", "error", "-i", out, "-t", "10", "-f", "null", "-")
 	errors, err := cmd.CombinedOutput()

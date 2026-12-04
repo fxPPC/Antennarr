@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples use stable 1.1.3 on Linux amd64 or ARM64. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples use stable 1.2.0 on Linux amd64 or ARM64. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -13,22 +13,22 @@ docker run -d --name antennarr --restart unless-stopped \
   -e ANTENNARR_BASE_URL=http://YOUR_SERVER_LAN_IP \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
   -v /YOUR/APPDATA/antennarr:/data \
-  antennarr/antennarr:v1.1.3
+  antennarr/antennarr:v1.2.0
 ```
 
-Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Admin**. In **Status**, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
+Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Admin**. In **Status**, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. For Jellyfin, open **Connect to Jellyfin** in Antennarr and enter the M3U and XMLTV URLs in **Dashboard → Live TV**. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
 
 ## Compose
 
 Use Docker Compose 2.24.4 or later for the port-range overlay. Start with the files from the release you’ll run.
 
 ```sh
-git clone --branch v1.1.3 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.0 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 cp portable.env.example .env
 ```
 
-In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.1.3` and your `ANTENNARR_DATA_DIR`. Set `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address, then pull and start the image.
+In `.env`, set `ANTENNARR_IMAGE=antennarr/antennarr:v1.2.0` and your `ANTENNARR_DATA_DIR`. Set `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address, then pull and start the image.
 
 ```sh
 docker compose -f compose.portable.yaml -f compose.range.yaml pull
@@ -52,7 +52,7 @@ docker run -d --name antennarr --network YOUR_PLEX_NETWORK --restart unless-stop
   -p 127.0.0.1:39192:39192 \
   -e ANTENNARR_PORT_RANGE=39192-39198 -e ANTENNARR_BASE_URL=http://antennarr \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
-  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
+  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.2.0
 ```
 
 ## NAS permissions
@@ -68,10 +68,12 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 ## Upgrade
 
 1. Download a full backup under **Admin → Backup & restore**. Save your deployment configuration separately.
-2. Stop playback. Change only the image tag to `antennarr/antennarr:v1.1.3`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
-3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex.
+2. Stop playback. Change only the image tag to `antennarr/antennarr:v1.2.0`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
+3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex or Jellyfin.
 
-Moving from 1.0 to 1.1 upgrades schema 8 to 9 before workers start and keeps the primary tuner’s identity. To go back to 1.0, use v1.0.9 with the backup you made in 1.0. [1.0 installation guide](https://github.com/fxPPC/Antennarr/blob/v1.0.9/docs/INSTALL.md)
+Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
+
+**Rollback to an earlier schema.** Stop 1.2 and save its data separately. Run the earlier version with its original data directory or restore the full backup made in that version into a fresh directory. This applies to 1.0 (schema 8), 1.1 (schema 9), and 1.2 previews using schema 10. Restore the same network, ports, and tuner URLs. Changes made since the backup belong to the newer installation.
 
 ## Manual backup, restore, and channel files
 

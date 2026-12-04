@@ -4,6 +4,7 @@ package engine
 
 import (
 	"antennarr/internal/activity"
+	"antennarr/internal/avc"
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/media"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,6 +49,9 @@ type Engine struct {
 	live         map[string]Status
 }
 type Status struct {
+	FirstOutputMS    int64  `json:"first_output_ms"`
+	SwitchGapMS      int64  `json:"switch_gap_ms"`
+	MeasuredSwitches int64  `json:"measured_switches"`
 	PrimaryProcess   int    `json:"primary_process,omitempty"`
 	GhostProcess     int    `json:"ghost_process,omitempty"`
 	AudioCodec       string `json:"audio_codec"`
@@ -93,6 +98,7 @@ type chunk struct {
 	data []byte
 }
 type feed struct {
+	role           string
 	process        atomic.Int64
 	bufferDuration time.Duration
 	stallTimeout   time.Duration
@@ -104,6 +110,7 @@ type feed struct {
 	ready          bool
 	ring           []chunk
 	ringBytes      int
+	h264           h264Points
 	stalls         []time.Time
 	lastPacket     time.Time
 	lastRecorded   time.Time
@@ -117,6 +124,9 @@ type event struct {
 }
 
 func (f *feed) buffer(b []byte) {
+	if !f.ready || f.info.Codec == "h264" {
+		f.h264.scan(b)
+	}
 	now := time.Now()
 	f.ring = append(f.ring, chunk{now, b})
 	f.ringBytes += len(b)
@@ -130,6 +140,9 @@ func (f *feed) replay() [][]byte {
 	// FFmpeg normalises video PID 256 and PMT PID 4096. Start on a signalled
 	// random-access point and repeat tables so the next decoder can initialise.
 	var pat, pmt []byte
+	var position int64
+	preferred, kind := f.h264Point()
+	usePreferred := f.info.Codec == "h264" && kind != avc.None
 	startChunk, startOffset := -1, 0
 	for n, ch := range f.ring {
 		for i := 0; i+188 <= len(ch.data); i += 188 {
@@ -141,10 +154,11 @@ func (f *feed) replay() [][]byte {
 			if pid == 4096 {
 				pmt = append([]byte(nil), p...)
 			}
-			if startChunk < 0 && pid == 256 && p[1]&0x40 != 0 && p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x40 != 0 {
+			if (position == preferred || !usePreferred) && startChunk < 0 && pid == 256 && p[1]&0x40 != 0 && p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x40 != 0 {
 				startChunk = n
 				startOffset = i
 			}
+			position += 188
 		}
 	}
 	if startChunk < 0 {
@@ -176,7 +190,29 @@ func (f *feed) unhealthy(now time.Time) bool {
 // History and operational-event writes run separately so storage cannot stall
 // live delivery. Cancellation closes the shared output and every upstream.
 func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) error {
-	// Only a newly admitted channel starts Run. Joining viewers share its upstream.
+	started := time.Now()
+	var lastOutput, firstOutput, switchGap, measuredSwitches atomic.Int64
+	var handoff atomic.Bool
+	deliver := func(b []byte) {
+		if len(b) == 0 {
+			return
+		}
+		elapsed := time.Since(started)
+		previous := lastOutput.Swap(elapsed.Nanoseconds())
+		switched := handoff.Swap(false)
+		emit(b)
+		if previous == 0 {
+			firstOutput.Store(elapsed.Milliseconds())
+			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed.Milliseconds())
+		} else if switched {
+			gap := (elapsed - time.Duration(previous)).Milliseconds()
+			switchGap.Store(gap)
+			measuredSwitches.Add(1)
+			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", gap)
+		}
+	}
+	// An admitted upstream needs provider capacity. Viewers joining an
+	// existing channel share it without interrupting background checks.
 	if e.Preempt != nil {
 		e.Preempt()
 	}
@@ -309,7 +345,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if stall == 0 {
 			stall = 1500 * time.Millisecond
 		}
-		f := &feed{bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		// Keep the purpose of this attempt until it takes an active role.
+		role := "startup candidate"
+		if primary != nil {
+			role = "standby candidate"
+		} else if hadPrimary {
+			role = "primary replacement candidate"
+		}
+		f := &feed{role: role, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -369,17 +412,51 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		delete(feeds, f.candidate.StreamID)
 		f.cancel()
 		if !failed {
-			recordEvent("source_released", channel, f.candidate.StreamID, "Unused startup candidate released; verified roster retained")
+			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
 		}
 		if failed {
 			if f.ready {
 				// Losing a working feed frees a slot even during pool backoff.
 				lastRecruit = time.Time{}
 			}
-			recordEvent("source_failure", channel, f.candidate.StreamID, reason)
+			recordEvent("source_failure", channel, f.candidate.StreamID, f.role+": "+reason)
 			failedPass[f.candidate.StreamID] = time.Now().Unix()
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: 1, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
+	}
+	var clock media.SpliceClock
+	var leading media.RecoveryPictures
+	var preferIDRUntil time.Time
+	switchPending := false
+	var switchReason string
+	sendOutput := func(f *feed, b []byte) bool {
+		b = clock.Rewrite(leading.Filter(b))
+		if len(b) == 0 {
+			return true
+		}
+		switched := false
+		if switchPending {
+			for i := 0; i+188 <= len(b); i += 188 {
+				p := b[i : i+188]
+				if p[0] == 0x47 && p[1]&0x9f == 1 && p[2] == 0 && p[3]&0x10 != 0 {
+					switched = true
+					handoff.Store(true)
+					break
+				}
+			}
+		}
+		if !mux.Send(b) {
+			if switched {
+				handoff.Store(false)
+			}
+			return false
+		}
+		if switched {
+			switchPending = false
+			failovers++
+			recordEvent("failover", channel, f.candidate.StreamID, switchReason)
+		}
+		return true
 	}
 	startMux := func(f *feed, restart bool) error {
 		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
@@ -388,11 +465,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			mux = nil
 		}
 		if mux == nil {
+			clock = media.SpliceClock{}
 			var err error
 			if e.NewOutput != nil {
-				mux, err = e.NewOutput(ctx, emit, muxVersion)
+				mux, err = e.NewOutput(ctx, deliver, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, emit, muxVersion)
+				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
@@ -400,9 +478,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				mux = nil
 				return err
 			}
+		} else if switchPending {
+			clock.Switch()
+		}
+		leading = media.RecoveryPictures{}
+		if _, kind := f.h264Point(); f.info.Codec == "h264" && kind == avc.Recovery {
+			leading.Start()
 		}
 		for _, b := range f.replay() {
-			if !mux.Send(b) {
+			if !sendOutput(f, b) {
 				return errors.New("output backpressure")
 			}
 		}
@@ -574,17 +658,25 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	promote := func(f *feed) error {
 		old := primary
 		primary = f
+		f.role = "primary"
 		if ghost == f {
 			ghost = nil
 		}
 		restart := old != nil && old.info.Codec != f.info.Codec
+		preferIDRUntil = time.Time{}
 		if hadPrimary {
-			failovers++
-			reason := "replacement source ready"
+			switchPending = true
+			switchReason = "replacement source ready"
 			if old != nil {
-				reason = "promoted live ghost"
+				switchReason = "promoted live ghost"
 			}
-			recordEvent("failover", channel, f.candidate.StreamID, reason)
+			// A recovery-point I picture can leave pictures from the old encoder
+			// queued in a running H.264 decoder. Briefly prefer a genuine IDR.
+			if _, kind := f.h264Point(); f.info.Codec == "h264" && strings.HasPrefix(outputCodec, "h264/") && kind != avc.IDR {
+				preferIDRUntil = time.Now().Add(2 * time.Second)
+				recovery = "Waiting for an H.264 IDR picture"
+				return nil
+			}
 		}
 		hadPrimary = true
 		return startMux(f, restart)
@@ -631,9 +723,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 				} else if ghost == nil && f != primary {
 					ghost = f
+					f.role = "standby"
 				} else if ghost != nil && f != primary && ghost.candidate.UHD != primary.candidate.UHD && f.candidate.UHD == primary.candidate.UHD {
 					old := ghost
 					ghost = f
+					f.role = "standby"
 					remove(old, false, "")
 				}
 				if primary != nil && ghost != nil {
@@ -654,13 +748,37 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					f.stalls = f.stalls[1:]
 				}
 				f.buffer(ev.data)
-				if primary == f && mux != nil {
-					if !mux.Send(ev.data) {
+				if primary == f && mux != nil && preferIDRUntil.IsZero() {
+					if !sendOutput(f, ev.data) {
 						outputFailed("Output queue or process stopped")
 					}
 				}
 			}
 		case now := <-tick.C:
+			if primary != nil && !preferIDRUntil.IsZero() {
+				_, kind := primary.h264Point()
+				// Keep a viable open-GOP feed as standby if a new candidate has
+				// a closed decoder entry point before the preference expires.
+				if kind != avc.IDR && ghost != nil && !ghost.unhealthy(now) {
+					if _, other := ghost.h264Point(); ghost.info.Codec == "h264" && other == avc.IDR {
+						old := primary
+						if err := promote(ghost); err != nil {
+							outputFailed("Could not start replacement output")
+						}
+						ghost, old.role = old, "standby"
+					}
+				}
+				if !preferIDRUntil.IsZero() && (kind == avc.IDR || !now.Before(preferIDRUntil)) {
+					preferIDRUntil = time.Time{}
+					if kind != avc.IDR {
+						lastIssue = "H.264 replacement has no buffered IDR; continuing at the next available random-access picture"
+						recordEvent("output_recovery", channel, primary.candidate.StreamID, lastIssue)
+					}
+					if err := startMux(primary, false); err != nil {
+						outputFailed("Could not start replacement output")
+					}
+				}
+			}
 			if !uhdAllowed() {
 				for _, f := range feeds {
 					if f.candidate.UHD {
@@ -691,7 +809,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					audioStalled = true
 				}
 			}
-			if primary != nil && !primary.unhealthy(now) && !audioStalled {
+			if primary != nil && preferIDRUntil.IsZero() && !primary.unhealthy(now) && !audioStalled {
 				if mux != nil {
 					at := mux.LastOutput()
 					if at.IsZero() {
@@ -767,7 +885,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if now.Before(outputRetry) {
 				retrySeconds = int(outputRetry.Sub(now).Seconds()) + 1
 			}
-			status := Status{Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			status := Status{FirstOutputMS: firstOutput.Load(), SwitchGapMS: switchGap.Load(), MeasuredSwitches: measuredSwitches.Load(), Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
 			if primary != nil {
 				status.Primary = primary.candidate.AccountID
 				status.PrimaryProcess = int(primary.process.Load())

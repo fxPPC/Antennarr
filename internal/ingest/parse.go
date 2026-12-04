@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-type Entry struct{ Kind, Endpoint, Username, Password, URL, Name, TVGID, Region string }
+type Entry struct {
+	Kind, Endpoint, Username, Password, URL, Name, TVGID, Region string
+	GuideURL                                                     string `json:",omitempty"`
+}
 
 var attr = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
 
@@ -34,6 +37,9 @@ func playlistDescription(line string) (attributes, name string) {
 }
 
 func Canonical(raw string) (string, error) {
+	if len(raw) > 8192 {
+		return "", errors.New("URL exceeds 8192 bytes")
+	}
 	u, e := url.Parse(strings.TrimSpace(raw))
 	if e != nil || u.Host == "" || (strings.ToLower(u.Scheme) != "http" && strings.ToLower(u.Scheme) != "https") || u.Opaque != "" {
 		return "", errors.New("unsupported URL")

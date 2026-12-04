@@ -1,6 +1,6 @@
 # Run only against disposable test appdata; creates and removes its own volume.
-import subprocess,json,time,os
-image=os.environ.get('ANTENNARR_TEST_IMAGE','antennarr:permissions-test'); volume='antennarr-permissions-test-data'; name='antennarr-permissions-smoke'
+import subprocess,json,time,os,secrets
+image=os.environ.get('ANTENNARR_TEST_IMAGE','antennarr:permissions-test'); name='antennarr-permissions-'+secrets.token_hex(6); volume=name+'-data'
 def run(*args,ok=True):
  p=subprocess.run(['sudo','docker',*args],capture_output=True,text=True)
  if ok and p.returncode:raise RuntimeError(p.stderr+p.stdout)

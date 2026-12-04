@@ -4,7 +4,7 @@ Build the image with the root [Dockerfile](../Dockerfile). Publish a tested imag
 
 ## What goes into the image
 
-CI runs the source and race tests on both architectures. The builder compiles a static Go binary and collects corresponding source with `packaging/source-bundle.sh`. The runtime uses a digest-pinned Wolfi base with FFmpeg 9, FFprobe, CA certificates, curl, tini, and util-linux-misc/bins. GNU ownership tools support `PUID`, `PGID`, and Docker’s `--user`. The image includes package metadata for scans, the application, source, and licence notices. The Go toolchain stays in the builder.
+CI runs the source and race tests on both architectures. The builder compiles a static Go binary and collects corresponding source with `packaging/source-bundle.sh`. The runtime uses a digest-pinned Wolfi base with FFmpeg 9.1, FFprobe, CA certificates, curl, tini, and util-linux-misc/bins. GNU ownership tools support `PUID`, `PGID`, and Docker’s `--user`. The image includes package metadata for scans, the application, source, and licence notices. The Go toolchain stays in the builder.
 
 Keep accounts, playable URLs, appdata, private settings, and credentials out of both the Docker build context and the source archive. Update `.dockerignore` and the source allowlist when adding files.
 
@@ -19,7 +19,9 @@ docker build -t antennarr:permissions-test .
 ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-permissions.py
 ```
 
-The tests create temporary containers and a volume, disable networking, and check default and custom IDs, existing ownership, non-root launch, limited capabilities, and startup errors. Use a development Docker engine where the test container and volume names are free.
+The tests create temporary containers and a volume, disable networking, and check default and custom IDs, existing ownership, non-root launch, limited capabilities, and startup errors.
+
+On a Linux Docker host, run `ANTENNARR_TEST_IMAGE=antennarr:permissions-test python3 packaging/test-docker-deployment.py` to test loopback ports, container DNS, host networking, decoding, restart persistence, and error reporting. It uses generated media, unique container names, and disposable data.
 
 When started as root, the entrypoint sets ownership on `/data` and runs Antennarr as UID and GID 10001. Use `PUID` and `PGID` for other non-zero IDs. If you set `--user UID:GID`, give that user access to the data directory first. [Installation](../docs/INSTALL.md)
 

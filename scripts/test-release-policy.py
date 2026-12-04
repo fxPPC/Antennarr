@@ -70,7 +70,8 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_native_downloads_for_stable_and_beta_1_1(self):
         for tag, expected in (("v1.1.0", True), ("v1.1.4", True), ("v1.1.0-beta.2", True),
-                              ("v1.1.0-alpha.8", False), ("v1.0.9", False)):
+                              ("v1.1.0-alpha.8", False), ("v1.0.9", False),
+                              ("v1.2.0-beta.1", True), ("v1.2.0-beta.2", True), ("v1.2.0", True), ("v1.2.0-alpha.4", False)):
             with self.subTest(tag=tag):
                 branch = "main" if "-" in tag else "stable"
                 result = policy.plan(tag, f"refs/heads/{branch}", tag[1:4], [])

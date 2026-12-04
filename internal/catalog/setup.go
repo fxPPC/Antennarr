@@ -34,7 +34,7 @@ func readSetup(q interface{ QueryRow(string, ...any) *sql.Row }) (SetupProgress,
 		coalesce((SELECT value FROM settings WHERE name='setup_step'),'tuner'),
 		coalesce((SELECT id FROM output_profiles WHERE id=(SELECT value FROM settings WHERE name='setup_profile_id')),''),
 		EXISTS (SELECT 1 FROM output_profiles WHERE enabled=1),
-		EXISTS (SELECT 1 FROM accounts)`).Scan(&p.State, &p.Step, &p.ProfileID, &p.HasTuner, &p.HasSources)
+		EXISTS (SELECT 1 FROM accounts WHERE state != 'needs_playlist')`).Scan(&p.State, &p.Step, &p.ProfileID, &p.HasTuner, &p.HasSources)
 	return p, err
 }
 
@@ -46,7 +46,7 @@ func (s *Store) SetupProgress() (SetupProgress, error) {
 	// An installation configured outside the guide should stay on the dashboard.
 	// Recheck all conditions in the write so a concurrent reopen or edit wins.
 	if _, err = s.DB.Exec(`UPDATE settings SET value='complete' WHERE name='setup_state' AND value='pending'
-		AND EXISTS (SELECT 1 FROM output_profiles WHERE enabled=1) AND EXISTS (SELECT 1 FROM accounts)`); err != nil {
+		AND EXISTS (SELECT 1 FROM output_profiles WHERE enabled=1) AND EXISTS (SELECT 1 FROM accounts WHERE state != 'needs_playlist')`); err != nil {
 		return p, err
 	}
 	return readSetup(s.DB)

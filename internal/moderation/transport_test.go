@@ -136,3 +136,35 @@ func TestNetworkTimeoutPreservesFailureAndSafeDeadline(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestGuideTransferDeadlineStartsAfterPacing(t *testing.T) {
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	start := time.Now()
+	if _, err = store.ReserveCheck("fixture.example", "api", start.UnixMilli(), 150*time.Millisecond, 150*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	var transferContext context.Context
+	tr := &Transport{Store: store, Settings: func() config.Settings { return config.Settings{} }, Base: rt(func(r *http.Request) (*http.Response, error) {
+		transferContext = r.Context()
+		deadline, ok := transferContext.Deadline()
+		if !ok || time.Until(deadline) <= 0 || time.Until(deadline) > 100*time.Millisecond {
+			t.Fatal("invalid transfer deadline")
+		}
+		return &http.Response{Request: r, StatusCode: 200, Body: io.NopCloser(strings.NewReader("fixture"))}, nil
+	})}
+	req, _ := http.NewRequestWithContext(WithTransferTimeout(context.Background(), 100*time.Millisecond), "GET", "https://fixture.example/guide", nil)
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 130*time.Millisecond {
+		t.Fatal("skipped provider pacing")
+	}
+	if err := resp.Body.Close(); err != nil || transferContext.Err() != context.Canceled {
+		t.Fatal("transfer context not released", err)
+	}
+}

@@ -13,6 +13,8 @@ Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-
 | GET `/lineup.json`, `/lineup_status.json` | Enabled channels, stable stream URLs, and scan state |
 | POST `/lineup.post` | Plex-compatible scan acknowledgement |
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
+| GET `/playlist.m3u`, `/guide.xml` | Jellyfin M3U playlist and XMLTV guide for the selected tuner |
+| GET `/stream/{id}` | MPEG-TS session for a persistent Jellyfin channel ID |
 | GET `/healthz` | Process liveness |
 
 A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
@@ -101,3 +103,50 @@ Imports validate endpoints before the first write and commit in small batches so
 - `POST /api/lineup`: `{ "confirmed": true, "lineup": { "version": 1, "channels": [...] } }`; 2 MiB maximum, strict portable fields, idle playback required. Replacement is atomic; sources/settings/device identity remain.
 - Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
 - Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
+
+## 1.2 guide and portal endpoints
+
+Each private tuner serves `GET /playlist.m3u` and `GET /guide.xml`. Absolute `/stream/{id}` links use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of the same channel share a controller and capacity limits.
+
+Read listings with `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, or `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` for an XMLTV URL, `POST /api/guide/pin` to set or clear a station, and `POST /api/guide/refresh` to queue a refresh. Admin authentication and the usual request header apply.
+
+**Finding a station.** Antennarr reads XMLTV advertised by an imported M3U playlist. It matches rostered Xtream and portal stations by guide ID or name. A recent successful decode on another checked subscription can identify a station. Provider-local IDs stay with that provider. A named, country-qualified ID can cross providers when two independently checked providers agree. A unique station in the tuner’s account feed can supply listings when identity and market match.
+
+National station IDs must confirm the country, and all display names must identify the same service after quality and country tags are removed. A new US callsign match requires the country-qualified ID and all station labels to agree on the affiliate.
+
+If an Xtream stream lacks coverage, Antennarr uses the subscription’s stream ID to request short or extended schedules. Live tuning has priority, and provider pacing and connection limits apply. Account XMLTV scans can read 256 MiB and retain up to 64 MiB for relevant stations. External XMLTV feeds have a 64 MiB limit.
+
+**Guide windows.** Xtream XMLTV requests ask for eight days ahead and one day back to catch broadcasts crossing midnight. If the panel rejects the window or returns an unreadable or oversized feed, Antennarr retries the standard request under the same access, rate, and parser limits. Each panel determines what it supplies.
+
+Short or full station schedules target the next three days plus 12 hours. Current and next-day gaps come first. After 36 continuous hours are covered, a station is checked for more depth at most once every six hours. A pending full-schedule request may finish sooner. The last subscription to supply listings is tried first, then eligible alternatives. Each refresh allows up to 48 station requests.
+
+**Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
+
+A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
+
+Queued requests recheck the subscription, credentials, and capacity before contacting the provider. If the account changed during playback or a pacing delay, the old request is discarded and a fresh check queued.
+
+Title comparison and cached output strip trailing `ᴺᵉʷ` and `ᴸᶦᵛᵉ` airing labels.
+
+`POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
+
+### Import MAC-based accounts
+
+In **Sources → Import list** or setup, paste a list URL in plain text or Base64. One list can mix stream URLs, Xtream accounts, and MAC-based records. You can also paste an operator-issued HTTPS `get.php` or `.m3u` URL with a `mac` query parameter, including as a Base64-encoded URL.
+
+Example of a record in a list. Substitute the values from your operator.
+
+```text
+Portal: https://operator.example/portal/c/
+MAC: 02:00:00:00:00:42
+Playlist URL: https://operator.example/subscriptions/example.m3u
+Guide URL: https://operator.example/guides/example.xml
+```
+
+Other forms include JSON with `portal_url`, `mac`, `playlist_url`, and `guide_url`, or a text row such as `portal URL | MAC | playlist URL`. For subscriber-scoped Ministra REST, supply the HTTPS portal URL, registered MAC, `username`, and `password`. A subscriber playlist URL that grants access needs no extra password. The XMLTV URL is optional. The account can use the guide advertised in its playlist.
+
+A portal URL and MAC alone create an account marked **Needs subscriber playlist**. Import it again with the device’s subscriber playlist or REST credentials to load channels. Reimporting only its MAC preserves a working setup. MAC-only records never attempt a device login. Channel URLs stay with the device account and its connection limit.
+
+In 1.2, guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a station refill was deferred because its source was busy. Per-source feed errors are listed separately in `source_issues`. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
+
+Stable 1.2 uses schema 11. Back up before upgrading and restore the earlier version’s backup when returning to an older schema. [Upgrade and rollback](INSTALL.md#upgrade)

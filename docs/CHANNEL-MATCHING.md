@@ -18,7 +18,7 @@ Manual enabled and disabled assignments survive rematching unless an exclusion, 
 
 ## City presets
 
-A fresh 1.1 installation starts empty. Choose a city under **Tuners**. The older 1.0 series included an editable US lineup. Updating the app keeps your saved channels. Add missing channels individually, or use **Reset this tuner to its preset** to replace its lineup, discard custom rules and channels, and rebuild its rosters. The runtime preset defines the channels. [Cities and Plex guides](MULTI-TUNER.md)
+A fresh installation starts empty. Choose a city under **Tuners**. The older 1.0 series included an editable US lineup. Updating the app keeps your saved channels. Add missing channels individually, or use **Reset this tuner to its preset** to replace its lineup, discard custom rules and channels, and rebuild its rosters. The runtime preset defines the channels. [Cities and Plex guides](MULTI-TUNER.md)
 
 - **New York.** CBS (002/WCBS), NBC (004/WNBC), FOX (005/WNYW), ABC (007/WABC), MyNetworkTV (009/WWOR), The CW (011/WPIX), and PBS (013/WNET) require the local station identity. `US NBC HD` with `nbcwnbc.us` qualifies. A generic NBC or New York label alone, `cnbc.us`, or conflicting KNBC metadata fails. Rules exclude related news, sports, children’s services, and explicitly western feeds.
 - **City and country rules.** Presets added from 1.1 beta 2 use the optional `@guide` alias rule. The name, country field, or guide ID must identify the country. A supplied guide ID must also match the service or an alias. Without a guide ID, a matching service and country label suffice. Lineup exports retain this rule.

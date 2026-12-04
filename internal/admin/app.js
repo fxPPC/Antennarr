@@ -15,7 +15,7 @@ import {bindImport} from './ui/source-import.js';
 import {listenerLabels, slotHelp} from './ui/listeners.js';
 import {routeParams} from './ui/navigation.js';
 const staticHelp = [
-  ['#import-form textarea', 'Enter list-page URLs, or Base64-encoded URLs, one per line. Antennarr reads them only when you import; it does not scan them automatically. Keep the full #key on encrypted paste links.', 'List URLs'],
+  ['#import-form textarea', 'Enter list-page URLs, or Base64-encoded URLs, one per line. Antennarr reads each list when you import it. MAC records can include a portal URL, registered MAC, subscriber playlist URL, and optional XMLTV URL. Keep the full #key on encrypted paste links.', 'List URLs'],
   ['#channel-form [name=number]', 'The channel number within this tuner. Different tuners may use the same number. Keep it stable to avoid disturbing existing Plex guide mappings.', 'Channel number'],
   ['#channel-form [name=name]', 'The consistent channel name shown to Plex, regardless of which provider supplies it.', 'Plex name'],
   ['#channel-form [name=region]', 'Country code or English name, for example US, NZ, GBR, or Brazil. This separates country versions; aliases and negative keywords select regional feeds.', 'Country'],

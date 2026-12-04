@@ -8,7 +8,7 @@ import (
 // Metadata alone is not a successful discovery. In particular it must not reset
 // the failure streak immediately before a broken catalogue request.
 func (s *Store) AccountMetadata(id int64, limit int, expires int64, connections int) error {
-	_, e := s.DB.Exec(`UPDATE accounts SET connection_limit=?,expires=?,external_connections=?,last_check=?,state=CASE WHEN state='unverified' THEN 'healthy' ELSE state END WHERE id=? AND state NOT IN('retired','manually_blocked')`, max(1, min(20, limit)), expires, max(0, connections), time.Now().Unix(), id)
+	_, e := s.DB.Exec(`UPDATE accounts SET connection_limit=?,expires=?,external_connections=?,next_check=CASE WHEN last_failure_kind='full_connections' AND ? THEN 0 ELSE next_check END,last_failure_kind=CASE WHEN last_failure_kind='full_connections' AND ? THEN '' ELSE last_failure_kind END,last_check=?,state=CASE WHEN state='unverified' THEN 'healthy' ELSE state END WHERE id=? AND state NOT IN('retired','manually_blocked')`, max(1, min(20, limit)), expires, max(0, connections), connections < max(1, limit), connections < max(1, limit), time.Now().Unix(), id)
 	return e
 }
 func (s *Store) DiscoveryFailed(id int64, inactive bool, catalogue ...bool) error {

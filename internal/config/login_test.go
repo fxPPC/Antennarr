@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +56,17 @@ func TestCustomAdminLoginAtomicPersistenceAndValidation(t *testing.T) {
 	}
 	if l.Current() != before {
 		t.Fatal("save failure changed active credentials")
+	}
+}
+
+func TestPasswordComparisonBounds(t *testing.T) {
+	for _, tc := range []struct {
+		got, want string
+		equal     bool
+	}{
+		{"test", "test", true}, {"test", "test\x00", false}, {strings.Repeat("x", 1024), strings.Repeat("x", 1024), true}, {strings.Repeat("x", 1025), strings.Repeat("x", 1025), false}} {
+		if PasswordEqual(tc.got, tc.want) != tc.equal {
+			t.Fatal("unexpected comparison result", len(tc.got), len(tc.want))
+		}
 	}
 }

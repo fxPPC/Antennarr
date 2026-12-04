@@ -2,6 +2,7 @@
 services:
   antennarr:
     environment:
+      # Explicitly clear legacy listeners even when another overlay precedes this one.
       ANTENNARR_ADMIN_LISTEN: ""
       ANTENNARR_TUNER_PORTS: ""
       ANTENNARR_PORT_RANGE: ${ANTENNARR_PORT_RANGE:-39192-39198}

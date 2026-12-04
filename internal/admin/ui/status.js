@@ -51,6 +51,8 @@ export async function refresh() {
     const backup = v.standby === 'receiving' ? 'Backup receiving media' : v.ghost ? 'Backup connected · checking media' : 'No ready backup · recruiting';
     if (v.standby !== 'receiving') unprotected++;
     row.append(stop, el('h4', names.get(out.channel_id) || out.channel_id), el('p', `${out.viewers} viewer${out.viewers === 1 ? '' : 's'} · ${v.primary ? 'Primary connected' : 'Starting / recovering'}`), el('p', backup, v.standby === 'receiving' ? 'good-text' : 'warning-text'), linkedText(`Primary ${v.primary ? 'account #'+v.primary : 'pending'} · backup ${v.ghost ? 'account #'+v.ghost : 'pending'}`), el('small', `${v.codec || 'Connecting'}${v.width ? ' · ' + v.width + '×' + v.height : ''} · ${v.failovers || 0} failovers`));
+    if (v.first_output_ms > 0) row.append(el('small', 'First output in ' + (v.first_output_ms / 1000).toFixed(2) + ' s'));
+    if (v.measured_switches > 0) row.append(el('small', 'Last switch output gap ' + v.switch_gap_ms + ' ms'));
     if (v.recovery) row.append(el('p', v.recovery)); root.append(row)
   }
   if (!root.childNodes.length) root.append(el('p', 'No outgoing streams.'));
@@ -63,17 +65,17 @@ export async function refresh() {
   const recruitment = $('#recruitment'), queueExpanded = recruitment.querySelector('details')?.open || false; recruitment.replaceChildren();
   recruitment.append(el('h3', `${compactNumber(c.verified)} / ${compactNumber(c.target)} verified roster places`), el('p', `${compactNumber(need)} vacancies · ${db.check_pass?.remaining || 0} streams left in this check pass`), el('p', `Past hour: ${compactNumber(p.successful)} successful media results · ${compactNumber(p.failed)} failed results · ${compactNumber(p.added)} roster additions · ${compactNumber(p.removed)} removals`));
   const stages = el('div', undefined, 'status-metrics');
-  stat(stages, db.collected ? q.access : null, 'Awaiting access check'); stat(stages, db.collected ? q.discovery : null, 'Awaiting channel discovery'); stat(stages, db.collected ? q.available : null, 'Examined reserve accounts'); stat(stages, db.collected ? q.resting : null, 'Provider / access waiting'); stat(stages, db.collected ? q.in_rosters : null, 'Accounts supplying rosters');
+  stat(stages, db.collected ? q.access : null, 'Awaiting access check'); stat(stages, db.collected ? q.discovery : null, 'Awaiting channel discovery'); stat(stages, db.collected ? q.available : null, 'Examined reserve accounts'); stat(stages, db.collected ? q.resting : null, 'Accounts on provider cooldown'); stat(stages, db.collected ? q.capacity_wait : null, 'Accounts waiting for a free connection'); stat(stages, db.collected ? q.in_rosters : null, 'Accounts supplying rosters');
   const details = el('details'); details.open = queueExpanded; details.append(el('summary', 'Account stages and queued streams'), stages, el('p', `${compactNumber(q.streams)} known streams waiting outside rosters. Streams and accounts are different units; each eligible account appears in exactly one stage. Accounts can supply several channels.`)); recruitment.append(details);
   const attention = $('#needs-attention'); attention.replaceChildren();
  if(snapshot.database_error)attention.append(el('p',snapshot.database_error,'warning-text'));
   if (unprotected) attention.append(el('p', `${unprotected} active channel${unprotected === 1 ? '' : 's'} without a confirmed receiving backup.`, 'warning-text'));
-  const queued=q.access+q.discovery+q.available+q.resting;
+  const queued=q.access+q.discovery+q.available+q.resting+q.capacity_wait;
   if (need && !queued && !db.eligible_media && !db.eligible_discovery) attention.append(el('p','New account lists are needed: channel rosters have vacancies and no accounts are waiting in the input queue.','warning-text'));
   else if (need && queued<10) attention.append(el('p',`Input queue is low: ${queued} accounts remain for ${compactNumber(need)} roster vacancies. Consider importing more authorised lists.`,'warning-text'));
-  else if (c.empty && !db.eligible_media && !db.eligible_discovery && !q.resting) attention.append(el('p','No eligible sources currently match the empty channels. Import more accounts or review channel aliases, exclusions, country, and UHD settings.','warning-text'));
+  else if (c.empty && !db.eligible_media && !db.eligible_discovery && !q.resting && !q.capacity_wait) attention.append(el('p','No eligible sources currently match the empty channels. Import more accounts or review channel aliases, exclusions, country, and UHD settings.','warning-text'));
   if (db.collected && !c.total) attention.append(el('p','No enabled channels. In Tuners, enable a tuner and its channels, or add a city preset.','warning-text'));
-  if (q.resting && need) attention.append(el('p',`${compactNumber(q.resting)} accounts are waiting for provider pacing or access retry limits. Stream requeueing itself has no cooldown.`));
+  if (q.resting && need) attention.append(el('p', `${q.resting.toLocaleString()} reserve ${q.resting === 1 ? 'account is' : 'accounts are'} on cooldown across ${q.resting_providers.toLocaleString()} ${q.resting_providers === 1 ? 'provider' : 'providers'}. Earliest expiry ${date(q.next_provider_retry_ms / 1000)}.`));
   const pass=db.check_pass || {};
   if (pass.generation && c.total) recruitment.append(el('p',`Check pass ${compactNumber(pass.generation)}: ${compactNumber(pass.checked)} / ${compactNumber(pass.total)} unique streams checked · ${compactNumber(pass.remaining)} pending · ${compactNumber(pass.deferred||0)} temporarily deferred · ${compactNumber(pass.released)} released for replacement.`));
   if (pass.last_seconds) recruitment.append(el('small',`Previous pass took ${pass.last_seconds<60 ? pass.last_seconds+' seconds' : (pass.last_seconds/60).toFixed(1)+' minutes'}: ${pass.last_checked} checked, ${pass.last_released} released for replacement.`));

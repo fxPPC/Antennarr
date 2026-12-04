@@ -8,7 +8,7 @@ import (
 
 // Bump this marker whenever matching semantics change. Existing v1 catalogues
 // receive one full refresh; subsequent starts reuse committed assignments.
-const matchingRevision = "v1.1-city-station-identities-1"
+const matchingRevision = "v1.2-city-station-identities-1"
 
 func autoMap(tx *sql.Tx) error {
 	if e := autoMapStreams(tx, nil); e != nil {
@@ -52,6 +52,12 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 		return e
 	}
 	groups := groupMatchers(channels)
+	// Every existing mapping checks its profile's other stations for conflicts.
+	// Keep the groups from this transaction for both assignment and validation.
+	byProfile := make(map[string][]channelMatcher, len(groups))
+	for _, group := range groups {
+		byProfile[group[0].channel.ProfileID] = group
+	}
 	byID := map[string]channelMatcher{}
 	for _, c := range channels {
 		byID[c.channel.ID] = c
@@ -102,7 +108,7 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 			if !ok {
 				continue
 			}
-			if c.excludes(label) || !c.compatible(label) || !c.stationMatches(label) || guideConflict(profileMatchers(channels, c.channel.ProfileID), c, label) {
+			if c.excludes(label) || !c.compatible(label) || !c.stationMatches(label) || guideConflict(byProfile[c.channel.ProfileID], c, label) {
 				exclude = append(exclude, pair{id, channel})
 			}
 		}

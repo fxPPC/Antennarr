@@ -32,7 +32,7 @@ In the older checkout, run `go build -o /tmp/antennarr-baseline ./cmd/antennarr`
 python3 scripts/test-patch-compatibility.py /tmp/antennarr-baseline /tmp/antennarr-candidate
 ```
 
-The amd64 job runs every tagged stable 1.1 patch against the candidate. For the original 1.1.0 it used the candidate in both positions. It creates temporary data on loopback and adds a tuner, channel rules, and login. It checks both writers, Plex discovery and lineup, settings, idle cleanup, backup and restore, and a second upgrade.
+Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and earlier 1.2 preview formats. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
 
 ## Matching regression and performance
 
@@ -45,3 +45,21 @@ Check sustained playback and failover on a real Plex client. An open HTTP connec
 Set `ANTENNARR_TEST_IMAGE` and the absolute path `ANTENNARR_TEST_FIXTURES`, then run `packaging/test-runtime-media.sh`. It tests FFmpeg, failover, multiple viewers, and scanning in the finished read-only image with no external network. The combined check requires both native amd64 and ARM64 jobs to pass.
 
 Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.json`. It checks all findings, including low-severity findings and those without a fix. A maintainer can approve an exact finding for one release in `scripts/release-security-reviews.json` with `--release-version VERSION`. Review again if a package, severity, or finding changes, or a fix becomes available. Keep the full report, including failed scans.
+
+### Jellyfin scheduled recording
+
+Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. The two feeds have different frame rates and frame reordering delays. The test decodes the saved recording and the direct tuner output. It checks that each contains picture and sound from both sources, and rejects backwards presentation timestamps on either track. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
+
+## Plex one-off DVR recordings
+
+Use a signed-in Plex server with DVR access and a dedicated test library. Book one episode on a mapped channel. Check that Plex saved the rule, chose a tuner, and wrote a playable file.
+
+1. Use `GET /livetv/dvrs` to find the device, channel, and guide provider. In that provider’s directory, check the episode GUID, channel, and airtime.
+2. Get the episode template from `GET /media/subscriptions/template?guid=…`. Keep its parameter encoding when calling `POST /media/subscriptions`. Include the test library and its location. With `includeGrabs=1`, check each operation’s episode, device, channel, and time. At airtime read `GET /media/subscriptions/scheduled`. The active-grabs list can still be empty. [Plex API](https://developer.plex.tv/pms/)
+3. Check the viewer in Antennarr and the temporary capture in Plex. Play or decode the completed file to verify picture and sound. Remove this run’s rule and library, then check for leftover grabs and files.
+
+On Plex Media Server 1.43.5 with two guide providers, decoding the programme GUID before booking gave the scheduler an HTTP 404. An authenticated request to the correctly encoded guide path returned the episode.
+
+Four bookings of the same future episode showed why the station matters. The template’s rating key scheduled nothing with either **Any** or the selected station. The selected guide’s numeric episode key booked the right episode on the selected station. With **Any**, it also booked an unrelated programme on the other DVR. All four rules were removed before airtime. A separate in-progress booking recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding with diagnostics.
+
+To check that case manually, read the exact GUID’s `metadata_items.id` from a read-only copy of the selected Plex EPG database. Verify the GUID and airing at `GET /<epgIdentifier>/metadata/<id>`. The section and episode endpoints tested here returned only the encoded GUID as a rating key. Numeric IDs can identify a different programme on another DVR, even with a provider specified. Keep them out of automatic bookings. Plex owns the guide and recording schedule. Antennarr supplies the stream.

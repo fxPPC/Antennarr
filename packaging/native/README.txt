@@ -13,6 +13,8 @@ Start
 
 Connect your tuner
   Copy the tuner address from the web interface into Plex Live TV & DVR.
+  For Jellyfin, choose Connect to Jellyfin and add both the M3U tuner and
+  XMLTV guide under Dashboard → Live TV.
   On a fresh install, port 39192 opens the local web interface. The next six
   ports (39193–39198) serve tuners on your private network.
   @FIREWALL@
@@ -33,6 +35,9 @@ Data and updates
   turn off Start at Login first and turn it on again from the new copy.
 
 Troubleshooting
+  The launcher rotates desktop.log at about 2 MiB and keeps desktop.log.old.
+  If it can’t write the log, it uses stderr and retries.
+
   If the app won’t start, check desktop.log and whether another instance is
   using the ports. If FFmpeg or FFprobe is missing, reinstall the app. To use
   your own compatible tools, set ANTENNARR_FFMPEG to the full path to FFmpeg

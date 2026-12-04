@@ -91,6 +91,10 @@ func flexible(s string) ([]Entry, error) {
 					if e, err := accountEntry(server, user, pass); err == nil {
 						out = append(out, e)
 					}
+				} else if raw := first("url"); raw != "" && user == "" && pass == "" {
+					if e, err := FromURL(raw, first("name"), first("tvg_id", "tvg-id")); err == nil {
+						out = append(out, e)
+					}
 				} else {
 					for _, v := range x {
 						switch v.(type) {

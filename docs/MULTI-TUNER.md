@@ -27,9 +27,11 @@ Each tuner has its own channels and Plex address. Choose from these 20 presets. 
 
 ## First-run setup
 
-Open the web interface on the first port (39192 by default). Sign in with `admin/admin` and change the login. The wizard under **Status** starts with an empty installation. Choose a city, enable its tuner, and import your source list. Add the tuner address from the last step in Plex. [Docker setup](INSTALL.md#start-a-fresh-installation) · [Desktop setup](NATIVE.md)
+Open the web interface on the first port (39192 by default). Sign in with `admin/admin` and change the login. The wizard under **Status** starts with an empty installation. Choose a city, enable its tuner, and import your source list. Add the tuner address from the last step in Plex, or use **Connect to Jellyfin** for the playlist and guide URLs. [Docker setup](INSTALL.md#start-a-fresh-installation) · [Desktop setup](NATIVE.md)
 
 You can skip the wizard and reopen it under **Admin**. Add other cities in **Tuners**. New tuners start disabled until you enable them. An upgrade keeps your tuners, channels, and enabled settings.
+
+After **Finish setup**, allow time to find feeds. Filling every channel can take more than 24 hours. **Open Sources** lets you add accounts for missing channels and backups.
 
 Disabling a tuner reserves its port. Removing it frees the slot immediately. The next tuner takes the lowest free slot and gets a new Plex device ID.
 
@@ -50,7 +52,7 @@ docker run -d --name antennarr --restart unless-stopped \
   -p YOUR_SERVER_LAN_IP:41001-41006:41001-41006 \
   -e ANTENNARR_PORT_RANGE=41000-41006 \
   -e ANTENNARR_BASE_URL=http://YOUR_SERVER_LAN_IP \
-  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.1.3
+  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:v1.2.0
 ```
 
 If Plex shares Antennarr’s private Docker network, give Antennarr the `antennarr` network alias and set `ANTENNARR_BASE_URL=http://antennarr`. Antennarr adds the tuner port. Forward only the web port through an HTTPS reverse proxy.
@@ -75,4 +77,18 @@ Choose **Automatic**, **720p**, **1080p**, or **UHD (4K)** for each tuner. Enter
 
 A preset copies channel definitions when you add it. It contains no accounts or playable URLs. Updates preserve your edits. To add a market, add a preset to the registry and test its matching rules. For example, London accepts a UK-labelled CNN feed as CNN International when the guide ID is `cnn.uk`. Conflicting or uncertain UK/US labels stay unassigned.
 
-The 1.0 to 1.1 upgrade migrates schema 8 to 9 before workers start. A full backup keeps tuner identities and channels. Keep a 1.0 backup if you want to go back, and save Docker settings and Plex’s database separately.
+Stable 1.2 upgrades older catalogues to schema 11 before workers start. Save a full backup before upgrading, and keep your Docker settings and media server database separately. [Upgrade and rollback](INSTALL.md#upgrade)
+
+## Connect Jellyfin Live TV in 1.2
+
+1. In the wizard or **Tuners**, choose a city and select **Connect to Jellyfin**.
+2. In Jellyfin **Dashboard → Live TV**, add an **M3U Tuner** and paste that tuner’s `/playlist.m3u` URL.
+3. Under guide data providers, add **XMLTV**, paste the same tuner’s `/guide.xml` URL, and refresh. Use an address the Jellyfin server can reach.
+
+Repeat for each city. The playlist and guide share persistent channel IDs.
+
+## Account programme guides in 1.2
+
+In **Tuners**, filter the city’s channels by **Missing guide** or **Conflicting listings**. Open **Compare guide sources** on a channel to see candidate stations, the last successful update, and why listings are missing. Use **Find another guide station** to search by name or ID. Check the local edition and programme times before choosing **Pin station**. **Use automatic selection** clears that station’s listings and lets the next refresh fill them again.
+
+Antennarr first looks for guide data in the tuner’s subscriptions. To add an external feed, open **Programme guide settings**, enter the **External XMLTV URL**, select **Save feed**, then **Refresh listings**. Valid listings stay available during outages. The tuner exports them at `/guide.xml` using the channel IDs from `/playlist.m3u`.

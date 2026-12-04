@@ -1,3 +1,39 @@
+# v1.2.0
+
+Each tuner now works with Jellyfin through its M3U playlist and XMLTV programme guide. Plex and Jellyfin can share an upstream feed. The lineup shows current and upcoming programmes, conflicting listings, the first guide gap, and whether a busy subscription delayed a refill.
+
+Recordings keep a continuous timeline when compatible backup feeds use different frame rates or picture reordering. Antennarr also prevents overlapping AAC audio frames. For H.264 feeds without a buffered decoder refresh picture, it waits up to two seconds for one before continuing with a logged fallback. Some open-GOP feeds can still produce a brief picture timing irregularity. Live status shows startup time and the output gap when playback switches sources. Event history retains failovers after a source is pruned. Diagnostics distinguish failed initial tune candidates from attempts to replace a primary or standby.
+
+Admin requests have input limits, and stream lookup keys use an installation-specific hash. Back up before upgrading. Version 1.2 migrates older catalogues to schema 11 and keeps the existing tuner, channel, and stream IDs. For rollback to 1.1, restore the full backup made on 1.1. Beta.3 already uses schema 11.
+
+Linux images are available for AMD64 and ARM64 under `v1.2.0`, `1.2`, and `latest`. The Mac disk image supports Intel and Apple silicon. Windows Setup selects x64 or ARM64.
+
+The Linux images use Wolfi FFmpeg 9.1-r1. The maintainer reviewed one unfixed Low decoder finding, CVE-2026-137076, for this release. [Security review](https://github.com/fxPPC/Antennarr/blob/v1.2.0/scripts/release-security-reviews.json)
+
+# v1.2.0-beta.3
+
+**Save a full backup before upgrading.** Beta 3 migrates the catalogue to schema 11 and preserves channel and stream IDs. Returning to beta 2 or an older version requires a backup from that version.
+
+The live status panel shows time to first output and the output gap across a source switch. Failure events identify whether the primary, standby, or a startup candidate stopped. Repeatedly busy accounts give other eligible accounts a turn, and become eligible again when Antennarr observes a free slot.
+
+Each channel shows how many continuous hours of guide listings remain, when the first gap begins, and whether a busy source deferred the refill. Plex and Jellyfin continue to share upstream playback. Jellyfin uses each tuner’s M3U playlist and XMLTV guide.
+
+Beta 3 bounds admin inputs, migrates stream lookup keys to a per-installation keyed hash, checks database paths, and verifies the Windows installer against the build checksum before the native smoke test runs it.
+
+The Linux images include the OpenSSL security update. Both architectures retain one approved Low FFmpeg decoder finding, CVE-2026-137076. [Beta 3 security review](../scripts/release-security-reviews.json)
+
+# v1.2.0-beta.2
+
+Add the tuner’s M3U playlist and XMLTV guide to **Dashboard → Live TV** in Jellyfin. Plex and Jellyfin can share a stream. The lineup shows what’s on now and next, gaps in the guide, and which sources disagree. Antennarr can read account guides and import mixed or Base64-encoded source lists.
+
+Beta 2 requests up to eight days of listings and checks individual station schedules when coverage falls below three days. Callsign and regional matching found 659 of 667 preset stations in the four-catalogue test, up from 651. Busy providers and viewers joining an existing channel cause fewer interruptions to other tuners.
+
+The beta has one installer per desktop platform and a Linux amd64/ARM64 Docker image, `antennarr/antennarr:v1.2.0-beta.2`. **Back up your 1.1 data before upgrading** so you can restore it if you go back. [Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-macos-universal.dmg) · [Windows installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.0-beta.2/antennarr-v1.2.0-beta.2-windows-universal-setup.exe) · [Linux package scan and review](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.2/scripts/release-security-reviews.json) [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.2)
+
+# v1.2.0-beta.1
+
+The first 1.2 beta added shared Plex and Jellyfin playback, guide listings from subscriptions, and imports for MAC, Xtream, and direct-stream records in one list. MAC accounts need a subscriber playlist or supported login to supply channels. Try the beta on a copy of your 1.1 data and keep the original backup for rollback. [Runtime review](https://github.com/fxPPC/Antennarr/blob/v1.2.0-beta.1/scripts/release-security-reviews.json) [Full release notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0-beta.1)
+
 # v1.1.3
 
 Plex gets a decodable picture when a second viewer joins a channel. Joining an existing stream or reaching the tuner’s viewer limit also lets background roster checks continue. Opening a new upstream feed still gives playback priority.
@@ -34,7 +70,7 @@ This ARM64 preview added a first-run choice of New York or London, saved the sca
 
 # v1.1.0-alpha.7
 
-Output counted channels across all saved tuners in one query. Plex read the selected tuner’s lineup. Removing the last tuner kept administration available. Mac WebKit previews used a smaller entry page. The data stayed on schema 9. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha7)
+Output counted channels across all saved tuners in one query. Plex read the selected tuner’s lineup. Removing the last tuner kept administration available. Mac WebKit previews used a smaller entry page. The data stayed on schema 9. [Original development notes](https://github.com/fxPPC/Antennarr/blob/9f61b5977cd029da70ff619f2ae91494188e908c/docs/RELEASE-NOTES.md#v110-alpha7)
 
 # v1.1.0-alpha.6
 
@@ -42,7 +78,7 @@ Busy history writes kept playback failure counts. One query counted catalogue re
 
 # v1.1.0-alpha.5
 
-Missing or unrecognised provider authentication flags counted towards the account’s consecutive failure limit. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha5)
+Missing or unrecognised provider authentication flags counted towards the account’s consecutive failure limit. [Original development notes](https://github.com/fxPPC/Antennarr/blob/9f61b5977cd029da70ff619f2ae91494188e908c/docs/RELEASE-NOTES.md#v110-alpha5)
 
 # v1.1.0-alpha.4
 
@@ -58,7 +94,7 @@ This GitHub source preview added independent New York and London tuners, each wi
 
 # v1.1.0-alpha.1 — unreleased development foundation
 
-This unreleased milestone set out the multi-tuner and rollback plans. It included the 1.0.4 matching and playback fixes and tests for edited and disabled channels. Multi-tuner runtime support and the schema change came later. [Original development notes](https://github.com/fxPPC/Antennarr/blob/bcb3e575e3f01c4ec96b1c971905a15b34345cc1/docs/RELEASE-NOTES.md#v110-alpha1--unreleased-development-foundation)
+This unreleased milestone set out the multi-tuner and rollback plans. It included the 1.0.4 matching and playback fixes and tests for edited and disabled channels. Multi-tuner runtime support and the schema change came later. [Original development notes](https://github.com/fxPPC/Antennarr/blob/9f61b5977cd029da70ff619f2ae91494188e908c/docs/RELEASE-NOTES.md#v110-alpha1--unreleased-development-foundation)
 
 # v1.0.4
 
