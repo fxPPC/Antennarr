@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,37 +42,65 @@ func TestLivePresentationFaultPromotesDecodableStandby(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	allowStandby := make(chan struct{})
 	var fault atomic.Bool
 	var affected atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fixtureDir, fixture := primaryDir, "720"
-		switch r.URL.Path {
-		case "/primary":
-		case "/standby":
-			select {
-			case <-allowStandby:
-			case <-r.Context().Done():
-				return
-			}
-			fixtureDir, fixture = dir, "480"
-		default:
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "video/mp2t")
+	servePrimary := func(w http.ResponseWriter, r *http.Request) {
 		flusher := w.(http.Flusher)
 		frame := 0
-		_ = stream.FixtureRunner(binary, fixtureDir)(r.Context(), fixture, func(b []byte) {
-			if fixture == "720" && fault.Load() {
+		_ = stream.FixtureRunner(binary, primaryDir)(r.Context(), "720", func(b []byte) {
+			if fault.Load() {
 				affected.Add(int64(damagePresentationTimes(b, &frame)))
 			}
 			if _, err := w.Write(b); err == nil {
 				flusher.Flush()
 			}
 		})
+	}
+	tuner := startVideoRecoveryTuner(t, binary, dir, servePrimary, 65*time.Second)
+	tuner.keepHealthy(t, 11*time.Second)
+	fault.Store(true)
+	tuner.checkRecovery(t, 30*time.Second, 180, "video presentation timestamps repeatedly move backwards")
+	if affected.Load() < 3 {
+		t.Fatalf("changed only %d PTS fields", affected.Load())
+	}
+}
+
+type videoRecoveryTuner struct {
+	engine    *Engine
+	catalogue *clockCatalogue
+	binary    string
+	capture   bytes.Buffer
+	written   atomic.Int64
+	stop      context.CancelFunc
+	done      chan struct{}
+}
+
+// Both video fault tests run through the normal source gateway, shared tuner,
+// and FFmpeg output. The standby first opens after the primary is on air.
+func startVideoRecoveryTuner(t *testing.T, binary, dir string, servePrimary http.HandlerFunc, limit time.Duration) *videoRecoveryTuner {
+	t.Helper()
+	allowStandby := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp2t")
+		switch r.URL.Path {
+		case "/primary":
+			servePrimary(w, r)
+		case "/standby":
+			select {
+			case <-allowStandby:
+			case <-r.Context().Done():
+				return
+			}
+			_ = stream.FixtureRunner(binary, dir)(r.Context(), "480", func(b []byte) {
+				if _, err := w.Write(b); err == nil {
+					w.(http.Flusher).Flush()
+				}
+			})
+		default:
+			http.NotFound(w, r)
+		}
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	target, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +109,7 @@ func TestLivePresentationFaultPromotesDecodableStandby(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gateway.Close()
+	t.Cleanup(func() { gateway.Close() })
 	cat := &clockCatalogue{fixtureCatalogue: fixtureCatalogue{candidates: []catalog.Candidate{
 		{StreamID: 1, AccountID: 1, Limit: 1, URL: "http://fixture.example/primary"},
 		{StreamID: 2, AccountID: 2, Limit: 1, URL: "http://fixture.example/standby"},
@@ -91,66 +120,74 @@ func TestLivePresentationFaultPromotesDecodableStandby(t *testing.T) {
 		},
 		Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) },
 	}
-	ctx, stop := context.WithTimeout(context.Background(), 65*time.Second)
-	var capture bytes.Buffer
-	var written atomic.Int64
-	done := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	r := &videoRecoveryTuner{engine: engine, catalogue: cat, binary: binary, stop: cancel, done: make(chan struct{})}
 	go func() {
-		defer close(done)
-		_ = engine.Run(ctx, "presentation", func(b []byte) {
-			capture.Write(b)
-			written.Add(int64(len(b)))
-		})
+		defer close(r.done)
+		_ = engine.Run(ctx, "video-test", func(b []byte) { r.capture.Write(b); r.written.Add(int64(len(b))) })
 	}()
-	defer func() { stop(); <-done; engine.FlushMetrics(context.Background()) }()
-
-	wait := func(label string, timeout time.Duration, matches func(Status) bool) Status {
-		t.Helper()
-		deadline := time.Now().Add(timeout)
-		for time.Now().Before(deadline) {
-			rows := engine.Status()
-			if len(rows) == 1 && matches(rows[0]) {
-				return rows[0]
-			}
-			select {
-			case <-done:
-				t.Fatalf("tuner closed while waiting for %s", label)
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-		t.Fatalf("timed out waiting for %s; changed %d PTS fields; status %+v", label, affected.Load(), engine.Status())
-		return Status{}
-	}
-	wait("B-picture primary", 12*time.Second, func(s Status) bool { return s.Primary == 1 && written.Load() > 0 })
+	t.Cleanup(r.finish)
+	r.wait(t, "primary", 12*time.Second, func(s Status) bool { return s.Primary == 1 && r.written.Load() > 0 })
 	close(allowStandby)
-	wait("ready standby", 12*time.Second, func(s Status) bool { return s.Primary == 1 && s.Ghost == 2 })
-	healthyUntil := time.Now().Add(11 * time.Second)
-	wait("healthy reordered playback", 13*time.Second, func(s Status) bool {
-		if s.Primary != 1 || s.Ghost != 2 || s.Failovers != 0 || s.OutputRestarts != 0 {
-			t.Fatalf("valid B pictures disrupted playback: %+v", s)
-		}
-		return time.Now().After(healthyUntil)
-	})
+	r.wait(t, "ready standby", 12*time.Second, func(s Status) bool { return s.Primary == 1 && s.Ghost == 2 })
+	return r
+}
 
-	fault.Store(true)
-	wait("presentation-fault failover", 30*time.Second, func(s Status) bool { return s.Primary == 2 && s.Failovers == 1 })
-	atSwitch, promoted := written.Load(), time.Now()
-	recovered := wait("continuing standby pictures", 6*time.Second, func(s Status) bool {
-		return s.Primary == 2 && time.Since(promoted) > 2*time.Second && written.Load()-atSwitch >= 128<<10
+func (r *videoRecoveryTuner) finish() {
+	r.stop()
+	<-r.done
+	r.engine.FlushMetrics(context.Background())
+}
+
+func (r *videoRecoveryTuner) wait(t *testing.T, label string, limit time.Duration, matches func(Status) bool) Status {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		rows := r.engine.Status()
+		if len(rows) == 1 && matches(rows[0]) {
+			return rows[0]
+		}
+		select {
+		case <-r.done:
+			t.Fatalf("tuner closed while waiting for %s", label)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	t.Fatalf("timed out waiting for %s; status %+v", label, r.engine.Status())
+	return Status{}
+}
+
+func (r *videoRecoveryTuner) keepHealthy(t *testing.T, duration time.Duration) {
+	t.Helper()
+	until := time.Now().Add(duration)
+	r.wait(t, "healthy primary playback", duration+2*time.Second, func(s Status) bool {
+		if s.Primary != 1 || s.Ghost != 2 || s.Failovers != 0 || s.OutputRestarts != 0 {
+			t.Fatalf("healthy primary or isolated fault disrupted playback: %+v", s)
+		}
+		return time.Now().After(until)
 	})
-	if affected.Load() < 3 || recovered.OutputRestarts != 0 || recovered.Failovers != 1 {
-		t.Fatalf("wrong recovery state after %d damaged timestamps: %+v", affected.Load(), recovered)
+}
+
+func (r *videoRecoveryTuner) checkRecovery(t *testing.T, limit time.Duration, height int, reason string) ([]byte, int) {
+	t.Helper()
+	r.wait(t, "source failover", limit, func(s Status) bool { return s.Primary == 2 && s.Failovers == 1 })
+	switchBytes, promoted := r.written.Load(), time.Now()
+	recovered := r.wait(t, "continuing standby", 6*time.Second, func(s Status) bool {
+		return s.Primary == 2 && time.Since(promoted) > 3*time.Second && r.written.Load()-switchBytes >= 128<<10
+	})
+	if recovered.OutputRestarts != 0 || recovered.Failovers != 1 {
+		t.Fatalf("wrong recovery state: %+v", recovered)
 	}
-	stop()
-	<-done
-	engine.FlushMetrics(context.Background())
-	if cat.rejected.Load() != 1 || len(cat.strikes) != 1 {
-		t.Fatalf("wrong source rejection: id=%d strikes=%d", cat.rejected.Load(), len(cat.strikes))
+	r.finish()
+	if r.catalogue.rejected.Load() != 1 || len(r.catalogue.strikes) != 1 {
+		t.Fatalf("wrong source rejection: id=%d strikes=%d", r.catalogue.rejected.Load(), len(r.catalogue.strikes))
 	}
-	if result := <-cat.strikes; result.Reason != "video presentation timestamps repeatedly move backwards" || result.Stalls != 0 {
+	if result := <-r.catalogue.strikes; result.Reason != reason || result.Stalls != 0 {
 		t.Fatalf("wrong failure classification: %+v", result)
 	}
-	assertPresentationRecovery(t, media.ProbeBinary(binary), capture.Bytes())
+	b := r.capture.Bytes()
+	firstStandbyKey := assertPresentationRecovery(t, media.ProbeBinary(r.binary), b, height)
+	return b, firstStandbyKey
 }
 
 // All payload, DTS, and audio bytes stay intact. Setting bit 14 in an explicit
@@ -179,12 +216,12 @@ func damagePresentationTimes(data []byte, frame *int) int {
 	return changed
 }
 
-func assertPresentationRecovery(t *testing.T, probe string, data []byte) {
+func assertPresentationRecovery(t *testing.T, probe string, data []byte, primaryHeight int) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, probe, "-v", "error", "-threads", "1",
-		"-show_frames", "-show_entries", "frame=media_type,height,pts,nb_samples:frame_side_data=", "-of", "json", "-f", "mpegts", "-i", "pipe:0")
+		"-show_frames", "-show_entries", "frame=media_type,height,pts,nb_samples,key_frame,pkt_pos:frame_side_data=", "-of", "json", "-f", "mpegts", "-i", "pipe:0")
 	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.Output()
 	if err != nil {
@@ -192,15 +229,18 @@ func assertPresentationRecovery(t *testing.T, probe string, data []byte) {
 	}
 	var result struct {
 		Frames []struct {
-			Kind    string `json:"media_type"`
-			Height  int
-			PTS     *int64
-			Samples int `json:"nb_samples"`
+			Kind     string `json:"media_type"`
+			Height   int
+			PTS      *int64
+			Samples  int    `json:"nb_samples"`
+			Key      int    `json:"key_frame"`
+			Position string `json:"pkt_pos"`
 		}
 	}
 	if err := json.Unmarshal(out, &result); err != nil {
 		t.Fatal(err)
 	}
+	firstStandbyKey := -1
 	var primary, standby, audio int
 	var peakPrimary, firstStandby, lastVideo, lastAudio, audioDuration int64
 	for _, frame := range result.Frames {
@@ -212,7 +252,7 @@ func assertPresentationRecovery(t *testing.T, probe string, data []byte) {
 		}
 		stamp := *frame.PTS
 		switch frame.Height {
-		case 180:
+		case primaryHeight:
 			if standby != 0 {
 				t.Fatal("retired primary reappeared")
 			}
@@ -221,6 +261,11 @@ func assertPresentationRecovery(t *testing.T, probe string, data []byte) {
 			}
 			primary++
 		case 480:
+			if frame.Key == 1 && firstStandbyKey < 0 {
+				if pos, err := strconv.Atoi(frame.Position); err == nil && pos >= 0 && pos%188 == 0 && pos+188 <= len(data) {
+					firstStandbyKey = pos
+				}
+			}
 			if standby == 0 {
 				firstStandby = stamp
 				lastVideo = peakPrimary
@@ -249,4 +294,8 @@ func assertPresentationRecovery(t *testing.T, probe string, data []byte) {
 	if primary < 60 || standby < 15 || audio < 20 {
 		t.Fatalf("insufficient decoded primary video / standby video / standby audio frames: %d/%d/%d", primary, standby, audio)
 	}
+	if firstStandbyKey < 0 {
+		t.Fatal("missing byte offset for decoded standby key picture")
+	}
+	return firstStandbyKey
 }
