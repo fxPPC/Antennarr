@@ -66,6 +66,57 @@ func checkCapacity(t *testing.T, s *Store, id int64, count int, state string) {
 	}
 }
 
+func TestProviderOccupancyPreservesLocalSchedulingCapacity(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	channel, err := s.SaveChannel(Channel{Number: "52", Name: "CNN", Region: "US", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := capacityFixture(t, s)
+	now := time.Now()
+	for index, tc := range []struct {
+		name                              string
+		limit, reported, owned, available int
+		known                             bool
+		outcome                           AccountAccess
+		strikes                           int
+	}{
+		{"below local cap", 4, 2, 0, 2, true, AccessFree, 0},
+		{"at local cap", 20, 19, 0, 1, true, AccessFree, 0},
+		{"above cap with few external connections", 40, 5, 0, 20, true, AccessFree, 0},
+		{"above cap with many external connections", 40, 25, 0, 15, true, AccessFree, 0},
+		{"partial occupancy information leaves the budget intact", 1, 0, 0, 15, false, AccessUnknown, 0},
+		{"local reservations are not external occupancy", 40, 26, 1, 15, true, AccessFree, 0},
+		{"local reservation uses the last provider slot", 40, 40, 1, 1, true, AccessLocal, 0},
+		{"all provider slots are used externally", 40, 40, 0, 0, true, AccessFull, 1},
+		{"provider reports over capacity", 40, 42, 0, 0, true, AccessFull, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			when := now.Add(time.Duration(index) * time.Second)
+			outcome, err := s.observeAccountAccessAt(id, tc.limit, 0, tc.reported, tc.owned, tc.known, when, when)
+			if err != nil || outcome != tc.outcome {
+				t.Fatalf("access outcome: %s, %v; want %s", outcome, err, tc.outcome)
+			}
+			var strikes int
+			if err = s.DB.QueryRow("SELECT capacity_strikes FROM accounts WHERE id=?", id).Scan(&strikes); err != nil || strikes != tc.strikes {
+				t.Fatalf("capacity strikes: %d, %v; want %d", strikes, err, tc.strikes)
+			}
+			candidates, err := s.Candidates(channel, false)
+			if err != nil || len(candidates) != 1 || candidates[0].Limit != tc.available {
+				t.Fatalf("playback candidates: %+v, %v; want one with limit %d", candidates, err, tc.available)
+			}
+			queued, err := s.QueueCandidates(channel, 1)
+			if err != nil || tc.available == 0 && len(queued) != 0 || tc.available > 0 && (len(queued) != 1 || queued[0].Limit != tc.available) {
+				t.Fatalf("roster candidates: %+v, %v; want limit %d", queued, err, tc.available)
+			}
+		})
+	}
+}
+
 func TestCapacityStrikeTimingPersistsAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenWithDefaults(dir)
