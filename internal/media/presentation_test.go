@@ -9,6 +9,13 @@ import (
 	"testing"
 )
 
+// PresentationRewinds performs a bounded check when the live decoder is free.
+// An incomplete picture group, cancellation, or timeout is inconclusive.
+func PresentationRewinds(ctx context.Context, binary string, sample []byte) bool {
+	check := TryLivePresentationCheck()
+	return check != nil && check(ctx, binary, sample)
+}
+
 func TestDecodedPresentationRequiresRepeatedInteriorRewinds(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -116,16 +123,45 @@ func TestPresentationConfirmationIsBounded(t *testing.T) {
 	if PresentationRewinds(context.Background(), "ffmpeg", make([]byte, (4<<20)+1)) {
 		t.Fatal("oversized sample produced a verdict")
 	}
-	for i := 0; i < cap(presentationSlots); i++ {
-		presentationSlots <- struct{}{}
+	// Saturated admission never starves live playback. A reserved live check
+	// still excludes another live worker and returns its slot on cancellation.
+	admissionPresentationSlot <- struct{}{}
+	defer func() { <-admissionPresentationSlot }()
+	check := TryLivePresentationCheck()
+	if check == nil {
+		t.Fatal("admission occupied the reserved live decoder")
 	}
-	defer func() {
-		for i := 0; i < cap(presentationSlots); i++ {
-			<-presentationSlots
+	if queued := TryLivePresentationCheck(); queued != nil {
+		t.Fatal("two live checks acquired one decoder")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if check(ctx, "/nonexistent/ffmpeg", make([]byte, 188)) {
+		t.Fatal("cancelled live check produced a verdict")
+	}
+	if next := TryLivePresentationCheck(); next == nil {
+		t.Fatal("cancelled check held the live decoder")
+	} else {
+		next(ctx, "", nil)
+	}
+}
+
+func TestDecodedPresentationNeedsPicturesAfterThirdRewind(t *testing.T) {
+	var frames []sampledFrame
+	for i := 0; i < 24; i++ {
+		stamp := int64(i * 3000)
+		if i == 6 || i == 12 || i == 20 {
+			stamp += 18000
 		}
-	}()
-	// The missing binary must never be invoked while the shared slots are occupied.
-	if PresentationRewinds(context.Background(), "/nonexistent/ffmpeg", make([]byte, 188)) {
-		t.Fatal("busy confirmation produced a verdict")
+		frames = append(frames, sampledFrame{Kind: "video", PTS: &stamp})
+	}
+	frames[0].Key = 1
+	// Frame 21 carries the third backwards step. A decoder can emit its last
+	// two pictures while flushing an incomplete sample.
+	if decodedRewinds(frames[:22]) || decodedRewinds(frames[:23]) {
+		t.Fatal("a rewind in the decoder's trailing two pictures was accepted")
+	}
+	if !decodedRewinds(frames) {
+		t.Fatal("the sustained rewind was missed once later pictures confirmed it")
 	}
 }

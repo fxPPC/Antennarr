@@ -22,6 +22,8 @@ type Analyzer struct {
 	mu                   sync.Mutex
 	s                    Stats
 	videoPTS, audioPTS   uint64
+	videoDTS             uint64
+	presentationHints    livePresentationHints
 	haveV, haveA         bool
 	videoRate, audioRate rateWindow
 	audioCadence         audioCadence
@@ -62,6 +64,7 @@ func (a *Analyzer) pushAt(b []byte, now time.Time) error {
 				if pid == 256 {
 					a.videoRate = rateWindow{}
 					a.haveV = false
+					a.presentationHints = livePresentationHints{}
 				} else {
 					a.audioRate, a.audioCadence = rateWindow{}, audioCadence{}
 				}
@@ -88,10 +91,11 @@ func (a *Analyzer) pushAt(b []byte, now time.Time) error {
 			a.s.ClockIssue = a.observeRate(pid, pes, stamp, now)
 		}
 		if pid == 256 && (!a.haveV || stamp != a.videoPTS) {
-			if a.haveV && suspectPacketOrder(stamp, a.videoPTS) {
+			dts := decodeTimestamp(pes)
+			if a.haveV && a.presentationHints.observe(stamp, a.videoPTS, clockDelta(dts, a.videoDTS), now) {
 				a.s.VideoReorders++
 			}
-			a.videoPTS = stamp
+			a.videoPTS, a.videoDTS = stamp, dts
 			a.haveV = true
 			a.s.VideoChanges++
 			a.s.LastVideo = now

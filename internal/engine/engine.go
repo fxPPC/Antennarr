@@ -48,8 +48,6 @@ type Engine struct {
 	Preempt      func()
 	mu           sync.Mutex
 	live         map[string]Status
-
-	presentationBusy atomic.Bool
 }
 type Status struct {
 	FirstOutputMS    int64  `json:"first_output_ms"`
@@ -824,7 +822,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					f.stalls = f.stalls[1:]
 				}
 				f.buffer(ev.data)
-				e.checkPresentation(f, now, &wg, send)
+				e.checkPresentation(f, now, &wg, events)
 				if primary == f && mux != nil && preferIDRUntil.IsZero() {
 					if !sendOutput(f, ev.data) {
 						outputFailed("Output queue or process stopped")
