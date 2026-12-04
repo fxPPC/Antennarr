@@ -102,6 +102,8 @@ export async function init() {
   help($('#channel-form').elements.station.parentElement, 'Optional exact station ID, such as WNBC. Both primary and backup sources must identify it in their name or guide ID. Generic network labels are insufficient; fewer feeds may qualify. Match the station to the guide selected in Plex.', 'Required station ID');
   $('#output-profile').onchange = event => selectProfile(event.target.value, true);
   const f = $('#output-settings');
+  $('#playback-controls').append($('#global-playback'));
+  $('#global-playback').open = true;
   f.before(el('p','Roster checks run continuously in passes. Once each eligible stream has had a turn, the next pass begins. Provider pacing and playback priority still apply.'));
   f.replaceChildren();
   const keys = ['roster_target', 'startup_race', 'max_outgoing_streams', 'global_connections', 'provider_connections'];
@@ -268,12 +270,30 @@ async function renderProfiles(scope,current) {
   $('#tuners-intro').hidden = !!requested || !!coverage;
   $('#tuner-capacity').hidden = !!requested || !!coverage;
   $('#tuners-back').hidden = !requested && !coverage;
-  $('#output-settings').closest('details').hidden = !!requested || !!coverage;
+  $('#global-playback').hidden = false;
   $('#add-tuners').hidden = !!requested || !!coverage;
   $('#output-search').hidden = !!active;
   $('#output-search a').href = channelURL(requested,{coverage});
   const directory = $('#tuner-directory');
   directory.replaceChildren();
+  if (active) {
+    const bar = el('div', undefined, 'workspace-strip');
+    const label = el('label','Switch tuner');
+    const switcher = el('select');
+    switcher.append(...profiles.map(profile => Object.assign(el('option',profile.name), {value:profile.id})));
+    switcher.value = active.id;
+    switcher.onchange = () => { location.hash = channelURL(switcher.value,{tab:routeParams().get('tab')}); };
+    label.append(switcher);
+    bar.append(label);
+    const tabs = el('nav',undefined,'page-tabs');
+    tabs.setAttribute('aria-label','Tuner views');
+    for (const [id,title] of [['lineup','Lineup'],['guide','Guide'],['settings','Tuner settings']]) {
+      const item = navLink(title,channelURL(active.id,{tab:id}));
+      item.dataset.tunerTab = id;
+      tabs.append(item);
+    }
+    directory.append(bar,tabs);
+  }
   if (!requested && !coverage && !searching) {
     for (const p of profiles) {
       const link = navLink('',channelURL(p.id),'market-link');
@@ -390,7 +410,7 @@ async function renderProfiles(scope,current) {
     }
     const legend = el('div',undefined,'lineup-legend');
     legend.setAttribute('aria-hidden','true');
-    for (const title of ['Channel','Now / next','Feeds / backup','Guide coverage']) legend.append(el('span',title));
+    for (const title of ['Channel','Now / next','Sources','Guide coverage']) legend.append(el('span',title));
     list.append(legend);
     for (const channel of ownChannels) {
       const card = channelCard(channel, rosterByChannel.get(channel.id), tuner);
@@ -421,7 +441,12 @@ async function renderProfiles(scope,current) {
     });
     remove.className = 'danger';
     settings.append(remove);
-    tuner.append(guideSettings(profile,()=>refresh(true)),settings);
+    const stationSettings = guideSettings(profile,()=>refresh(true));
+    tuner.append(stationSettings,settings);
+    stationSettings.dataset.tunerView = 'guide';
+    settings.dataset.tunerView = 'settings';
+    controls.dataset.tunerView = 'lineup';
+    for (const row of tuner.querySelectorAll('.channel-filters,.tuner-channels')) row.dataset.tunerView = 'channels';
     profileCards.set(profile.id, tuner);
     root.append(tuner);
   }
@@ -527,7 +552,10 @@ function channelCard(ch, r, parent) {
           await loadChannels()
         }
       }));
-      card.append(guideInspector(ch,()=>refresh(true)),controls);
+      const liveSummary = el('div', undefined, 'roster-live');
+      liveSummary.dataset.rosterLive = ch.id;
+      paintLiveRoles(liveSummary, liveByChannel.get(ch.id));
+      card.append(liveSummary,guideInspector(ch,()=>refresh(true)),controls);
       const custom = el('details');
       custom.append(el('summary', 'Channel policy overrides'));
       const f = el('form', undefined, 'settings-grid'),
@@ -635,13 +663,25 @@ export async function refresh(forceGuide = false) {
     paintRoster(row.card.querySelector('[data-channel-count]'),r);
     paintChannelGuide(row.cells,guideByChannel.get(id));
     row.standby.textContent = standbyLabel(r,liveByChannel.get(id));
+    const roles = row.card.querySelector('[data-roster-live]');
+    if (roles) paintLiveRoles(roles, liveByChannel.get(id));
   }
   if (view().coverage || routeParams().get('q') || routeParams().get('health')) await filterChannels();
 }
 
+function paintLiveRoles(root, live) {
+  const content = [live?.primary && 'Primary account #' + live.primary,
+    live?.ghost && 'Backup account #' + live.ghost].filter(Boolean).join(' · ');
+  if (root.dataset.roles === content) return;
+  root.dataset.roles = content;
+  root.replaceChildren(...(content ? [linkedText(content)] : []));
+  root.hidden = !content;
+}
+
 function paintRoster(node, roster) {
   const n = roster?.count || 0;
-  node.textContent = n + (n === 1 ? ' feed' : ' feeds');
+  node.classList.add('roster-fraction');
+  node.textContent = roster ? n + '/' + roster.policy.target : '—';
   node.title = roster ? n + '/' + roster.policy.target + ' verified across ' + roster.providers
     + ' providers · ' + (roster.last_verified ? 'last checked ' + date(roster.last_verified) : 'awaiting verification')
     : 'No verified feeds';
@@ -652,6 +692,16 @@ export async function route() {
   const scope = view(), key = tunerViewKey(scope), tuner = scope.tuner;
   if (viewKey !== key || loadingProfiles) await loadChannels();
   if (tunerViewKey() !== key) return;
+  const tab = routeParams().get('tab') || 'lineup';
+  for (const item of document.querySelectorAll('[data-tuner-tab]')) {
+    item.setAttribute('aria-current', item.dataset.tunerTab === tab ? 'page' : 'false');
+  }
+  for (const node of document.querySelectorAll('[data-tuner-view]')) {
+    const section = node.dataset.tunerView;
+    node.hidden = !!tuner && section !== tab && !(section === 'channels' && (tab === 'lineup' || tab === 'guide'));
+    if ((tab === 'guide' || tab === 'settings') && section === tab) node.open = true;
+  }
+  $('#output-profile-tools').hidden = !tuner || tab !== 'lineup';
   await filterChannels();
   if (tuner && routeParams().has('connect')) {
     const client = routeParams().get('connect') === 'jellyfin' ? 'jellyfin' : 'plex';
@@ -660,6 +710,11 @@ export async function route() {
   }
   if(routeParams().has('add')) { $('#add-tuners').open=true; $('#add-tuners').scrollIntoView(); }
 
+  const selected = channelCards.get(routeParams().get('channel'));
+  if (selected && selected.ch.profile_id === tuner) {
+    selected.card.open = true;
+    selected.card.scrollIntoView({block:'nearest'});
+  }
   const row=channelCards.get(routeParams().get('edit'));
   if(row && row.ch.profile_id===tuner && $('#channel-form').elements.id.value!==row.ch.id){
     row.card.open=true;

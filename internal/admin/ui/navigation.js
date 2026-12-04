@@ -10,7 +10,7 @@ export function pageURL(page, values = {}) {
 }
 export function idLink(kind, id) {
   const a = el('a', `${kind} #${id}`, 'id-link');
-  a.href = pageURL(kind === 'account' ? 'input' : 'output', { q: `${kind}:${id}` });
+  a.href = kind === 'account' ? pageURL('input',{account:id}) : pageURL('output',{q:'stream:' + id});
   return a;
 }
 // Construct text nodes and links, never HTML from provider names or event text.

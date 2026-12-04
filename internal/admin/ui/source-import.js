@@ -28,7 +28,7 @@ export function bindImport() {
       $('#import-result').textContent = submitError;
     } finally {
       submitting = false;
-      submit.disabled = lastState === 'running';
+      submit.disabled = lastState === 'running' || lastState === 'queued';
     }
   };
 }
@@ -36,13 +36,14 @@ export function bindImport() {
 export function showImport(job) {
   const id = job.job_id || 0;
   // A status poll started before submission can return after the new job.
-  if (id < lastJob || (id === lastJob && lastState && lastState !== 'running' && job.state === 'running')) return;
+  if (id < lastJob || (id === lastJob && lastState && !['queued','running'].includes(lastState) && ['queued','running'].includes(job.state))) return;
   if (id > lastJob) submitError = '';
   lastJob = id;
   lastState = job.state;
   const form = $('#import-form');
-  form.querySelector('button[type=submit]').disabled = submitting || job.state === 'running';
+  form.querySelector('button[type=submit]').disabled = submitting || job.state === 'running' || job.state === 'queued';
   let message = job.summary || '';
+  if (job.state === 'queued') message = 'Import queued.';
   if (job.state === 'running') message = 'Reading your list in the background…';
   if (job.state === 'imported') {
     message = 'Import complete · ' + job.processed + (job.processed === 1 ? ' entry processed.' : ' entries processed.');
@@ -64,4 +65,8 @@ export function showImport(job) {
   }
   const result = $('#import-result');
   if (result.textContent !== (submitError || message)) result.textContent = submitError || message;
+}
+
+export async function refreshImport() {
+  showImport(await api(submittedJob ? '/api/input/import/' + submittedJob : '/api/input/import'));
 }

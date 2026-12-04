@@ -11,6 +11,10 @@ import * as input from './ui/input.js';
 import * as output from './ui/output.js';
 import * as status from './ui/status.js';
 import * as setup from './ui/setup.js';
+import * as overview from './ui/overview.js';
+import * as activity from './ui/activity.js';
+import * as strikes from './ui/strikes.js';
+import {bindAppearance, tabs} from './ui/workspace.js';
 import {bindImport} from './ui/source-import.js';
 import {listenerLabels, slotHelp} from './ui/listeners.js';
 import {routeParams} from './ui/navigation.js';
@@ -33,6 +37,8 @@ for (const [selector, text, name] of staticHelp) {
 help($('#live-streams').previousElementSibling, 'Outgoing viewers share one channel pipeline when they watch the same channel. Each active channel maintains a primary feed and a continuously receiving hot backup when sources are available.', 'Outgoing streams');
 help($('#current-work').previousElementSibling, 'Live startup, backup replacement, imports, and background checks appear here while running. Background checks yield to playback.', 'Working on');
 help($('#upcoming-title'), 'The next work depends on roster vacancies, continuous check passes, and provider pacing. Routine checks pause during playback; optional replenishment serves playing channels only.', 'Up next');
+bindAppearance();
+overview.bind();
 bindImport();
 setup.bind(output.invalidateProfiles);
 async function refreshPorts() {
@@ -48,6 +54,7 @@ let adminLoaded = false;
 const admin = {
   init: async () => {
     if (adminLoaded) return;
+    await strikes.init();
     const ls=await api('/api/settings');const lf=$('#logging-settings');lf.elements.logging_level.value=ls.logging_level;
     help(lf,'None suppresses application logs. Normal logs warnings and errors only. Debug includes source IDs, check results, and recovery diagnostics. Credentials and stream URLs remain hidden.','Application logging');
     lf.onchange=async()=>{try{await api('/api/settings','POST',{logging_level:lf.elements.logging_level.value});$('#logging-result').textContent='Saved.'}catch(e){notice(e.message)}};
@@ -56,15 +63,25 @@ const admin = {
     adminLoaded = true
   },
   route: async () => {
-    if (routeParams().has('ports')) {
+    tabs('#admin .page-tabs');
+    const route = routeParams();
+    const view = route.has('ports') ? 'network' : route.get('view');
+    for (const [id, active] of Object.entries({
+      'strike-settings': !view, 'scan-controls': view === 'scanning',
+      'playback-controls': view === 'playback', 'network-controls': view === 'network',
+      'maintenance-controls': view === 'maintenance', 'recovery-controls': view === 'maintenance'
+    })) $('#' + id).hidden = !active;
+    if (view === 'scanning') await initialise('input');
+    if (view === 'playback') await initialise('output');
+    if (view === 'network') {
       const panel = $('#network-ports');
       panel.open = true;
-      panel.scrollIntoView({block:'nearest'});
+      await refreshPorts();
     }
   },
   refresh: async () => {
-    if ($('#network-ports').open) await refreshPorts();
-    if(!$('#system-info').open)return;
+    if ($('#network-ports').open && !$('#network-controls').hidden) await refreshPorts();
+    if(!$('#system-info').open || $('#recovery-controls').hidden)return;
     const v=await api('/api/system');const root=$('#system-info-content');root.replaceChildren();
     const line=(label,value)=>{const p=document.createElement('p');p.textContent=label+': '+value;root.append(p)};
     line('Operating system',v.uname||'Unavailable');line('Go',v.go);line('Available CPU threads',v.cpus);line('Application uptime',Math.floor(v.uptime_seconds/60)+' minutes');line('Disk free', (v.disk_free_bytes/1e9).toFixed(2)+' GB of '+(v.disk_total_bytes/1e9).toFixed(2)+' GB');
@@ -75,6 +92,8 @@ const pages = {
   status,
   input,
   output,
+  activity,
+  autofeed: {init: async () => {}, refresh: async () => {}},
   admin
 };
 let current = '',
@@ -97,17 +116,18 @@ async function navigate() {
     sources: 'input',
     channels: 'output',
     overview: 'status',
-    activity: 'status',
     settings: 'admin',
     administration: 'admin'
   };
   let key = location.hash.slice(1).split('?')[0] || 'status';
   key = aliases[key] || key;
   if (!pages[key]) key = 'status';
+  if (key === 'status') overview.enter();
+  else overview.leave();
   current = key;
   setup.visit(key);
   for (const name of Object.keys(pages)) $('#' + name).hidden = name !== key;
-  for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', a.hash === '#' + key ? 'page' : 'false');
+  for (const a of document.querySelectorAll('.masthead nav a')) a.setAttribute('aria-current', a.hash === '#' + (key === 'autofeed' ? 'input' : key) ? 'page' : 'false');
   try {
     await initialise(key);
     if (generation !== navigation) return;
