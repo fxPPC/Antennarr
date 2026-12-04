@@ -9,6 +9,7 @@ import (
 )
 
 type Item struct {
+	RetryAtMS   int64  `json:"retry_at_ms,omitempty"`
 	FailureKind string `json:"failure_kind,omitempty"`
 	Phase       string `json:"phase,omitempty"`
 	HTTPStatus  int    `json:"http_status,omitempty"`
@@ -81,6 +82,19 @@ func (j *Job) Detail(phase, kind string, status int) {
 		t.active[j.id] = v
 	}
 }
+func (j *Job) RetryAt(at int64) {
+	if at <= 0 || j == nil || j.tracker == nil {
+		return
+	}
+	t := j.tracker
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if v, ok := t.active[j.id]; ok {
+		v.RetryAtMS = at
+		t.active[j.id] = v
+	}
+}
+
 func (j *Job) Finish(outcome string) {
 	if j.tracker == nil {
 		return
@@ -107,6 +121,9 @@ func (j *Job) Finish(outcome string) {
 	// Frequent probes/cooldowns stay at DEBUG; manual imports are INFO. Recovery events are logged by the asynchronous
 	// catalogue writer, keeping normal stdout writes off the media event loop.
 	attrs := []any{"task", v.Kind, "outcome", outcome, "account_id", v.AccountID, "stream_id", v.StreamID, "duration_seconds", v.Finished - v.Started, "duration_ms", time.Since(j.started).Milliseconds(), "failure_kind", v.FailureKind, "phase", v.Phase, "http_status", v.HTTPStatus}
+	if v.RetryAtMS > 0 {
+		attrs = append(attrs, "retry_at_ms", v.RetryAtMS)
+	}
 	if outcome == "timeout" {
 		slog.Warn("task timed out", attrs...)
 	} else if v.Kind == "manual_import" {

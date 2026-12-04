@@ -312,3 +312,58 @@ func TestFullAccountDiscoveryWaitsBeforeRetry(t *testing.T) {
 		t.Fatal("legacy full account did not return", err)
 	}
 }
+
+func TestDeferredStreamCanStillTuneAndResumesChecksAtDeadline(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ch, err := s.SaveChannel(Channel{Number: "1", Name: "Fixture", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := ingest.FromURL("https://provider.example/one.ts", "Fixture", "")
+	if _, err = s.Import([]ingest.Entry{entry}, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := s.QueueCandidates(ch, 1)
+	if err != nil || len(pool) != 1 {
+		t.Fatal(pool, err)
+	}
+	id := pool[0].StreamID
+	now := time.Now().Unix()
+	until := (now+60)*1000 + 125
+	if err := s.DeferStreamProbe(id, until); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeferStreamProbe(id, until-5000); err != nil {
+		t.Fatal(err)
+	}
+	pool, err = s.QueueCandidates(ch, 1)
+	if err != nil || len(pool) != 0 {
+		t.Fatal("background audition ignored wait", pool, err)
+	}
+	pool, err = s.PlaybackFallbacks(ch, 1)
+	if err != nil || len(pool) != 1 || pool[0].StreamID != id {
+		t.Fatal("live fallback lost", pool, err)
+	}
+	s.EnableRosters(RosterPolicy{2, "stability", 5})
+	if err = s.Record(id, Result{Success: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.EnsureRosterPass(now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.NextRosterCheck(now); err != sql.ErrNoRows {
+		t.Fatal("pass ignored wait", err)
+	}
+	at, err := s.NextRosterCheckAt(now)
+	if err != nil || at != now+61 {
+		t.Fatal("wrong retry time", at, err)
+	}
+	c, _, err := s.NextRosterCheck(at)
+	if err != nil || c.StreamID != id {
+		t.Fatal("eligible stream did not return", c, err)
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"antennarr/internal/stream"
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +62,12 @@ func testAudioSwitches(t *testing.T, corruptAudio, preserveHeaders bool) {
 	recorder.Stdout = linkW
 	recorder.Stderr = &recorderLog
 	player.Stdin = linkR
-	player.Stdout = io.Discard
+	archive, e := os.CreateTemp(t.TempDir(), "plex-*.mp4")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer archive.Close()
+	player.Stdout = archive
 	player.Stderr = &playerLog
 	input, e := recorder.StdinPipe()
 	if e != nil {
@@ -88,6 +92,7 @@ func testAudioSwitches(t *testing.T, corruptAudio, preserveHeaders bool) {
 	firstReady := make(chan struct{})
 	var writeFailed atomic.Bool
 	var delivered atomic.Int64
+	var firstPacket, lastPacket time.Time
 	eng := &Engine{Catalogue: cat, Budget: budget.New(10, 5), Binary: binary, Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) }}
 	eng.Copy = func(parent context.Context, raw string, emit func([]byte)) error {
 		id, _ := strconv.Atoi(raw)
@@ -152,6 +157,10 @@ func testAudioSwitches(t *testing.T, corruptAudio, preserveHeaders bool) {
 	done := make(chan error, 1)
 	go func() {
 		done <- eng.Run(engineCtx, "audio-switch", func(b []byte) {
+			lastPacket = time.Now()
+			if firstPacket.IsZero() {
+				firstPacket = lastPacket
+			}
 			if _, e := input.Write(b); e != nil {
 				writeFailed.Store(true)
 			} else {
@@ -206,10 +215,25 @@ func testAudioSwitches(t *testing.T, corruptAudio, preserveHeaders bool) {
 	if delivered.Load() < 100000 || writeFailed.Load() || recorderErr != nil || playerErr != nil {
 		t.Fatalf("Plex copy pipeline ended: recorder=%v player=%v writeFailed=%v bytes=%d\n%s", recorderErr, playerErr, writeFailed.Load(), delivered.Load(), logs)
 	}
-	for _, bad := range []string{"not in ADTS", "Error parsing ADTS", "Error applying bitstream", "Error muxing", "Malformed AAC"} {
+	for _, bad := range []string{"not in ADTS", "Error parsing ADTS", "Error applying bitstream", "Error muxing", "Malformed AAC", "timestamp discontinuity", "out of order", "PES packet size mismatch"} {
 		if strings.Contains(logs, bad) {
 			t.Fatalf("audio handover broke packaging: %s", logs)
 		}
 	}
+	probe, e := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", archive.Name()).Output()
+	if e != nil {
+		t.Fatal(e)
+	}
+	duration, e := strconv.ParseFloat(strings.TrimSpace(string(probe)), 64)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wall := lastPacket.Sub(firstPacket)
+	// The tuner allows one 500 ms opening burst. Four encoder replacements
+	// must not each add another burst to the recorded programme.
+	if duration > wall.Seconds()+1 {
+		t.Fatalf("mixed-codec recording advanced %.3f seconds in %v", duration, wall)
+	}
+	t.Logf("recorded %.3f media seconds over %v", duration, wall)
 	t.Logf("four alternating AAC/Dolby failovers, fixed AAC output, shared continuous recorder/player pipes; %d bytes", delivered.Load())
 }

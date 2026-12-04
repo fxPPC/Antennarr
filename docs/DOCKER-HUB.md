@@ -1,21 +1,23 @@
 # Antennarr
 
-Give each city its own lineup in Plex Live TV & DVR. Antennarr takes your authorised Xtream account lists, matches streams to local channels, and tests primary and backup feeds. Plex supplies the programme guide and handles recordings.
-
-## Run stable 1.1.3
+Use the supported 1.2 series for new Linux amd64 or ARM64 installations. It supports Plex Live TV & DVR and Jellyfin Live TV. [Docker installation](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [Mac and Windows downloads](https://github.com/fxPPC/Antennarr/releases/latest)
 
 ```sh
-docker pull antennarr/antennarr:latest
+docker pull antennarr/antennarr:1.2
 ```
 
-The Linux image supports amd64 and ARM64. Use `latest` for the newest stable release, `1.1` to follow the 1.1 series, or `v1.1.3` to pin this version. Docker is the best-supported platform.
+The `latest` tag follows the newest stable release. To move an existing 1.1 installation to 1.2, take a full backup first. [Upgrade to 1.2](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade)
 
-This patch fixes playback when a second viewer joins a channel, improves station matching, and restores the seven-port setup when Plex shares a Docker network.
+## Existing 1.1 installations
 
-Start the container, open the web UI, and follow the first-run wizard. Choose from 20 editable city presets and import your authorised sources. The wizard gives you the tuner address and guide location to enter in Plex. The default port range supports six tuners, each with its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/INSTALL.md) · [Cities and Plex guides](https://github.com/fxPPC/Antennarr/blob/v1.1.3/docs/MULTI-TUNER.md)
+Version 1.1.4 is the final patch for the deprecated 1.1 series. Existing installations can use `1.1` or pin `v1.1.4`.
+
+This patch keeps DVR recordings in real time when source clocks drift, fixes H.264 and audio codec handoffs, and verifies reserve streams from a second provider when available.
+
+Start the container, open the web UI, and follow the first-run wizard. Choose from 20 editable city presets and import your authorised sources. The wizard gives you the tuner address and guide location to enter in Plex. The default port range supports six tuners, each with its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/v1.1.4/docs/INSTALL.md) · [Cities and Plex guides](https://github.com/fxPPC/Antennarr/blob/v1.1.4/docs/MULTI-TUNER.md)
 
 **Upgrading from 1.0?** Download a full backup under **Admin → Backup & restore**. Keep your appdata mount, ports, network, and Plex addresses when replacing the image. Returning to 1.0 requires restoring that backup.
 
-The original US-only series remains available as `antennarr/antennarr:v1.0.9`, with one tuner and 150 editable channels. [Previous release](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
+The unsupported 1.0 series remains archived as `antennarr/antennarr:v1.0.9`, with one tuner and 150 editable channels. [Previous release](https://github.com/fxPPC/Antennarr/releases/tag/v1.0.9)
 
-[1.1.3 release and desktop downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3) · [Source and support](https://github.com/fxPPC/Antennarr)
+[1.1.4 release and desktop downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.4) · [Source and support](https://github.com/fxPPC/Antennarr)

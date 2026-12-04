@@ -14,7 +14,7 @@ For 1.1, all published stable 1.0 data formats must have a tested automatic upgr
 
 Stable patch releases support in-place downgrades within the same minor version. Upgrades between minor versions preserve existing data; reverting to an earlier minor version requires a pre-upgrade backup.
 
-For example, 1.1.3 → 1.1.0 → 1.1.3 must preserve user configuration and credentials while continuing to work on the same directory. A 1.1 → 1.0 rollback requires restoring the complete matching backup, not just replacing the executable. Stop Antennarr before switching versions or restoring data; two instances must never open the same directory concurrently. A restored backup represents its capture time and cannot retain subsequent edits.
+For example, 1.1.4 → 1.1.0 → 1.1.4 must preserve user configuration and credentials while continuing to work on the same directory. A 1.1 → 1.0 rollback requires restoring the complete matching backup, not just replacing the executable. Stop Antennarr before switching versions or restoring data; two instances must never open the same directory concurrently. A restored backup represents its capture time and cannot retain subsequent edits.
 
 All stable 1.0.x releases share a data format. Stable 1.1.x releases share their own data format from 1.1.0 onwards. Alpha and beta releases may change format. Test previews on a separate copy of your data. Release candidates should pass the stable compatibility checks before promotion.
 
@@ -30,10 +30,12 @@ These are release acceptance requirements. They are not implemented or proven me
 
 ## Branches and support
 
-- `main` develops the next/current minor line, identified by `RELEASE_LINE`.
-- `release/1.1` receives stable 1.1 fixes. `release/1.0` preserves the final 1.0 release, v1.0.9.
-- Feature branches and pull requests target the appropriate line. Each maintained line runs source checks.
-- The 1.0 downloads remain available for existing installations.
+| Series | Status |
+| --- | --- |
+| 1.0 | Unsupported. v1.0.9 was the final release. |
+| 1.1 | Deprecated. v1.1.4 is the final patch for existing installations. |
+| 1.2 | Current supported stable series and the default for new installations. [Install 1.2](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) |
+| 1.3 | Next development series. Work is about to begin. |
 
 ## Release tags
 
@@ -43,7 +45,8 @@ These are release acceptance requirements. They are not implemented or proven me
 | `v1.0.9` | Final US-only release |
 | `1.0` | Final 1.0 patch (v1.0.9) |
 | `testing` | Most recently published Docker preview |
-| `1.1` | Most recent stable 1.1 patch |
+| `1.1` | Final 1.1 patch (v1.1.4) |
+| `1.2` | Most recent patch in the supported 1.2 series |
 | `latest` | Highest published stable version (also GitHub Latest) |
 
 Prereleases never change stable minor tags or `latest`. A maintenance release cannot move `latest` behind a newer stable version. Publishing a release never updates a running installation.

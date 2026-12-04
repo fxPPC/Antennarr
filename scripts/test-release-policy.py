@@ -31,6 +31,16 @@ class ReleasePolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.plan("v1.0.5", "refs/heads/release/1.0", "1.0", history, True)
 
+    def test_final_1_1_backport_keeps_latest_on_supported_1_2(self):
+        history = [released("v1.1.3"), released("v1.2.0"), released("v1.3.0-alpha.1", prerelease=True)]
+        maintenance = ("v1.1.4", "refs/heads/release/1.1", "1.1", history)
+        result = policy.plan(*maintenance)
+        self.assertEqual(result["minor_tag"], "1.1")
+        self.assertFalse(result["promote_latest"])
+        self.assertEqual(policy.latest_published(history + [released(result["version"])]), "v1.2.0")
+        with self.assertRaisesRegex(ValueError, "Cannot move latest"):
+            policy.plan(*maintenance, promote=True)
+
     def test_highest_stable_is_promoted_automatically(self):
         history = [released("v1.0.9"), released("v1.1.0-rc.2", prerelease=True)]
         self.assertTrue(policy.plan("v1.1.0", "refs/heads/main", "1.1", history)["promote_latest"])

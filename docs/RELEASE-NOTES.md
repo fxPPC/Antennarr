@@ -1,3 +1,16 @@
+# v1.1.4
+
+This is the final patch for existing 1.1 installations. New installations should use the supported 1.2 series. [Current downloads](https://github.com/fxPPC/Antennarr/releases/latest)
+
+- **Plex recordings.** The tuner detects sustained audio or video clock drift, switches to a healthy standby when available, and paces its output in real time. This prevents a source with misleading timestamps from filling a scheduled recording early.
+- **Mid-stream failover.** H.264 handoffs keep pictures in presentation order. When a source change requires a fresh audio encoder, the tuner finishes the outgoing AAC packet and continues on the same recording clock.
+- **Channel reserves.** When a full roster depends on one provider, Antennarr checks an available source from another provider before swapping it in. Background probes honour retry deadlines. Failover history survives removal of the old source.
+- **Security and packaging.** Antennarr checks the SQLite catalogue and its journal files before opening them. The Linux image updates OpenSSL to 4.0.4-r0 and FFmpeg to 9.1-r1. The native builder bounds package filenames, and Windows QA verifies the installer checksum before running it.
+
+The bundled FFmpeg 9.1 has one known Low decoder finding, CVE-2026-137076. [Upstream fix under review](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211)
+
+The patch keeps the 1.1 database format (schema 9). Back up your appdata before upgrading. On Docker, use `antennarr/antennarr:v1.1.4` with your existing data mount, network, and ports. Desktop users can run the installer for their architecture and keep their existing appdata. [Upgrade instructions](https://github.com/fxPPC/Antennarr/blob/v1.1.4/docs/INSTALL.md) · [macOS and Windows installers](https://github.com/fxPPC/Antennarr/blob/v1.1.4/docs/NATIVE.md)
+
 # v1.1.3
 
 This maintenance release brings five fixes from the 1.2 development series to 1.1.

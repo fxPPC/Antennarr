@@ -1,20 +1,24 @@
-# macOS and Windows
+# macOS and Windows downloads
 
-Docker on Linux remains the best-supported installation. The 1.1 desktop apps include Antennarr, FFmpeg, FFprobe, and their media libraries. Choose the v1.1.3 installer for your processor. [All releases](https://github.com/fxPPC/Antennarr/releases)
+For a new installation, use the supported 1.2 series. The Mac disk image supports Intel and Apple silicon. The Windows installer supports x64 and ARM64. [Current downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [1.2 desktop setup](https://github.com/fxPPC/Antennarr/blob/stable/docs/NATIVE.md)
+
+## Final 1.1 installers
+
+These downloads are for existing installations upgrading to v1.1.4. The desktop apps include FFmpeg and FFprobe.
 
 | Computer | Download |
 | --- | --- |
-| Mac with Apple silicon | [macOS ARM64 disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-arm64.dmg) |
-| Intel Mac | [macOS Intel disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-macos-amd64.dmg) |
-| Windows PC with an Intel or AMD processor | [Windows x64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-amd64-setup.exe) |
-| Windows on ARM | [Windows ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.3/antennarr-v1.1.3-windows-arm64-setup.exe) |
+| Mac with Apple silicon | [macOS ARM64 disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.1.4/antennarr-v1.1.4-macos-arm64.dmg) |
+| Intel Mac | [macOS Intel disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.1.4/antennarr-v1.1.4-macos-amd64.dmg) |
+| Windows PC with an Intel or AMD processor | [Windows x64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.4/antennarr-v1.1.4-windows-amd64-setup.exe) |
+| Windows on ARM | [Windows ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.1.4/antennarr-v1.1.4-windows-arm64-setup.exe) |
 
 ## Install and set up
 
 - **Mac:** Open the disk image, drag **Antennarr** onto **Applications**, eject the disk image, and open Antennarr from Applications. Its icon appears in the menu bar.
 - **Windows:** Run the installer for your processor. Open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
 
-The v1.1.3 installers have no Apple notarisation or Windows publisher signature. The release includes SHA-256 checksums for each installer. [GitHub release and checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.3)
+The v1.1.4 installers have no Apple notarisation or Windows publisher signature. The release includes SHA-256 checksums for each installer. [GitHub release and checksums](https://github.com/fxPPC/Antennarr/releases/tag/v1.1.4)
 
 On first run, open **Status** in the web interface. Sign in with `admin` / `admin`, change the password under **Admin**, and use the wizard to add a tuner, import an authorised list, and find the address for Plex. The desktop menu shows active viewers and how many enabled channels have a feed. **Settings** opens web administration. **Start at Login** controls automatic launch for your account. **Quit** stops Antennarr and any active streams.
 

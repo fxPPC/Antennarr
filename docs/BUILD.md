@@ -1,9 +1,9 @@
 # Build Antennarr 1.1
 
-Use the same tag on each build machine. The commands below build v1.1.3. Keep build output outside the checkout so it stays out of the Docker build context.
+Use the same tag on each build machine. The commands below build v1.1.4. Keep build output outside the checkout so it stays out of the Docker build context.
 
 ```sh
-git clone --branch v1.1.3 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.1.4 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -14,7 +14,7 @@ Use Go 1.27.4 and Python 3.9 or later. Go verifies module downloads against `go.
 
 ## Linux Docker image
 
-The Dockerfile pins the Go builder and Wolfi base by digest. It restores the release’s SHA-256-verified Wolfi package layer for each architecture, including FFmpeg 9.1-r0. Keep the release assets `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the source when archiving a release. [Runtime layer digests](../packaging/runtime/lock.json)
+The Dockerfile pins the Go builder and Wolfi base by digest. It restores the SHA-256-verified package layer for each architecture and applies pinned updates, including OpenSSL 4.0.4-r0, FFmpeg 9.1-r1, and its seven media libraries. Keep the release assets `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the source when archiving a release. [Runtime layer digests](../packaging/runtime/lock.json)
 
 A normal `docker build -t antennarr:local .` fetches the runtime layer automatically. To cache it first, run `go run ./packaging/runtime -arch amd64 -out packaging/runtime/wolfi-runtime-linux-amd64.tar.gz` from the checkout, substituting `arm64` in both places for ARM64. The build installs the [pinned security updates](../packaging/runtime/updates.lock) against Wolfi’s signed package index. For archived builds, extract the matching release’s `wolfi-updates-linux-<arch>.tar.gz` under `packaging/runtime/`. The builder still needs the pinned base images and Go modules.
 
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The release workflow records the manifest digest of each tested architecture, scans each candidate, and publishes their multi-platform image. Each release gets a version tag. The `testing` tag follows published previews. Stable 1.1.3 is tagged `v1.1.3`, `1.1`, and `latest`. [Release procedure](RELEASING.md)
+The release workflow records the manifest digest of each tested architecture, scans each candidate, and publishes their multi-platform image. Each release gets a version tag. The `testing` tag follows published previews. A 1.1 maintenance release advances only the `1.1` moving tag. Docker `latest` and GitHub Latest follow the current stable series, 1.2. [Release procedure](RELEASING.md)
 
 ## macOS disk image
 
@@ -72,10 +72,10 @@ $arch = 'amd64'  # use arm64 for the ARM64 payload
   -PayloadZip "downloads/antennarr-$version-windows-$arch.zip" -OutputDir installers
 ```
 
-Test the resulting installer on Windows with a clean user profile and the matching CPU. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
+Keep the SHA-256 printed by the build. On the clean Windows test machine, set `INSTALLER_SHA256` to that build-time value (or the matching entry from the published release checksums). Test on the matching CPU. CI covers Windows 11 on ARM64 and Windows Server 2022 and 2025 on x64.
 
 ```powershell
-python packaging/test-native.py "installers/antennarr-$version-windows-$arch-setup.exe"
+python packaging/test-native.py "installers/antennarr-$version-windows-$arch-setup.exe" --sha256 "$env:INSTALLER_SHA256"
 ```
 
 The desktop tests play generated audio and video through the tuner, exercise the native menu, and verify saved settings after restart. The Windows test also uninstalls the app and checks that its data survives. GitHub-hosted installer tests set `ANTENNARR_TEST_FIREWALL=1` to exercise the platform firewall on disposable machines. [Native build and test workflow](../.github/workflows/native-downloads.yml)

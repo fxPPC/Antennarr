@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check release output containment and atomic publication on POSIX build hosts."""
 import errno
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 from pathlib import Path
@@ -11,6 +12,9 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("native_build", Path(__file__).with_name("build-native.py"))
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
+smoke_spec = importlib.util.spec_from_file_location("native_smoke", Path(__file__).with_name("test-native.py"))
+smoke = importlib.util.module_from_spec(smoke_spec)
+smoke_spec.loader.exec_module(smoke)
 
 
 class ReleaseOutputTests(unittest.TestCase):
@@ -28,9 +32,32 @@ class ReleaseOutputTests(unittest.TestCase):
         self.assertEqual(builder.release_version("v1.1.0-beta.1"), "v1.1.0-beta.1")
         self.assertEqual(builder.release_version("v1.1.18-beta.12"), "v1.1.18-beta.12")
         for bad in ("v1.1.00", "v1.1.0/", "v1.1.1-rc.1", "v1.1.0-beta.0", "v1.1.00-beta.2", "v1.1.2-beta.01",
-                    "v1.1.2-beta.３", "v1.0.7", "v1.1.0-beta.1/other", "../v1.1.0-beta.1"):
+                    "v1.1.1000000000", "v1.1.2-beta.1000000000", "v1.1.2-beta.３", "v1.0.7", "v1.1.0-beta.1/other", "../v1.1.0-beta.1"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 builder.release_version(bad)
+
+    def test_published_filename_is_bounded_and_separate_from_staging(self):
+        with builder.release_directory(self.output) as fd:
+            for name in ("nested/file.zip", "", "a" * 121):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    builder.publish(self.asset, fd, name)
+            builder.publish(self.asset, fd, "antennarr-v1.1.3-macos-arm64.zip")
+        self.assertEqual([p.read_bytes() for p in self.output.iterdir()], [self.asset.read_bytes()])
+
+    def test_installer_uses_the_verified_copy(self):
+        data = self.asset.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        target = self.base / "candidate-setup.exe"
+        for expected in (None, "invalid", "0" * 64):
+            with self.subTest(expected=expected), self.assertRaises(ValueError):
+                smoke.stage_windows_installer(self.asset, self.base, expected)
+            self.assertFalse(target.exists())
+        self.assertEqual(smoke.stage_windows_installer(self.asset, self.base, digest.upper()), target)
+        self.asset.write_bytes(b"changed after verification")
+        self.assertEqual(target.read_bytes(), data)
+        with self.assertRaises(FileExistsError):
+            smoke.stage_windows_installer(self.asset, self.base, digest)
+        self.assertEqual(target.read_bytes(), data)
 
     def test_directory_replacement_cannot_redirect_an_open_build(self):
         with builder.release_directory(self.output) as fd:

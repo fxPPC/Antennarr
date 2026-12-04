@@ -156,7 +156,7 @@ func (s *Store) Event(kind, channel string, source int64, reason string) {
 	case "output_recovery":
 		slog.Warn("channel output recovering", "channel_id", channel, "stream_id", source)
 	case "source_failure":
-		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid"}[reason]
+		code := map[string]string{"source stopped": "source_stopped", "standby stalled": "standby_stalled", "source startup timeout": "startup_timeout", "video, audio, or transport stalled": "media_stalled", "source audio could not be decoded": "audio_invalid", "source media clock drift": "clock_drift"}[reason]
 		if code == "" {
 			code = "media_failure"
 		}

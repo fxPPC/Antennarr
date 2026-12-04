@@ -1,11 +1,16 @@
 package roster
 
 import (
+	"antennarr/internal/activity"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
 	"antennarr/internal/ingest"
+	"antennarr/internal/media"
+	"antennarr/internal/moderation"
 	"context"
+	"net/http"
 	"testing"
+	"time"
 )
 
 func TestLiveReplenishmentOnlyAuditionsPlayingVacancies(t *testing.T) {
@@ -96,5 +101,82 @@ func TestReadyLivePairStopsEmergencyMetadataWork(t *testing.T) {
 	s.step(context.Background())
 	if tr.calls.Load() != 0 || p.calls.Load() != 0 {
 		t.Fatal("routine work continued after backup recovery", tr.calls.Load(), p.calls.Load())
+	}
+}
+
+func TestLiveRecruitmentWaitsBeforeStartingProbe(t *testing.T) {
+	s, ch, cs, probe, _ := fixture(t)
+	s.Activity = activity.New()
+	s.Live = func() bool { return true }
+	s.ActiveChannels = func() map[string]bool { return map[string]bool{ch: true} }
+	s.Settings = func() config.Settings {
+		v := config.Settings{}
+		v.Defaults()
+		v.ReplenishWhilePlaying = true
+		return v
+	}
+	if err := s.Store.Record(cs[0].StreamID, catalog.Result{Success: true}); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Minute).UnixMilli()
+	if _, err := s.Store.DB.Exec("INSERT INTO provider_rates(provider,next_probe) VALUES('*',?)", until); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s.step(context.Background())
+	}
+	state := s.CheckerState()
+	if probe.calls.Load() != 0 || state.State != "probe_cooldown" || state.Next != (until+999)/1000 || len(s.Activity.Snapshot().Recent) != 0 {
+		t.Fatalf("repeated live probes during wait: state %+v, recent %+v", state, s.Activity.Snapshot().Recent)
+	}
+	if _, err := s.Store.DB.Exec("UPDATE provider_rates SET next_probe=0 WHERE provider='*'"); err != nil {
+		t.Fatal(err)
+	}
+	s.step(context.Background())
+	if probe.calls.Load() != 1 {
+		t.Fatal("eligible reserve check failed to resume")
+	}
+}
+
+type redirectedProbe struct{ http.RoundTripper }
+
+func (p redirectedProbe) Probe(ctx context.Context, _ string, _ string, _ time.Duration) media.ProbeResult {
+	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://busy-cdn.example/stream", nil)
+	resp, _ := p.RoundTrip(r)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	return media.ProbeResult{}
+}
+
+func TestRedirectedProbeDeferralIsSavedWithoutStrikingStream(t *testing.T) {
+	s, ch, streams, _, upstream := fixture(t)
+	s.Activity = activity.New()
+	s.Gateway = redirectedProbe{&moderation.Transport{Base: upstream, Store: s.Store, ObserveOnly: true}}
+	until := time.Now().Add(time.Hour).UnixMilli()
+	if err := s.Store.ProviderTrouble("busy-cdn.example", time.Now().UnixMilli(), until, false); err != nil {
+		t.Fatal(err)
+	}
+	c := streams[0]
+	s.probe(context.Background(), c, s.settings())
+	got := s.Activity.Snapshot().Recent
+	if len(got) != 1 || got[0].Outcome != "deferred" || got[0].FailureKind != "provider_cooldown" || got[0].RetryAtMS != until || upstream.calls.Load() != 0 {
+		t.Fatalf("redirect wait: %+v", got)
+	}
+	var strikes int
+	if err := s.Store.DB.QueryRow("SELECT failures FROM streams WHERE id=?", c.StreamID).Scan(&strikes); err != nil || strikes != 0 {
+		t.Fatal(strikes, err)
+	}
+	if _, err := s.Store.DB.Exec("UPDATE provider_rates SET next_probe=0"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := s.Store.QueueCandidates(ch, 10)
+	if err != nil || len(pool) != len(streams)-1 {
+		t.Fatal(pool, err)
+	}
+	for _, row := range pool {
+		if row.StreamID == c.StreamID {
+			t.Fatal("deferred stream selected again")
+		}
 	}
 }
