@@ -4,7 +4,7 @@
 
 Use [GitHub private vulnerability reporting](https://github.com/fxPPC/Antennarr/security/advisories/new). Do not disclose vulnerability details in public issues or discussions. Include the affected version, reproduction steps using synthetic data, impact, and any suggested fix. Never attach real credentials or backups.
 
-Security fixes target the supported 1.2 series. The deprecated 1.1 series has one final fixes-only backport planned. The 1.0 series is unsupported. This volunteer project has no guaranteed response time. An automated scan or passing test suite is not an independent security audit. [Supported downloads](https://github.com/fxPPC/Antennarr/releases/latest)
+Security fixes target the supported 1.2 series. v1.1.4 is the final update for the deprecated 1.1 series. The 1.0 series is unsupported. This volunteer project has no guaranteed response time. An automated scan or passing test suite is not an independent security audit. [Supported downloads](https://github.com/fxPPC/Antennarr/releases/latest)
 
 ## Run safely
 

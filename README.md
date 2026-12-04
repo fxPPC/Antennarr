@@ -16,7 +16,7 @@ docker pull antennarr/antennarr:1.2
 
 ## Existing 1.1 installations
 
-This branch contains the deprecated 1.1 series. A final fixes-only release, v1.1.4, is planned. Existing users staying on 1.1 can follow the `1.1` Docker tag. [1.1 Docker instructions](docs/INSTALL.md) · [1.1 desktop downloads](docs/NATIVE.md) · [Support policy](docs/VERSIONING.md#branches-and-support)
+This branch contains the deprecated 1.1 series. v1.1.4 is the final patch for existing 1.1 installations. Docker users can select it with `1.1` or `v1.1.4`. [1.1 Docker instructions](docs/INSTALL.md) · [1.1 desktop downloads](docs/NATIVE.md) · [Support policy](docs/VERSIONING.md#branches-and-support)
 
 In 1.1, Plex sees each lineup as an HDHomeRun-compatible tuner and supplies the guide and recordings. Choose from 20 editable city presets. The default port range supports up to six tuners, each with its own Plex address and lineup. [Cities, guides, and tuner setup](docs/MULTI-TUNER.md)
 
