@@ -1,8 +1,8 @@
-# Source build: docker compose -f compose.portable.yaml up -d --build
+# To build from source, use ANTENNARR_IMAGE=antennarr:local docker compose -f compose.portable.yaml up -d --build
 # Set ANTENNARR_BIND to your server's LAN IP to allow LAN access.
 services:
   antennarr:
-    image: ${ANTENNARR_IMAGE:-antennarr:local}
+    image: ${ANTENNARR_IMAGE:-antennarr/antennarr:1.2}
     build: .
     restart: unless-stopped
     environment:
