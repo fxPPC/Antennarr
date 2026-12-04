@@ -37,6 +37,41 @@ func TestDeletionNoticesSurviveSourceDeletionAndDoNotRepeat(t *testing.T) {
 	}
 }
 
+func TestFailoversSurviveSourcePruning(t *testing.T) {
+	s := pruneFixture(t)
+	switched := time.Now().Unix() - 60
+	if _, err := s.DB.Exec(`INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES
+		(?,'failover','cnn',2,'promoted live ghost'),
+		(?,'failover','cnn',1,'replacement source ready')`, switched, switched+5); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.PruneCatalogue([]int64{6}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.RecentRosterEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var switches []map[string]any
+	for _, event := range events {
+		if event["kind"] == "failover" && event["channel_id"] == "cnn" {
+			switches = append(switches, event)
+		}
+	}
+	if len(switches) != 2 {
+		t.Fatalf("expected both switches after pruning, got %v", switches)
+	}
+	live, removed := switches[0], switches[1]
+	if live["happened"] != switched+5 || live["stream_id"] != int64(1) || live["reason"] != "replacement source ready" {
+		t.Fatalf("current source changed: %v", live)
+	}
+	if removed["happened"] != switched || removed["stream_id"] != int64(0) || removed["reason"] != "promoted live ghost · stream #2" {
+		t.Fatalf("lost retired source history: %v", removed)
+	}
+}
+
 func TestRemovalNoticeRollsBackWithFailedDeletion(t *testing.T) {
 	s := pruneFixture(t)
 	s.DB.Exec("CREATE TRIGGER block_removal BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT,'fixture');END")
@@ -100,5 +135,25 @@ func TestRemovalNoticePreservesSafeReasonAndCounter(t *testing.T) {
 	v, e = s.RosterSummary()
 	if e != nil || v.Retired24 != 1 || v.RetiredDetails24 != 0 || v.RetiredMissing24 != 1 {
 		t.Fatal(v, e)
+	}
+}
+
+func TestFailoversSurviveQueueClear(t *testing.T) {
+	s, ch, candidates := rosterFixture(t, 2)
+	removed, kept := candidates[0], candidates[1]
+	s.Event("failover", ch, removed.StreamID, "promoted live ghost")
+	s.Event("failover", ch, kept.StreamID, "replacement source ready")
+	if _, err := s.ClearQueue([]int64{kept.AccountID}); err != nil {
+		t.Fatal(err)
+	}
+	var keptLinks, removedLinks int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM events WHERE kind='failover' AND channel_id=? AND source_id=? AND reason='replacement source ready'`, ch, kept.StreamID).Scan(&keptLinks); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM events WHERE kind='failover' AND channel_id=? AND source_id=0 AND reason='promoted live ghost · stream #'||?`, ch, removed.StreamID).Scan(&removedLinks); err != nil {
+		t.Fatal(err)
+	}
+	if keptLinks != 1 || removedLinks != 1 {
+		t.Fatalf("kept=%d detached=%d", keptLinks, removedLinks)
 	}
 }
