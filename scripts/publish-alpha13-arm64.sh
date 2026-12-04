@@ -4,7 +4,7 @@
 set -euo pipefail
 
 test "$GITHUB_REF" = refs/heads/1.3
-test "$VERSION" = v1.3.0-alpha.1
+test "$VERSION" = "$(bash scripts/alpha13-version.sh)"
 test "$IMAGE" = antennarr/antennarr
 test "$(uname -m)" = aarch64
 test "$(git ls-remote --exit-code origin refs/heads/1.3 | cut -f1)" = "$GITHUB_SHA"

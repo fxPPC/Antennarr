@@ -19,6 +19,7 @@ permissions:
   contents: read
 jobs:
   build-macos:
+    if: ${{ github.event_name != 'pull_request' || !(github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["review/1.3-alpha-core","review/1.3-alpha-ui","review/1.3-alpha2-release","review/1.3-alpha2-tuners","review/1.3-alpha2-capacity"]'), github.head_ref)) }}
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -73,6 +74,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
   build-windows:
+    if: ${{ github.event_name != 'pull_request' || !(github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["review/1.3-alpha-core","review/1.3-alpha-ui","review/1.3-alpha2-release","review/1.3-alpha2-tuners","review/1.3-alpha2-capacity"]'), github.head_ref)) }}
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false

@@ -3,14 +3,19 @@
 set -euo pipefail
 
 test "$GITHUB_REF" = refs/heads/1.3
-test "$VERSION" = v1.3.0-alpha.1
+test "$VERSION" = "$(bash scripts/alpha13-version.sh)"
 test "$IMAGE" = antennarr/antennarr
 [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
 evidence="$RUNNER_TEMP/alpha-evidence"
 test "$IMAGE@$DIGEST" = "$(cat "$evidence/IMAGE-DIGEST.txt")"
 notes="$RUNNER_TEMP/alpha-release-notes.md"
+reviewed_findings=$(jq -r '[.matches[].vulnerability | "\(.id) (\(.severity))"] | join(", ")' "$evidence/vulnerabilities-arm64.json")
+scan_note='The vulnerability report is attached.'
+if [[ -n $reviewed_findings ]]; then
+  scan_note="The vulnerability report is attached and lists the reviewed findings for this release ($reviewed_findings)."
+fi
 cat > "$notes" <<NOTES
-## Antennarr 1.3 alpha 1
+## Antennarr $VERSION
 
 This is a Linux ARM64 Docker prerelease. It adds the redesigned web interface, URL import jobs and history, a separate retirement rule for consecutive full-account checks, and live stills captured from the existing output. Autofeed settings is a placeholder for the future bundled module.
 
@@ -39,7 +44,7 @@ To roll back, stop the alpha and start the previous image against its original a
 
 ## Verification
 
-The [native Linux ARM64 workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) records the source, browser, media, upgrade/rollback, and runtime scan checks. The image was pulled by digest and smoke-tested on ARM64 before publication. The release includes one reviewed, unfixed Low FFmpeg finding ([CVE-2026-137076](https://access.redhat.com/security/cve/cve-2026-137076)). The vulnerability report is attached.
+The [native Linux ARM64 workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) records the source, browser, media, upgrade/rollback, and runtime scan checks. The image was pulled by digest and smoke-tested on ARM64 before publication. $scan_note
 NOTES
 
 info="$RUNNER_TEMP/alpha-release.json"
