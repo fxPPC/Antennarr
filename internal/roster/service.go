@@ -32,20 +32,21 @@ type Service struct {
 	Gateway         interface {
 		Probe(context.Context, string, string, time.Duration) media.ProbeResult
 	}
-	Live               func() bool
-	ActiveChannels     func() map[string]bool
-	LivePairReady      func(string) bool
-	replenishing       bool
-	mu                 sync.Mutex
-	cancel             context.CancelFunc
-	claimed            map[int64]bool
-	excluded           map[int64]int64
-	dirty              map[int64]bool
-	emergency          map[string]bool
-	cleanupNeeded      bool
-	lastCleanup        int64
-	lastRecruitChannel string
-	turn               int
+	Live                   func() bool
+	ActiveChannels         func() map[string]bool
+	LivePairReady          func(string) bool
+	replenishing           bool
+	mu                     sync.Mutex
+	cancel                 context.CancelFunc
+	claimed                map[int64]bool
+	excluded               map[int64]int64
+	dirty                  map[int64]bool
+	emergency              map[string]bool
+	cleanupNeeded          bool
+	lastCleanup            int64
+	lastRecruitChannel     string
+	lastIndependentChannel string
+	turn                   int
 }
 
 func (s *Service) Preempt() {
@@ -145,7 +146,7 @@ func (s *Service) Candidates(ch string, healthy bool) ([]catalog.Candidate, erro
 	}
 	out := s.availableCandidates(rows)
 	if !healthy && len(out) < 2 {
-		extra, e := s.Store.QueueCandidates(ch, 20)
+		extra, e := s.Store.PlaybackFallbacks(ch, 20)
 		if e != nil {
 			return nil, e
 		}
@@ -326,8 +327,8 @@ func (s *Service) step(ctx context.Context) {
 	// Global pacing applies before candidate selection. Previously a future slot
 	// generated a deferred job every tick, obscuring real progress and deferring
 	// streams unnecessarily. Catalogue discovery has its own independent budget.
-	var nextProbe int64
-	if err := s.Store.DB.QueryRow("SELECT coalesce((SELECT next_probe FROM provider_rates WHERE provider='*'),0)").Scan(&nextProbe); err != nil {
+	nextProbe, err := s.Store.NextGlobalProbe()
+	if err != nil {
 		s.report("Read probe schedule", err)
 		return
 	}
@@ -341,6 +342,9 @@ func (s *Service) step(ctx context.Context) {
 	s.state("waiting_candidates", 0)
 	// Keep verification moving even when vacancies persist.
 	s.turn++
+	if s.turn%3 == 1 && s.checkIndependentReserve(ctx, summary.Channels, v) {
+		return
+	}
 	if (s.turn%3 == 0 || summary.Deficit == 0) && s.maintainPass(ctx, now, v) {
 		return
 	}
@@ -417,6 +421,15 @@ func (s *Service) replenishActive(ctx context.Context, v config.Settings) {
 	}
 	if len(channels) == 0 {
 		s.state("playback_priority", 0)
+		return
+	}
+	nextProbe, err := s.Store.NextGlobalProbe()
+	if err != nil {
+		s.report("Read live probe schedule", err)
+		return
+	}
+	if nextProbe > time.Now().UnixMilli() {
+		s.state("probe_cooldown", (nextProbe+999)/1000)
 		return
 	}
 	s.state("live_replenishment", 0)

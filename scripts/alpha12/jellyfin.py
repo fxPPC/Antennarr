@@ -6,10 +6,12 @@ import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from datetime import datetime
 from fractions import Fraction
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -76,9 +78,19 @@ def make_media(directory):
             "-vf", f"drawbox=x=0:y=0:w=64:h=64:color={colour}:t=fill", "-t", "6",
             "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-bf", bframes, "-b:v", "900k",
             "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", str(directory / (name + ".ts")))
+    # The green standby starts with normal timing. After it replaces the red
+    # primary, its AAC timestamps advance by only half the encoded sample time.
+    # Keep video and sample payloads intact, and avoid looping past the fault.
+    clean = directory / "480.ts"
+    damaged = directory / "clock-drift.ts"
+    run("ffmpeg", "-nostdin", "-v", "error", "-stream_loop", "-1", "-i", str(clean),
+        "-t", "125", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy",
+        "-bsf:a", r"setts=ts=TS-max(0\,TS-STARTPTS-35/TB)/2",
+        "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", str(damaged))
+    damaged.replace(clean)
 
 
-def verify_recording(path):
+def verify_recording(path, wall_seconds=None):
     # Decode the entire actual recording. Verify independent audio AND video markers
     # on either side of the forced upstream loss, not just transport availability.
     common = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path)]
@@ -105,11 +117,25 @@ def verify_recording(path):
         samples = audio[pos:pos + 8000]
         frequency = sum(a < 0 <= b for a, b in zip(samples, samples[1:]))
         tones.append("440" if 420 <= frequency <= 460 else "880" if 850 <= frequency <= 910 else "other")
-    for seq, first, second in [(colours, "red", "green"), (tones, "440", "880")]:
-        if seq.count(first) < 4 or seq.count(second) < 4 or seq.index(first) > seq.index(second):
-            raise RuntimeError(f"Recording lacks ordered primary and standby markers: {dict(Counter(seq))}")
-    gap, minimum_step = decoded_timeline(path)
+    for seq, primary, standby in [(colours, "red", "green"), (tones, "440", "880")]:
+        # The third source has the healthy red picture and 440 Hz tone again.
+        # Require several seconds of each stage, so one stray sample cannot pass.
+        stages = [primary, standby, primary]
+        index = count = 0
+        for marker in seq:
+            count = count + 1 if marker == stages[index] else 0
+            if count >= 4:
+                index += 1
+                count = 0
+                if index == len(stages):
+                    break
+        if index != len(stages):
+            raise RuntimeError(f"{path.name} lacks ordered markers {stages}: {dict(Counter(seq))}")
+    gap, minimum_step, spans = decoded_timeline(path)
+    if wall_seconds is not None and any(abs(span - wall_seconds) > 4 for span in spans.values()):
+        raise RuntimeError(f"{path.name}: track spans {spans} exceed the 4 s tolerance for {wall_seconds:.3f} s of recording")
     return {"max_decoded_gap_seconds": gap, "min_decoded_step_seconds": minimum_step,
+            "track_seconds": spans, "wall_seconds": wall_seconds,
             "video_samples": dict(Counter(colours)), "audio_seconds": dict(Counter(tones)),
             "bytes": path.stat().st_size}
 
@@ -144,7 +170,7 @@ def decoded_timeline(path):
                     raise RuntimeError(f"Overlapping decoded audio at timestamp {b}")
     if abs(spans["video"] - spans["audio"]) > 2:
         raise RuntimeError(f"Audio and video durations disagree: {spans}")
-    return gap, minimum_step
+    return gap, minimum_step, spans
 
 
 def capture_tuner(url, path, finished):
@@ -153,10 +179,14 @@ def capture_tuner(url, path, finished):
     with http.open(url, timeout=30) as response, path.open("wb") as output:
         if not response.chunked:
             raise RuntimeError("Expected HTTP/1.1 chunked tuner output")
+        first = None
         while block := response.read1(65536):
+            now = time.monotonic()
+            if first is None:
+                first = now
             output.write(block)
             if response.chunk_left == 0 and finished(output.tell()):
-                return
+                return now - first
         raise RuntimeError("Tuner closed before the capture completed")
 
 
@@ -166,7 +196,7 @@ def start(stack, name, image, network, *options):
     return docker("inspect", "--format={{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name)
 
 
-def jellyfin_setup(base):
+def jellyfin_setup(base, recording_path="/recordings"):
     password = secrets.token_urlsafe(24)
     client = 'MediaBrowser Client="Antennarr acceptance", Device="ARM64", DeviceId="alpha-dvr-test", Version="1"'
     headers = {"Authorization": client}
@@ -182,12 +212,12 @@ def jellyfin_setup(base):
     def jf(path, data=None):
         return request(base, path, data, headers)
     cfg = jf("/System/Configuration/livetv")
-    cfg.update(RecordingPath="/recordings", MovieRecordingPath="/recordings", SeriesRecordingPath="/recordings")
+    cfg.update(RecordingPath=recording_path, MovieRecordingPath=recording_path, SeriesRecordingPath=recording_path)
     jf("/System/Configuration/livetv", cfg)
     return jf
 
 
-def exercise(stack, work, image):
+def exercise(stack, work, image, recording_seconds=90):
     network = "ant-dvr-" + secrets.token_hex(6)
     uid = f"{os.getuid()}:{os.getgid()}"
     recordings = work / "recordings"
@@ -204,12 +234,20 @@ def exercise(stack, work, image):
     jf = jellyfin_setup(f"http://{jf_ip}:8096")
     root = work / "data"
     run("go", "test", "-count=1", "-run", "^TestSeedJellyfinDVR$", "./scripts/alpha12",
-        cwd=ROOT, env={**os.environ, "ANTENNARR_ALPHA_SEED": str(root)})
+        cwd=ROOT, env={**os.environ, "ANTENNARR_ALPHA_SEED": str(root),
+                       "ANTENNARR_DVR_SECONDS": str(recording_seconds)})
     ant_ip = start(stack, network + "-ant", image, network, "--user", uid, "--network-alias", "antennarr",
                    "-v", f"{root}:/data", "-v", f"{media}:/fixtures:ro", "-e", "ANTENNARR_FIXTURES=/fixtures",
                    "-e", "ANTENNARR_BASE_URL=http://antennarr:39193", "-e", "ANTENNARR_TEST_FAILOVER=1",
                    "-e", "ANTENNARR_PORT_RANGE=39192-39198")
-    admin = f"http://{ant_ip}:39192"
+    outcome = check_scheduled_recording(work, jf, ant_ip, 39192, "antennarr")
+    return {**outcome, "jellyfin_image_id": docker("image", "inspect", "--format={{.Id}}", JELLYFIN),
+            "candidate_image_id": docker("image", "inspect", "--format={{.Id}}", image)}
+
+
+def check_scheduled_recording(work, jf, ant_ip, admin_port, advertised_host):
+    recordings = work / "recordings"
+    admin = f"http://{ant_ip}:{admin_port}"
     auth = {"Authorization": "Basic " + base64.b64encode(b"admin:admin").decode(), "X-Antennarr-Request": "1"}
     def an(path, data=None):
         return request(admin, path, data, auth)
@@ -218,7 +256,7 @@ def exercise(stack, work, image):
     def plex_channel(p, port, number):
         # The runner reaches the same bridge interface by IP. Validate everything
         # the server advertises before translating only Docker's network alias.
-        public = f"http://antennarr:{port}"
+        public = f"http://{advertised_host}:{port}"
         bridge = f"http://{ant_ip}:{port}"
         discovery = request(bridge, "/discover.json")
         if (p["tuner_url"] != public or discovery["BaseURL"] != public or
@@ -247,7 +285,7 @@ def exercise(stack, work, image):
     if len({p["device_id"].upper() for p in profiles}) != 2:
         raise RuntimeError("Expected two distinct HDHomeRun devices")
     for p in profiles:
-        port = 39193 + p["port_offset"]
+        port = admin_port + 1 + p["port_offset"]
         lan = p["tuner_url"]
         name, _ = plex_channel(p, port, "7")
         host = jf("/LiveTv/TunerHosts", {"Type": "m3u", "Url": lan + "/playlist.m3u",
@@ -299,6 +337,11 @@ def exercise(stack, work, image):
             raise RuntimeError("Duplicate Jellyfin timers on a single recording request")
         return timers[0] if timers else None
     booked = wait("future Jellyfin timer to be scheduled", lambda: single_timer("isScheduled"), 20)
+    def timer_time(field):
+        # Jellyfin emits seven fractional digits. Python 3.9 accepts six.
+        stamp = re.sub(r"(\.\d{6})\d+", r"\1", booked[field])
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    scheduled_start, scheduled_end = timer_time("StartDate"), timer_time("EndDate")
     def timer_identity(t):
         return tuple(UUID(t[k]) for k in ("Id", "ChannelId", "ProgramId"))
     if timer_identity(booked)[1:] != (UUID(item["ChannelId"]), UUID(item["Id"])):
@@ -336,6 +379,17 @@ def exercise(stack, work, image):
     if not preserved or timer_identity(preserved) != timer_identity(booked):
         raise RuntimeError("Scheduled timer was replaced, remapped, or started before the guide check")
 
+    def recording_files():
+        return [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
+    def first_write():
+        if any(p.stat().st_size > 0 for p in recording_files()):
+            return time.monotonic(), time.time()
+        return None
+    # A timer fires before Jellyfin has opened the tuner and started its file.
+    # Measure that startup cost separately from the rate of recorded media.
+    first_recorded, first_wall = wait("Jellyfin to write its first recording bytes", first_write,
+                                      max(1, scheduled_start - time.time() + 15))
+    startup = first_wall - scheduled_start
     def live():
         return [v for v in an("/api/monitor")["live"] or [] if v["channel_id"] == "test-1"]
     wait("Jellyfin DVR primary and hot standby",
@@ -361,22 +415,37 @@ def exercise(stack, work, image):
                 raise RuntimeError("Jellyfin and HDHomeRun reader did not share one controller")
             switched = wait("forced failover during DVR",
                             lambda: next((v for v in live() if v["failovers"] and v["primary"] == -2), None))
+            recovered = wait("healthy replacement for the running source with a failing clock",
+                             lambda: next((v for v in live() if v["failovers"] >= 2 and v["primary"] < -2), None))
+            if recovered["output_restarts"] or switched["output_restarts"]:
+                raise RuntimeError("Tuner output restarted during a source change")
             def completed():
-                files = [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
+                files = recording_files()
                 active = jf("/LiveTv/Timers?isActive=true")["Items"]
                 viewers = an("/api/monitor")["playback"]["viewers"]
                 return files[0] if len(files) == 1 and not active and viewers == 1 else None
-            recording = wait("completed Jellyfin recording", completed, 245)
+            recording = wait("completed Jellyfin recording", completed, max(30, scheduled_end - time.time() + 30))
+            finished = time.time()
+            last_write = recording.stat().st_mtime
+            finish_offset = finished - scheduled_end
+            write_offset = last_write - scheduled_end
+            recording_wall = time.monotonic() - first_recorded - (finished - last_write)
+            if not -2 <= finish_offset <= 10:
+                raise RuntimeError(f"Jellyfin finished {finish_offset:+.3f} s from scheduled end")
+            if abs(write_offset) > 2:
+                raise RuntimeError(f"Jellyfin's last media write was {write_offset:+.3f} s from scheduled end")
         finally:
             stop.set()
-        observer.result(timeout=30)
+        direct_wall = observer.result(timeout=30)
     wait("release of both tuner readers", lambda: not live(), 30)
-    direct_result = verify_recording(direct)
-    outcome = verify_recording(recording)
+    direct_result = verify_recording(direct, direct_wall)
+    outcome = verify_recording(recording, recording_wall)
     return {**outcome, "direct_tuner_output": direct_result, "jellyfin": jf("/System/Info/Public")["Version"],
-            "jellyfin_image_id": docker("image", "inspect", "--format={{.Id}}", JELLYFIN),
-            "candidate_image_id": docker("image", "inspect", "--format={{.Id}}", image),
-            "profiles": sorted(hosts), "shared_controller": True, "failovers": switched["failovers"],
+            "profiles": sorted(hosts), "shared_controller": True, "failovers": recovered["failovers"],
+            "clock_fault_recovered": True, "output_restarts": recovered["output_restarts"],
+            "scheduled_seconds": scheduled_end - scheduled_start, "recording_startup_seconds": round(startup, 3),
+            "seconds_from_scheduled_end": round(finish_offset, 3),
+            "last_write_from_scheduled_end": round(write_offset, 3),
             "hdhomerun_discovery_and_lineup_verified": True, "hdhomerun_audio_video_decoded": True,
             "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
             "scheduled_timer_survived_channel_edit": True, "other_tuner_preserved": True,
@@ -387,8 +456,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--recording-seconds", type=int, default=90,
+                        help="Length of the scheduled programme (90–3600 seconds)")
     args = parser.parse_args()
+    if not 90 <= args.recording_seconds <= 3600:
+        parser.error("--recording-seconds must be between 90 and 3600")
     with tempfile.TemporaryDirectory(prefix="ant-dvr-") as temp, ExitStack() as cleanup:
-        report = exercise(cleanup, Path(temp), args.image)
+        report = exercise(cleanup, Path(temp), args.image, args.recording_seconds)
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))

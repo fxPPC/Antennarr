@@ -96,7 +96,7 @@ func (s *Store) EnableRosters(p RosterPolicy) error {
 		}
 		sort.SliceStable(pool, func(i, j int) bool { return pool[i].LastSuccess > pool[j].LastSuccess })
 		for _, c := range pool {
-			if e = s.admit(ch.ID, c.StreamID, c.LastSuccess); e != nil {
+			if e = s.admit(ch.ID, c.StreamID, c.LastSuccess, false); e != nil {
 				return e
 			}
 		}
@@ -104,25 +104,50 @@ func (s *Store) EnableRosters(p RosterPolicy) error {
 	_, e = s.DB.Exec("INSERT OR IGNORE INTO settings(name,value) VALUES('rosters_seeded','1')")
 	return e
 }
-func (s *Store) admit(channel string, id, verified int64) error {
-	p, e := s.EffectivePolicy(channel)
-	if e != nil {
-		return e
-	}
+func (s *Store) admit(channel string, id, verified int64, freshIdleCheck bool) error {
 	tx, e := s.DB.Begin()
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback()
+	p, e := s.effectivePolicy(tx, channel)
+	if e != nil {
+		return e
+	}
+	// A full roster can exchange one member only after a fresh successful idle
+	// check. Never use a historical seed or disturb a roster during a recording.
+	var replace int64
+	if freshIdleCheck {
+		err := tx.QueryRow(`SELECT r.stream_id FROM roster r JOIN streams old ON old.id=r.stream_id
+ JOIN accounts represented ON represented.id=r.account_id
+ JOIN streams incoming ON incoming.id=? JOIN accounts candidate ON candidate.id=incoming.account_id
+ WHERE r.channel_id=? AND represented.rate_key<>candidate.rate_key
+ AND candidate.connection_limit>candidate.external_connections
+ AND (SELECT count(*) FROM roster WHERE channel_id=r.channel_id)>=?
+ AND NOT EXISTS(SELECT 1 FROM roster other JOIN accounts a ON a.id=other.account_id
+                WHERE other.channel_id=r.channel_id AND a.rate_key<>represented.rate_key)
+ ORDER BY r.verified,old.score,r.stream_id LIMIT 1`, id, channel, p.Target).Scan(&replace)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+	}
 	// Due mirrors verification time; pass work owns scheduling.
 	due := verified
 	res, e := tx.Exec(`INSERT OR IGNORE INTO roster(channel_id,stream_id,account_id,admitted,verified,due)
  SELECT ?,s.id,s.account_id,?,?,? FROM streams s JOIN accounts a ON a.id=s.account_id JOIN mappings m ON m.stream_id=s.id JOIN active_channels ch ON ch.id=m.channel_id
- WHERE s.id=? AND m.channel_id=? AND m.enabled=1 AND ch.enabled=1 AND s.enabled=1 AND s.state='healthy' AND (? OR EXISTS(SELECT 1 FROM output_profiles p WHERE p.id=ch.profile_id AND json_extract(p.extensions,'$.preferred_height')=2160) OR NOT is_uhd(s.name)) AND a.state NOT IN ('inactive','retired','manually_blocked') AND (SELECT count(*) FROM roster WHERE channel_id=?)<?`, channel, time.Now().Unix(), verified, due, id, channel, s.UHDAllowed(), channel, p.Target)
+ WHERE s.id=? AND m.channel_id=? AND m.enabled=1 AND ch.enabled=1 AND s.enabled=1 AND s.state='healthy' AND (? OR EXISTS(SELECT 1 FROM output_profiles p WHERE p.id=ch.profile_id AND json_extract(p.extensions,'$.preferred_height')=2160) OR NOT is_uhd(s.name)) AND a.state NOT IN ('inactive','retired','manually_blocked') AND (? OR (SELECT count(*) FROM roster WHERE channel_id=?)<?)`, channel, time.Now().Unix(), verified, due, id, channel, s.UHDAllowed(), replace != 0, channel, p.Target)
 	if e != nil {
 		return e
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
+		if replace != 0 {
+			if _, e = tx.Exec("DELETE FROM roster WHERE channel_id=? AND stream_id=?", channel, replace); e != nil {
+				return e
+			}
+			if _, e = tx.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES(unixepoch(),'roster_removed',?,?,'Replaced by a freshly verified independent provider')", channel, replace); e != nil {
+				return e
+			}
+		}
 		if _, e = tx.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason) VALUES(?,'roster_added',?,?,'Verified stream admitted to roster')", time.Now().Unix(), channel, id); e != nil {
 			return e
 		}
@@ -185,20 +210,36 @@ func (s *Store) readCandidates(q string, args ...any) ([]Candidate, error) {
 
 // QueueCandidates only fetches a bounded window. No media or provider API is requested here.
 func (s *Store) QueueCandidates(channel string, limit int) ([]Candidate, error) {
-	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind IN ('stream','deferred') AND l.resource=s.id AND l.until>?)`
-	now := time.Now().Unix()
-	args := []any{channel, now * 1000, now}
-	p, e := s.EffectivePolicy(channel)
-	if e != nil {
-		return nil, e
+	p, err := s.EffectivePolicy(channel)
+	if err != nil {
+		return nil, err
 	}
+	return s.queueCandidates(channel, limit, p.Preference == "diversity", "")
+}
+
+type queueMode string
+
+func (s *Store) queueCandidates(channel string, limit int, preferIndependent bool, mode queueMode) ([]Candidate, error) {
+	q := `SELECT s.id,s.account_id,a.provider,a.connection_limit-a.external_connections,s.secret,s.codec,s.score,s.last_success,is_uhd(s.name),s.height FROM mappings m JOIN streams s ON s.id=m.stream_id JOIN accounts a ON a.id=s.account_id WHERE m.channel_id=? AND EXISTS(SELECT 1 FROM active_channels c WHERE c.id=m.channel_id AND c.enabled=1) AND m.enabled=1 AND s.enabled=1 AND a.state NOT IN ('inactive','retired','manually_blocked') AND s.state NOT IN ('retired','manually_blocked') AND a.connection_limit>a.external_connections AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_probe,p.blocked_until)>?) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.stream_id=s.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id AND r.channel_id=m.channel_id) AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE (l.kind='stream' OR (l.kind='deferred' AND ?)) AND l.resource=s.id AND l.until>?)`
+	now := time.Now().Unix()
+	args := []any{channel, now * 1000, mode != "playback", now}
 	uhd := s.UHDAllowed() || s.PreferredHeight(channel) == 2160
 	if !uhd {
 		q += " AND NOT is_uhd(s.name)"
 	}
+	independentOnly := mode == "independent"
+	const represented = `EXISTS(SELECT 1 FROM roster r JOIN accounts ra ON ra.id=r.account_id WHERE r.channel_id=m.channel_id AND ra.rate_key=a.rate_key)`
+	const recentFailure = `EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='quality_invalid' AND l.resource=s.id AND l.until>?)`
+	if independentOnly {
+		// A failed audition on a full roster must yield to other work, even
+		// when this is the only alternative account for the channel.
+		q += " AND NOT " + represented + " AND NOT " + recentFailure
+		args = append(args, now)
+	}
 	q += " ORDER BY "
-	if p.Preference == "diversity" {
-		q += `EXISTS(SELECT 1 FROM roster r JOIN accounts ra ON ra.id=r.account_id WHERE r.channel_id=m.channel_id AND ra.rate_key=a.rate_key),`
+	if preferIndependent && !independentOnly {
+		q += recentFailure + "," + represented + ","
+		args = append(args, now)
 	}
 	if uhd {
 		q += "(is_uhd(s.name)) DESC,"

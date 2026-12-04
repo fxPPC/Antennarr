@@ -87,6 +87,22 @@ export async function refresh() {
   if (!status.viewers && (db.eligible_media || (need>0 && db.eligible_discovery>0)) && lastResult && snapshot.collected - lastResult > 3600 && !['paused','scans_off'].includes(checker.state)) attention.append(el('p', 'Eligible work remains, but no media result or catalogue discovery has been saved for over an hour. The checker needs investigation.', 'warning-text'));
   if (!attention.childNodes.length) attention.append(el('p', 'No additional operational warnings. This is not a guarantee that every source is working.'));
   $('#status-collected').textContent = 'Updated ' + date(snapshot.collected) + ' · catalogue snapshot ' + date(db.collected);
+  const transfers = snapshot.upstream_transfers;
+  $('#upstream-info').hidden = !transfers;
+  if (transfers) {
+    const formatBytes = n => {
+      const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
+      let unit = 0;
+      while (n >= 1000 && unit < units.length - 1) { n /= 1000; unit++; }
+      return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
+    };
+    $('#upstream-total').textContent = `${formatBytes(transfers.total_body_bytes)} read from provider responses since ${date(transfers.since)}. Includes ${formatBytes(transfers.transport_decoded_bytes)} measured after HTTP decompression.`;
+    const breakdown = $('#upstream-breakdown');
+    breakdown.replaceChildren();
+    for (const [key, label] of Object.entries({ guide: 'Programme guides', catalogue_access: 'Catalogue and account access', media_probe: 'Media checks', live_candidate: 'Live candidates', live_primary: 'Live primaries', live_standby: 'Live standbys', other: 'Other' })) {
+      breakdown.append(el('dt', label), el('dd', formatBytes(transfers.body_bytes[key] || 0)));
+    }
+  }
   const next = $('#upcoming'); next.replaceChildren();
   if (need) next.append(el('article', `${compactNumber(need)} roster vacancies. ${compactNumber(db.eligible_discovery)} accounts eligible for initial discovery now. Media auditions retain global and provider pacing.`, 'schedule-card'));
   if (db.next_discovery / 1000 > snapshot.collected) next.append(el('article', 'Earliest initial-discovery provider slot ' + countdown(db.next_discovery / 1000), 'schedule-card'));

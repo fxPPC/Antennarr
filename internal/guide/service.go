@@ -34,6 +34,7 @@ type Service struct {
 	retryNeeded        bool
 	networkDone        chan struct{}
 	resume             *refreshRun
+	deferredRun        *refreshRun
 	generation         uint64
 	alternateSequence  uint64
 	alternateAttempts  map[int64]uint64
@@ -49,6 +50,7 @@ func (s *Service) changed() {
 	s.mu.Lock()
 	s.generation++
 	s.resume = nil
+	s.deferredRun = nil
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -67,14 +69,16 @@ func (s *Service) Run(ctx context.Context) {
 	s.Trigger()
 	var retry <-chan time.Time
 	for {
+		deferredRetry := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
 		case <-retry:
+			deferredRetry = true
 		case <-tick.C:
 		}
-		_ = s.Refresh(ctx)
+		_ = s.refresh(ctx, deferredRetry)
 		s.mu.Lock()
 		pending := s.retryNeeded
 		s.mu.Unlock()
@@ -127,17 +131,19 @@ type job struct {
 	alternate                   bool
 }
 type channelInput struct {
-	issues    []string
-	ch        catalog.Channel
-	pin       string
-	old       snapshot
-	reason    string
-	attempted bool
-	matched   bool
-	short     []catalog.GuideRoster
-	available bool
+	issues     []string
+	ch         catalog.Channel
+	pin        string
+	old        snapshot
+	reason     string
+	attempted  bool
+	matched    bool
+	freshMatch bool
+	short      []catalog.GuideRoster
+	available  bool
 }
 type inputs struct {
+	plan         [32]byte
 	channels     map[string]*channelInput
 	feeds        map[string]string
 	jobs         []*job
@@ -347,14 +353,16 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 		j.addRoster(c, r)
 	}
 
+	var hints []catalog.GuideStationHint
 	if len(in.jobs) > 0 {
-		hints, err := s.store.GuideStationHints(ctx)
+		var err error
+		hints, err = s.store.GuideStationHints(ctx)
 		if err != nil {
 			return in, err
 		}
 		in.addStationHints(hints)
 	}
-
+	in.plan = guidePlan(in, roster, hints)
 	return in, nil
 }
 func (s *Service) xmltvURL(account int64) (string, error) {
@@ -430,7 +438,19 @@ func (s *Service) getSource(ctx context.Context, raw string) (*http.Response, er
 		}
 		return nil
 	}
-	return netguard.Request(ctx, &client, http.MethodGet, raw)
+	resp, err := netguard.Request(ctx, &client, http.MethodGet, raw)
+	if err != nil {
+		return nil, errors.Join(errGuideTransport, err)
+	}
+	countGuideBody(ctx, resp)
+	return resp, nil
+}
+
+func bulkSubscriptionURL(sub catalog.GuideSubscription, kind string) string {
+	if sub.Advertised == "" && kind == "xtream" {
+		return accountXMLTV(sub.Account)
+	}
+	return sub.Advertised
 }
 
 func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideRoster) (catalog.GuideSubscription, error) {
@@ -443,11 +463,7 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 		return subscription, err
 	}
 	if j.short == nil {
-		raw := subscription.Advertised
-		if raw == "" && owner.Kind == "xtream" {
-			raw = accountXMLTV(subscription.Account)
-		}
-		if j.url != raw {
+		if j.url != bulkSubscriptionURL(subscription, owner.Kind) {
 			s.Trigger()
 			return subscription, errGuideChanged
 		}
@@ -564,8 +580,13 @@ func (s *Service) fetchOnce(ctx context.Context, j *job, now int64, selectStatio
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
 	}
 	stations, e := parseSelectedSource(contextReader{ctx, resp.Body}, now, &origin, selectStation)
-	if e != nil && windowed && ctx.Err() == nil {
-		return nil, "", errors.Join(errInvalidGuideResponse, e)
+	if e != nil {
+		if !errors.Is(e, errInvalidGuideResponse) {
+			e = errors.Join(errGuideParse, e)
+		}
+		if windowed && ctx.Err() == nil {
+			e = errors.Join(errInvalidGuideResponse, e)
+		}
 	}
 	return stations, origin, e
 }
@@ -597,6 +618,10 @@ type inventory map[string]map[string]Candidate
 
 type originKey struct{ channel, origin string }
 type refreshRun struct {
+	completed           map[bulkKey]*job
+	retryUntil          time.Time
+	reused              int
+	receivedBytes       int64
 	in                  inputs
 	choices             map[string]map[string]Candidate
 	list                inventory
@@ -629,7 +654,9 @@ func (guideDeferred) TemporaryCheck() bool { return true }
 const errGuideChanged guideDeferred = "The source changed before its guide request. A fresh check is queued."
 const errGuideBusy guideDeferred = "Guide deferred while the source is busy."
 
-func (s *Service) Refresh(parent context.Context) (result error) {
+func (s *Service) Refresh(parent context.Context) error { return s.refresh(parent, false) }
+
+func (s *Service) refresh(parent context.Context, deferredRetry bool) (result error) {
 	s.mu.Lock()
 	if s.networkDone != nil {
 		s.mu.Unlock()
@@ -641,6 +668,8 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 	networkDone := make(chan struct{})
 	s.networkDone = networkDone
 	run := s.resume
+	previous := s.deferredRun
+	s.deferredRun = nil
 	generation := s.generation
 	s.resume = nil
 	s.mu.Unlock()
@@ -660,7 +689,10 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 		s.networkDone = nil
 		s.mu.Unlock()
 	}()
-	if run == nil || time.Since(run.savedAt) > 15*time.Minute || time.Since(time.Unix(run.now, 0)) > 2*time.Hour {
+	if run != nil {
+		run.receivedBytes = 0
+	}
+	if run == nil || time.Since(run.savedAt) > 15*time.Minute || time.Since(time.Unix(run.now, 0)) > 2*time.Hour || (!run.retryUntil.IsZero() && time.Now().After(run.retryUntil)) {
 		in, err := s.inputs(ctx)
 		if err != nil {
 			if parent.Err() == nil && ctx.Err() != nil {
@@ -668,10 +700,14 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 			}
 			return err
 		}
-		run = &refreshRun{in: in, now: time.Now().Unix(),
+		now := time.Now()
+		run = &refreshRun{in: in, now: now.Unix(),
 			cooldown: map[string]bool{}, refused: map[int64]bool{}, origins: map[string]string{},
-			choices: map[string]map[string]Candidate{}, list: inventory{},
+			choices: map[string]map[string]Candidate{}, list: inventory{}, completed: map[bulkKey]*job{},
 			perOrigin: map[originKey][]string{}, ambiguous: map[originKey]bool{}}
+		if deferredRetry && previous != nil && now.Before(previous.retryUntil) && in.plan == previous.in.plan && s.canReuseBulk(ctx, previous.completed) {
+			run.keepResults(previous)
+		}
 	}
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
@@ -704,6 +740,11 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 			continue
 		}
 		j := run.in.jobs[run.index]
+		if j.short == nil && run.completed[bulkKey{j.account, j.url}] != nil {
+			run.index++
+			run.reused++
+			continue
+		}
 		var stations map[string]*station
 		var origin string
 		var err error
@@ -713,7 +754,7 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 		case j.short != nil && run.refused[j.account]:
 			err = guideHTTPStatus(http.StatusForbidden)
 		default:
-			stations, origin, err = s.fetch(ctx, j, run.now, run.accountStations(j))
+			stations, origin, err = s.fetch(withGuideBytes(ctx, &run.receivedBytes), j, run.now, run.accountStations(j))
 		}
 		if ctx.Err() != nil {
 			break
@@ -748,6 +789,9 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 			}
 		}
 		run.collect(j, stations, origin)
+		if j.short == nil {
+			run.completed[bulkKey{j.account, j.url}] = j
+		}
 	}
 	releaseNetwork()
 	if parent.Err() != nil {
@@ -770,8 +814,17 @@ func (s *Service) Refresh(parent context.Context) (result error) {
 	}
 	s.mu.Lock()
 	s.retryNeeded = run.deferred || run.backlog
+	if s.retryNeeded && generation == s.generation && len(run.completed) > 0 {
+		if run.retryUntil.IsZero() {
+			run.retryUntil = time.Unix(run.now, 0).Add(15 * time.Minute)
+		}
+		if time.Now().Before(run.retryUntil) {
+			run.list = nil // This pass has published its inventory.
+			s.deferredRun = run
+		}
+	}
 	s.mu.Unlock()
-	if run.failures > 0 && run.successes == 0 {
+	if run.failures > 0 && run.successes == 0 && run.reused == 0 {
 		return errNoReadableGuide
 	}
 	return nil
@@ -916,6 +969,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 			}
 			if len(st.programmes) > 0 {
 				c.matched = true
+				c.freshMatch = true
 			}
 			if old, seen := choices[ch][sid]; seen {
 				if j.short != nil || j.alternate {
@@ -968,7 +1022,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 		record.Schedule = resolved
 		record.Conflict = conflict
 		for _, listing := range resolved {
-			if listing.State != "cached" {
+			if c.freshMatch && listing.State != "cached" {
 				record.LastSuccess = now
 				break
 			}

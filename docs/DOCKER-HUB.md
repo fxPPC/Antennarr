@@ -8,7 +8,7 @@ Antennarr brings IPTV streams into Plex Live TV & DVR and Jellyfin Live TV. Choo
 docker pull antennarr/antennarr:1.2
 ```
 
-The image runs on Linux amd64 and ARM64. Use `1.2` to follow this series, `v1.2.0` to pin this release, or `latest` for the newest stable series.
+The image runs on Linux amd64 and ARM64. Use `1.2` to follow this series, `v1.2.1` to pin this release, or `latest` for the newest stable series.
 
 Open the web interface, choose one of the 20 city presets, and import your sources. For Plex, add the tuner address in **Live TV & DVR** and map the guide. For Jellyfin, use **Connect to Jellyfin** to get the tuner's M3U and XMLTV URLs for **Dashboard → Live TV**. Each of the six default tuner slots has its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [City and tuner setup](https://github.com/fxPPC/Antennarr/blob/stable/docs/MULTI-TUNER.md)
 
