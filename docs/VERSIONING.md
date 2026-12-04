@@ -23,7 +23,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 | Series | Status |
 | --- | --- |
 | 1.2 | Current stable series and default for new installations. |
-| 1.1 | Deprecated. The planned 1.1.4 patch is its final backport of fixes. |
+| 1.1 | Deprecated. 1.1.4 is its final backport of fixes. |
 | 1.0 | Unsupported. 1.0.9 was its last release. |
 | 1.3 | Next development series. |
 

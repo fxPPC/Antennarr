@@ -8,6 +8,8 @@ Guide retries reuse successful bulk listings while waiting for a busy source. Li
 
 This is a schema 11 patch. Keep your existing data directory, ports, and tuner URLs when upgrading from v1.2.0. Both versions can read and write the same catalogue. Save a full backup before changing versions. [Upgrade and rollback](INSTALL.md#upgrade)
 
+The Linux runtime has one known unfixed Low finding, CVE-2026-137076, in Wolfi FFmpeg 9.1-r1. The v1.2.1 review requires both final architecture scans to match this finding exactly. [Upstream FFmpeg fix](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211) · [Version-specific review](../scripts/release-security-reviews.json)
+
 # v1.2.0
 
 Each tuner now works with Jellyfin through its M3U playlist and XMLTV programme guide. Plex and Jellyfin can share an upstream feed. The lineup shows current and upcoming programmes, conflicting listings, the first guide gap, and whether a busy subscription delayed a refill.
