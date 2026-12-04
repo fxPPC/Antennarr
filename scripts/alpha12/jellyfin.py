@@ -379,6 +379,17 @@ def check_scheduled_recording(work, jf, ant_ip, admin_port, advertised_host):
     if not preserved or timer_identity(preserved) != timer_identity(booked):
         raise RuntimeError("Scheduled timer was replaced, remapped, or started before the guide check")
 
+    def recording_files():
+        return [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
+    def first_write():
+        if any(p.stat().st_size > 0 for p in recording_files()):
+            return time.monotonic(), time.time()
+        return None
+    # A timer fires before Jellyfin has opened the tuner and started its file.
+    # Measure that startup cost separately from the rate of recorded media.
+    first_recorded, first_wall = wait("Jellyfin to write its first recording bytes", first_write,
+                                      max(1, scheduled_start - time.time() + 15))
+    startup = first_wall - scheduled_start
     def live():
         return [v for v in an("/api/monitor")["live"] or [] if v["channel_id"] == "test-1"]
     wait("Jellyfin DVR primary and hot standby",
@@ -409,24 +420,32 @@ def check_scheduled_recording(work, jf, ant_ip, admin_port, advertised_host):
             if recovered["output_restarts"] or switched["output_restarts"]:
                 raise RuntimeError("Tuner output restarted during a source change")
             def completed():
-                files = [p for p in recordings.rglob("*") if p.suffix.lower() in {".ts", ".mkv", ".mp4"}]
+                files = recording_files()
                 active = jf("/LiveTv/Timers?isActive=true")["Items"]
                 viewers = an("/api/monitor")["playback"]["viewers"]
                 return files[0] if len(files) == 1 and not active and viewers == 1 else None
             recording = wait("completed Jellyfin recording", completed, max(30, scheduled_end - time.time() + 30))
-            finish_offset = time.time() - scheduled_end
+            finished = time.time()
+            last_write = recording.stat().st_mtime
+            finish_offset = finished - scheduled_end
+            write_offset = last_write - scheduled_end
+            recording_wall = time.monotonic() - first_recorded - (finished - last_write)
             if not -2 <= finish_offset <= 10:
                 raise RuntimeError(f"Jellyfin finished {finish_offset:+.3f} s from scheduled end")
+            if abs(write_offset) > 2:
+                raise RuntimeError(f"Jellyfin's last media write was {write_offset:+.3f} s from scheduled end")
         finally:
             stop.set()
         direct_wall = observer.result(timeout=30)
     wait("release of both tuner readers", lambda: not live(), 30)
     direct_result = verify_recording(direct, direct_wall)
-    outcome = verify_recording(recording, scheduled_end - scheduled_start)
+    outcome = verify_recording(recording, recording_wall)
     return {**outcome, "direct_tuner_output": direct_result, "jellyfin": jf("/System/Info/Public")["Version"],
             "profiles": sorted(hosts), "shared_controller": True, "failovers": recovered["failovers"],
             "clock_fault_recovered": True, "output_restarts": recovered["output_restarts"],
+            "scheduled_seconds": scheduled_end - scheduled_start, "recording_startup_seconds": round(startup, 3),
             "seconds_from_scheduled_end": round(finish_offset, 3),
+            "last_write_from_scheduled_end": round(write_offset, 3),
             "hdhomerun_discovery_and_lineup_verified": True, "hdhomerun_audio_video_decoded": True,
             "stable_playback_url": True, "jellyfin_channel_and_programme_ids_preserved": True,
             "scheduled_timer_survived_channel_edit": True, "other_tuner_preserved": True,
