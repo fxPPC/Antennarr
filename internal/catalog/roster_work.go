@@ -26,6 +26,16 @@ type RosterSummary struct {
 	Deficit           int             `json:"deficit"`
 }
 
+// RecruitmentCandidates uses the checker's roster snapshot. Full single-provider
+// rosters audition only unrepresented groups. Vacancies can still use any provider.
+func (s *Store) RecruitmentCandidates(ch ChannelRoster, independentOnly bool) ([]Candidate, error) {
+	var mode queueMode
+	if independentOnly {
+		mode = "independent"
+	}
+	return s.queueCandidates(ch.ChannelID, 1, ch.Providers == 1 || ch.Policy.Preference == "diversity", mode)
+}
+
 // RosterState reports only work that enabled outputs can perform.
 func (s *Store) RosterState() (RosterSummary, error) {
 	return s.rosterState("", true)
