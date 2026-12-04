@@ -39,21 +39,32 @@ func accountEvent(tx *sql.Tx, id int64, now time.Time, kind, reason string, stri
 	return err
 }
 
+// Scheduling subtracts external_connections from the local connection_limit.
+// Calculate the provider's spare capacity before applying the local cap.
+func accountSchedulingCapacity(providerLimit, external int) (limit, occupied int) {
+	providerLimit = max(1, providerLimit)
+	limit = min(20, providerLimit)
+	available := min(limit, max(0, providerLimit-max(0, external)))
+	return limit, limit - available
+}
+
 // AccountMetadata records authenticated metadata without making a failed
 // catalogue look healthy. Account access checks should use ObserveAccountAccess.
-func (s *Store) AccountMetadata(id int64, limit int, expires int64, connections int) error {
-	_, e := s.DB.Exec(`UPDATE accounts SET connection_limit=?,expires=?,external_connections=?,next_check=CASE WHEN last_failure_kind='full_connections' AND ? THEN 0 ELSE next_check END,last_failure_kind=CASE WHEN last_failure_kind='full_connections' AND ? THEN '' ELSE last_failure_kind END,last_check=?,state=CASE WHEN state='unverified' THEN 'healthy' ELSE state END WHERE id=? AND state NOT IN('retired','manually_blocked')`, max(1, min(20, limit)), expires, max(0, connections), connections < max(1, limit), connections < max(1, limit), time.Now().Unix(), id)
+func (s *Store) AccountMetadata(id int64, providerLimit int, expires int64, connections int) error {
+	limit, occupied := accountSchedulingCapacity(providerLimit, connections)
+	hasSpare := limit > occupied
+	_, e := s.DB.Exec(`UPDATE accounts SET connection_limit=?,expires=?,external_connections=?,next_check=CASE WHEN last_failure_kind='full_connections' AND ? THEN 0 ELSE next_check END,last_failure_kind=CASE WHEN last_failure_kind='full_connections' AND ? THEN '' ELSE last_failure_kind END,last_check=?,state=CASE WHEN state='unverified' THEN 'healthy' ELSE state END WHERE id=? AND state NOT IN('retired','manually_blocked')`, limit, expires, occupied, hasSpare, hasSpare, time.Now().Unix(), id)
 	return e
 }
 
 // ObserveAccountAccess writes capacity evidence and its consequences together.
 // observed is when the provider request started, so a slower response cannot
 // replace newer evidence from a parallel check.
-func (s *Store) ObserveAccountAccess(id int64, limit int, expires int64, reported, owned int, known bool, observed time.Time) (AccountAccess, error) {
-	return s.observeAccountAccessAt(id, limit, expires, reported, owned, known, observed, time.Now())
+func (s *Store) ObserveAccountAccess(id int64, providerLimit int, expires int64, reported, owned int, known bool, observed time.Time) (AccountAccess, error) {
+	return s.observeAccountAccessAt(id, providerLimit, expires, reported, owned, known, observed, time.Now())
 }
 
-func (s *Store) observeAccountAccessAt(id int64, limit int, expires int64, reported, owned int, known bool, observed, now time.Time) (AccountAccess, error) {
+func (s *Store) observeAccountAccessAt(id int64, providerLimit int, expires int64, reported, owned int, known bool, observed, now time.Time) (AccountAccess, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return AccessUnknown, err
@@ -66,13 +77,14 @@ func (s *Store) observeAccountAccessAt(id int64, limit int, expires int64, repor
 	if cur.unavailable() {
 		return AccessDeferred, nil
 	}
+	providerLimit = max(1, providerLimit)
 	external := max(0, reported-owned)
 	result := AccessUnknown
 	if known {
 		switch {
-		case external >= max(1, limit):
+		case external >= providerLimit:
 			result = AccessFull
-		case owned > 0 && reported >= max(1, limit):
+		case owned > 0 && reported >= providerLimit:
 			result = AccessLocal
 		default:
 			result = AccessFree
@@ -83,11 +95,14 @@ func (s *Store) observeAccountAccessAt(id int64, limit int, expires int64, repor
 		return AccessDeferred, nil
 	}
 
-	if _, err = tx.Exec(`UPDATE accounts SET connection_limit=?,expires=?,
+	limit, occupied := accountSchedulingCapacity(providerLimit, external)
+	// The persisted scheduling fields form a pair. Leave both at their last
+	// known values when the provider does not report valid capacity data.
+	if _, err = tx.Exec(`UPDATE accounts SET connection_limit=CASE WHEN ? THEN ? ELSE connection_limit END,expires=?,
 	 external_connections=CASE WHEN ? THEN ? ELSE external_connections END,
 	 next_check=CASE WHEN last_failure_kind='full_connections' AND ? THEN max(next_check,?) ELSE next_check END,
 	 last_check=?,state=CASE WHEN state='unverified' THEN 'healthy' ELSE state END WHERE id=?`,
-		max(1, min(20, limit)), expires, known, external, result == AccessLocal || result == AccessUnknown, now.Add(time.Hour).Unix(), now.Unix(), id); err != nil {
+		known, limit, expires, known, occupied, result == AccessLocal || result == AccessUnknown, now.Add(time.Hour).Unix(), now.Unix(), id); err != nil {
 		return result, err
 	}
 	switch result {
