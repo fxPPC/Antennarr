@@ -286,13 +286,15 @@ async function switchTuners(page,first,channels,roster) {
   await go('output?tuner=primary&connect=jellyfin');
   await playlist.waitFor();
   assert.equal(await playlist.inputValue(),first.tuner_url+'/playlist.m3u');
-  await go('output?tuner=other&connect=jellyfin');
+  await go('output?tuner=other&connect=jellyfin&tab=guide');
   await page.getByText('Unable to load this lineup. Retrying shortly.').waitFor();
   assert.equal(await content.isVisible(),false);
   unavailable=false;
   await page.evaluate(()=>import('/admin/ui/output.js').then(m=>m.refresh()));
   await playlist.waitFor();
   assert.equal(await playlist.inputValue(),second.tuner_url+'/playlist.m3u');
+  assert.equal(await content.locator('[data-tuner-view="guide"]').evaluate(e=>e.open),true,
+    'Guide tab reopens after automatic retry');
   // Parameter-only navigation also changes the open client setup panel.
   await go('output?tuner=other&connect=plex');
   await content.getByRole('textbox',{name:'Tuner address',exact:true}).waitFor();
