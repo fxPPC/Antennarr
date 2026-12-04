@@ -64,9 +64,12 @@ def release_directory(path):
         os.close(directory)
 
 
-def publish(asset, output_fd):
+def publish(asset, output_fd, name=None):
     # Even when the build uses another filesystem, the final rename must be
     # local to the destination so readers always get a complete, verified file.
+    name = asset.name if name is None else name
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", name):
+        raise ValueError("Invalid release filename")
     temporary = ".antennarr-" + secrets.token_hex(16)
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
     fd = os.open(temporary, flags, 0o600, dir_fd=output_fd)
@@ -76,7 +79,7 @@ def publish(asset, output_fd):
             dst.flush()
             os.fchmod(dst.fileno(), 0o644)
             os.fsync(dst.fileno())
-        os.replace(temporary, asset.name, src_dir_fd=output_fd, dst_dir_fd=output_fd)
+        os.replace(temporary, name, src_dir_fd=output_fd, dst_dir_fd=output_fd)
     except BaseException:
         with suppress(FileNotFoundError):
             os.unlink(temporary, dir_fd=output_fd)
@@ -161,7 +164,8 @@ def build(target, version, output, output_fd, media):
         (stage / "README.txt").write_text(readme, encoding="utf-8")
         if mac:
             (resources / "README.txt").write_text(readme, encoding="utf-8")
-        archive = Path(work) / f"antennarr-{version}-{target}.zip"
+        asset_name = f"antennarr-{version}-{target}"
+        archive = Path(work) / "package.zip"
         if mac:
             # Seal the complete bundle, including the bundled helpers. Ad-hoc
             # signing checks integrity without claiming a Developer ID identity.
@@ -186,8 +190,8 @@ def build(target, version, output, output_fd, media):
             bad_entry = z.testzip()
             if bad_entry:
                 raise ValueError(f"ZIP verification failed for {bad_entry}")
-        publish(archive, output_fd)
-        print(output / archive.name, flush=True)
+        publish(archive, output_fd, asset_name + ".zip")
+        print(output / (asset_name + ".zip"), flush=True)
         if mac:
             layout = Path(work) / "Drag to Applications"
             layout.mkdir()
@@ -199,8 +203,8 @@ def build(target, version, output, output_fd, media):
             subprocess.run(["hdiutil", "create", "-volname", "Antennarr", "-fs", "HFS+",
                             "-format", "UDZO", "-srcfolder", str(layout), str(image)], check=True)
             subprocess.run(["hdiutil", "verify", "-quiet", str(image)], check=True)
-            publish(image, output_fd)
-            print(output / image.name, flush=True)
+            publish(image, output_fd, asset_name + ".dmg")
+            print(output / (asset_name + ".dmg"), flush=True)
 
 
 def copy_media(media, payload, folder, name):
@@ -211,10 +215,11 @@ def copy_media(media, payload, folder, name):
 
 
 def release_version(tag):
-    match = re.fullmatch(r"v1\.1\.(0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?", tag)
+    match = re.fullmatch(r"v1\.1\.(0|[1-9][0-9]{0,8})(?:-beta\.([1-9][0-9]{0,8}))?", tag)
     if not match:
         raise ValueError("expected a 1.1 release tag, for example v1.1.0 or v1.1.0-beta.1")
-    return tag
+    patch, beta = match.groups()
+    return f"v1.1.{int(patch)}" + (f"-beta.{int(beta)}" if beta else "")
 
 
 def main():

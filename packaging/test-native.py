@@ -445,6 +445,30 @@ def windows_beta_installer(root):
     return dest
 
 
+def stage_windows_installer(archive, root, expected):
+    if not expected or not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+        raise ValueError("A trusted installer SHA-256 is required")
+    target = root / "candidate-setup.exe"
+    digest = hashlib.sha256()
+    with archive.open("rb") as src:
+        dst = target.open("xb")
+        try:
+            with dst:
+                size = 0
+                while block := src.read(1024 * 1024):
+                    size += len(block)
+                    if size > 512 * 1024 * 1024:
+                        raise ValueError("Installer exceeds 512 MiB")
+                    digest.update(block)
+                    dst.write(block)
+            if digest.hexdigest() != expected.lower():
+                raise ValueError("Candidate Windows installer checksum mismatch")
+        except BaseException:
+            target.unlink()
+            raise
+    return target
+
+
 def windows_programs_folder():
     import ctypes
     folder = ctypes.create_unicode_buffer(260)
@@ -487,7 +511,7 @@ def new_mac_bundle(folder):
 
 
 @contextlib.contextmanager
-def installed(archive, root):
+def installed(archive, root, expected_sha256):
     package = root / "Test Applications"
     if archive.suffix == ".zip":
         package.mkdir()
@@ -529,6 +553,7 @@ def installed(archive, root):
     else:
         import ctypes
         import winreg
+        installer = stage_windows_installer(archive, root, expected_sha256)
         key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Antennarr.Beta_is1"
         try:
             previous = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
@@ -551,9 +576,9 @@ def installed(archive, root):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        first = windows_beta_installer(root) if active_firewall_test else archive
+        first = windows_beta_installer(root) if active_firewall_test else installer
         try:
-            invalid = subprocess.run([archive, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
+            invalid = subprocess.run([installer, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
                                      timeout=60, env=install_env)
             assert invalid.returncode != 0 and not uninstaller.exists() and not range_path.exists()
             subprocess.run([first, *flags, "/LOG=" + str(root / "install.log"), "/TASKS=", "/DIR=" + str(package)],
@@ -582,7 +607,7 @@ def installed(archive, root):
                     api(base_url, "/api/profiles/" + profile["id"], {"name": "Beta upgrade tuner", "enabled": True})
                     saved = api(base_url, "/api/profiles")[0]
                 # No directory or task overrides: Setup must find the previous installation itself.
-                subprocess.run([archive, *flags], check=True, timeout=120, env=install_env)
+                subprocess.run([installer, *flags], check=True, timeout=120, env=install_env)
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as entry:
                     expected_version = archive.name.removeprefix("antennarr-").split("-windows-")[0]
                     assert winreg.QueryValueEx(entry, "DisplayVersion")[0] == expected_version
@@ -597,7 +622,7 @@ def installed(archive, root):
                 print("Beta 2 in-place upgrade preserved the tuner, settings, login entry, and private firewall rule.")
             base = free_port_range()
             selected = f"{base}-{base + 6}"
-            subprocess.run([archive, *flags, "/LOG=" + str(root / "range.log"), "/PORTRANGE=" + selected,
+            subprocess.run([installer, *flags, "/LOG=" + str(root / "range.log"), "/PORTRANGE=" + selected,
                             "/DIR=" + str(package)], check=True, timeout=120, env=install_env)
             assert range_path.read_text().strip() == selected
             if active_firewall_test:
@@ -647,13 +672,14 @@ def tuner_only(base):
             assert exc.code == 404, f"{route}: expected tuner-only 404, got {exc.code}"
 
 
-def smoke(archive, root):
+def smoke(archive, root, expected_sha256):
     os_name = {"Darwin": "macos", "Windows": "windows"}[platform.system()]
     arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     ext = r"(?:\.zip|\.dmg)" if os_name == "macos" else r"(?:\.zip|-setup\.exe)"
-    match = re.fullmatch(r"antennarr-v1\.1\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?-" + os_name + "-" + arch + ext, archive.name)
-    assert match, f"Expected a release for {os_name}-{arch}, received {archive.name}"
-    with installed(archive, root) as package:
+    match = re.fullmatch(r"antennarr-v1\.1\.(?:0|[1-9][0-9]{0,8})(?:-beta\.[1-9][0-9]{0,8})?-" + os_name + "-" + arch + ext, archive.name)
+    if not match:
+        raise ValueError(f"Expected a 1.1 release package for {os_name}-{arch}")
+    with installed(archive, root, expected_sha256) as package:
         exercise(package, root, os_name, arch)
     print(f"{archive.name}: install, dependency diagnostic, audio/video, restart, network separation, and menu passed")
 
@@ -782,6 +808,7 @@ def exercise(package, root, os_name, arch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--sha256", help="trusted producer SHA-256 of the Windows installer")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-native-") as scratch:
-        smoke(args.archive.resolve(), Path(scratch))
+        smoke(args.archive.resolve(), Path(scratch), args.sha256)
