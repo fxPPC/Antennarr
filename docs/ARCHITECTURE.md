@@ -12,13 +12,11 @@ Full valid accounts release all roster memberships and return to the random inpu
 
 ## Live output
 
-Viewers of the same channel share one controller. Startup races eligible candidates within account/provider/global budgets. The first valid source becomes primary; another continuously receiving source becomes the hot backup when available. A faltering backup is replaced; primary failure promotes a ready backup and replenishes it. Each viewer has a bounded downstream queue; slow clients are disconnected independently. The last viewer leaving starts a brief grace period before upstream cleanup.
+Viewers of the same channel share one controller. Startup races eligible candidates within account/provider/global budgets. The first valid source becomes primary; another continuously receiving source becomes the hot backup when available. A faltering backup is replaced; primary failure promotes a ready backup and replenishes it. Each viewer has a bounded downstream queue; slow clients are disconnected independently. The last viewer leaving starts a brief grace period before upstream cleanup. At a compatible handoff, the first replacement video frame follows both the last decode timestamp and any later picture still queued for display. The AAC encoder spaces packets by their 48 kHz sample count. For H.264 the tuner waits up to two seconds for a clean decoder refresh picture (IDR). A recovery-only stream can still take over, with leading pictures that depend on the previous group discarded.
 
 External media uses DNS/IP-validated clients and a loopback-only FFmpeg gateway. Video is copied; final audio is AAC stereo at 48 kHz and 128 kbit/s, with one audio encoder thread per channel. No video transcoding is enabled. RAM buffers and subprocess/connection budgets are bounded. Plex priority is a host deployment choice, not a built-in Docker dependency.
 
 TS packaging repairs continuity counters and handles source timestamp discontinuities. Sources can differ in timing, resolution, codec, and programme parameters. Compatible-source recovery is tested with controlled fixtures; codec changes can still interrupt Plex decoding. An open HTTP connection does not prove client playback survived. Long-duration and household-client tests are separate from automated fixture results.
-
-At a compatible handoff, the first replacement video frame follows both the last decode timestamp and any later picture still queued for display. The AAC encoder spaces packets by their 48 kHz sample count. For H.264 the tuner waits up to two seconds for a clean decoder refresh picture (IDR). A recovery-only stream can still take over, with leading pictures that depend on the previous group discarded.
 
 ## State and recovery
 
