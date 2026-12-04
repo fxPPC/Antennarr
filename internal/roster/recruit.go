@@ -26,7 +26,7 @@ func (s *Service) recruit(ctx context.Context, channels []catalog.ChannelRoster,
 		if ch.Count >= ch.Policy.Target {
 			continue
 		}
-		pool, err := s.Store.QueueCandidates(ch.ChannelID, 1)
+		pool, err := s.Store.RecruitmentCandidates(ch, false)
 		if err != nil {
 			s.report("Select recruitment candidate", err)
 			return false
@@ -38,4 +38,39 @@ func (s *Service) recruit(ctx context.Context, channels []catalog.ChannelRoster,
 		}
 	}
 	return false
+}
+
+// Examine one full, single-provider roster per turn. Rotate even when there is no
+// usable independent account, so an empty queue cannot starve another channel.
+func (s *Service) checkIndependentReserve(ctx context.Context, channels []catalog.ChannelRoster, v config.Settings) bool {
+	var first, next *catalog.ChannelRoster
+	for i := range channels {
+		ch := &channels[i]
+		if ch.Providers != 1 || ch.Count < ch.Policy.Target {
+			continue
+		}
+		if first == nil || ch.ChannelID < first.ChannelID {
+			first = ch
+		}
+		if ch.ChannelID > s.lastIndependentChannel && (next == nil || ch.ChannelID < next.ChannelID) {
+			next = ch
+		}
+	}
+	if next == nil {
+		next = first
+	}
+	if next == nil {
+		return false
+	}
+	s.lastIndependentChannel = next.ChannelID
+	pool, err := s.Store.RecruitmentCandidates(*next, true)
+	if err != nil {
+		s.report("Select independent provider for a full roster", err)
+		return false
+	}
+	if len(pool) == 0 {
+		return false
+	}
+	s.probe(ctx, pool[0], v)
+	return true
 }

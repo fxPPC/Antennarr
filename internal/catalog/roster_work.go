@@ -148,7 +148,7 @@ func (s *Store) rosterObserved(id int64, success bool, allowed map[string]bool) 
 		}
 		n, _ := res.RowsAffected()
 		if n == 0 {
-			if e = s.admit(ch, id, now); e != nil {
+			if e = s.admit(ch, id, now, allowed == nil); e != nil {
 				return e
 			}
 		}
