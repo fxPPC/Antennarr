@@ -30,13 +30,18 @@ type Mux struct {
 	Err          error
 }
 
+// AAC frames contain a fixed number of samples. Overlapping timestamps at a
+// source splice make a DVR that copies AAC rewind the recording. Keep the first
+// timestamp and real forward gaps, and let each encoded frame finish playing.
+const aacTimestamps = "setts=ts='if(eq(N,0),TS,max(TS,PREV_OUTDTS+PREV_OUTDURATION))'"
+
 func Remux(parent context.Context, binary string, emit func([]byte), versions ...int) (*Mux, error) {
 	version := 0
 	if len(versions) > 0 {
 		version = versions[0] % 32
 	}
 	ctx, cancel := context.WithCancel(parent)
-	cmd := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-probesize", "262144", "-analyzeduration", "500000", "-fflags", "+genpts+discardcorrupt", "-dts_delta_threshold", "0.5", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-threads:a", "1", "-mpegts_flags", "+resend_headers+initial_discontinuity", "-tables_version", strconv.Itoa(version), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
+	cmd := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-probesize", "262144", "-analyzeduration", "500000", "-fflags", "+genpts+discardcorrupt", "-dts_delta_threshold", "0.5", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-threads:a", "1", "-bsf:a", aacTimestamps, "-mpegts_flags", "+resend_headers+initial_discontinuity", "-tables_version", strconv.Itoa(version), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")
 	stdin, e := cmd.StdinPipe()
 	if e != nil {
 		cancel()

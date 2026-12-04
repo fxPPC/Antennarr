@@ -18,6 +18,8 @@ External media uses DNS/IP-validated clients and a loopback-only FFmpeg gateway.
 
 TS packaging repairs continuity counters and handles source timestamp discontinuities. Sources can differ in timing, resolution, codec, and programme parameters. Compatible-source recovery is tested with controlled fixtures; codec changes can still interrupt Plex decoding. An open HTTP connection does not prove client playback survived. Long-duration and household-client tests are separate from automated fixture results.
 
+At a compatible handoff, the first replacement video frame follows both the last decode timestamp and any later picture still queued for display. The AAC encoder spaces packets by their 48 kHz sample count. For H.264 the tuner waits up to two seconds for a clean decoder refresh picture (IDR). A recovery-only stream can still take over, with leading pictures that depend on the previous group discarded.
+
 ## State and recovery
 
 All persistent state is under /data. Version 1.1 migrates SQLite schema 8 to 9, retaining the primary tuner and channel identities. Each output profile owns its channel definitions and roster memberships; accounts and stream budgets remain shared. Private per-profile listeners use one stream manager, keyed by globally unique channel IDs. Backups/restores are manual, bounded, validated, and include application state; Plex state is external. Startup integrity failure refuses the database rather than replacing it. See INSTALL.md for upgrades and recovery.
