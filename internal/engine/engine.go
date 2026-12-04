@@ -73,6 +73,8 @@ type Status struct {
 	Width            int    `json:"width"`
 	Height           int    `json:"height"`
 	Standby          string `json:"standby"`
+
+	LastHandoff *HandoffTiming `json:"last_handoff,omitempty"`
 }
 
 func (e *Engine) Status() []Status {
@@ -80,6 +82,10 @@ func (e *Engine) Status() []Status {
 	defer e.mu.Unlock()
 	out := []Status{}
 	for _, v := range e.live {
+		if v.LastHandoff != nil {
+			latest := *v.LastHandoff
+			v.LastHandoff = &latest
+		}
 		out = append(out, v)
 	}
 	return out
@@ -191,25 +197,26 @@ func (f *feed) unhealthy(now time.Time) bool {
 // live delivery. Cancellation closes the shared output and every upstream.
 func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) error {
 	started := time.Now()
-	var lastOutput, firstOutput, switchGap, measuredSwitches atomic.Int64
-	var handoff atomic.Bool
-	deliver := func(b []byte) {
+	var firstOutput atomic.Int64
+	var handoff handoffTrace
+	logHandoff := func(v *HandoffTiming) {
+		if v != nil {
+			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", v.OutputGapMS, "phases", v)
+		}
+	}
+	deliver := func(muxID uint64, b []byte) {
 		if len(b) == 0 {
 			return
 		}
-		elapsed := time.Since(started)
-		previous := lastOutput.Swap(elapsed.Nanoseconds())
-		switched := handoff.Swap(false)
+		now := time.Now()
+		first, completed := handoff.output(muxID, now)
 		emit(b)
-		if previous == 0 {
-			firstOutput.Store(elapsed.Milliseconds())
-			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed.Milliseconds())
-		} else if switched {
-			gap := (elapsed - time.Duration(previous)).Milliseconds()
-			switchGap.Store(gap)
-			measuredSwitches.Add(1)
-			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", gap)
+		if first {
+			elapsed := now.Sub(started).Milliseconds()
+			firstOutput.Store(elapsed)
+			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed)
 		}
+		logHandoff(completed)
 	}
 	// An admitted upstream needs provider capacity. Viewers joining an
 	// existing channel share it without interrupting background checks.
@@ -440,15 +447,16 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				p := b[i : i+188]
 				if p[0] == 0x47 && p[1]&0x9f == 1 && p[2] == 0 && p[3]&0x10 != 0 {
 					switched = true
-					handoff.Store(true)
+					handoff.submitting(time.Now())
 					break
 				}
 			}
 		}
-		if !mux.Send(b) {
-			if switched {
-				handoff.Store(false)
-			}
+		accepted := mux.Send(b)
+		if switched {
+			logHandoff(handoff.submitted(accepted))
+		}
+		if !accepted {
 			return false
 		}
 		if switched {
@@ -467,10 +475,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if mux == nil {
 			clock = media.SpliceClock{}
 			var err error
+			muxID := handoff.newMux()
+			output := func(b []byte) { deliver(muxID, b) }
 			if e.NewOutput != nil {
-				mux, err = e.NewOutput(ctx, deliver, muxVersion)
+				mux, err = e.NewOutput(ctx, output, muxVersion)
 			} else {
-				mux, err = media.Remux(ctx, e.Binary, deliver, muxVersion)
+				mux, err = media.Remux(ctx, e.Binary, output, muxVersion)
 			}
 			muxStarted = time.Now()
 			outputCodec = f.info.Codec + "/" + f.info.AudioCodec
@@ -665,6 +675,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		restart := old != nil && old.info.Codec != f.info.Codec
 		preferIDRUntil = time.Time{}
 		if hadPrimary {
+			handoff.promote(time.Now())
 			switchPending = true
 			switchReason = "replacement source ready"
 			if old != nil {
@@ -701,6 +712,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					ghost = nil
 				}
 				if wasPrimary {
+					handoff.start(time.Now(), f.analyzer.Snapshot(), "source_stopped")
 					if ghost != nil && !ghost.unhealthy(time.Now()) {
 						if err := promote(ghost); err != nil {
 							outputFailed("Could not start replacement output")
@@ -783,6 +795,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				for _, f := range feeds {
 					if f.candidate.UHD {
 						if primary == f {
+							handoff.start(time.Now(), f.analyzer.Snapshot(), "source_policy")
 							primary = nil
 						}
 						if ghost == f {
@@ -839,6 +852,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			if primary != nil && (primary.unhealthy(now) || audioStalled) {
 				bad := primary
+				trigger := "source_unhealthy"
+				if audioStalled {
+					trigger = "decoded_audio_stalled"
+				}
+				handoff.start(time.Now(), bad.analyzer.Snapshot(), trigger)
 				if ghost != nil && !ghost.unhealthy(now) {
 					if err := promote(ghost); err != nil {
 						outputFailed("Could not start replacement output")
@@ -885,7 +903,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if now.Before(outputRetry) {
 				retrySeconds = int(outputRetry.Sub(now).Seconds()) + 1
 			}
-			status := Status{FirstOutputMS: firstOutput.Load(), SwitchGapMS: switchGap.Load(), MeasuredSwitches: measuredSwitches.Load(), Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			lastHandoff, measuredSwitches := handoff.snapshot()
+			status := Status{FirstOutputMS: firstOutput.Load(), LastHandoff: lastHandoff, MeasuredSwitches: measuredSwitches, Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			if lastHandoff != nil {
+				status.SwitchGapMS = lastHandoff.OutputGapMS
+			}
 			if primary != nil {
 				status.Primary = primary.candidate.AccountID
 				status.PrimaryProcess = int(primary.process.Load())

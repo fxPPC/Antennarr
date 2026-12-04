@@ -268,7 +268,11 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		if len(states) != 1 || states[0].MeasuredSwitches == 0 || states[0].FirstOutputMS <= 0 || states[0].SwitchGapMS > 5000 {
 			t.Errorf("missing output or excessive switch gap: %+v", states)
 		} else {
-			t.Logf("first output %d ms, switch output gap %d ms", states[0].FirstOutputMS, states[0].SwitchGapMS)
+			v := states[0].LastHandoff
+			if v == nil || v.Trigger == "" || v.LastVideoAgeMS < 0 || v.DecisionToPromoteMS < 0 || v.PromoteToSubmitMS < 0 || v.SubmitToNextWriteMS < 0 || v.OutputGapMS != states[0].SwitchGapMS {
+				t.Errorf("missing source-to-output phases: %+v", v)
+			}
+			t.Logf("first output %d ms, last handoff %+v", states[0].FirstOutputMS, v)
 		}
 	}
 	cancel()

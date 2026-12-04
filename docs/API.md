@@ -149,4 +149,17 @@ A portal URL and MAC alone create an account marked **Needs subscriber playlist*
 
 In 1.2, guide summaries include `coverage_seconds` from the current time to the first gap, `first_gap` as a Unix timestamp, and `busy_source` when a station refill was deferred because its source was busy. Per-source feed errors are listed separately in `source_issues`. Playback status reports `first_output_ms`, `measured_switches`, and `switch_gap_ms` at the server's shared media output. Client buffering can change the interruption a viewer experiences.
 
+Playback status includes `last_handoff` after the first measured switch. The `channel output after switch` log carries the same fields under `phases`.
+
+| Field | Measurement in milliseconds |
+| --- | --- |
+| `last_packet_age_ms`, `last_video_age_ms`, `last_audio_age_ms` | Time since the departing source last delivered transport bytes or changed its video or audio timestamp, measured when the controller decided to replace it. |
+| `last_output_age_ms` | Time since the last write to the shared output when the controller made that decision. |
+| `decision_to_promote_ms` | Time from that decision until the controller selected the replacement. |
+| `promote_to_submit_ms` | Time from selection until the accepted submission of the replacement's first video data began. This can include the wait for a decodable picture. |
+| `submit_to_next_write_ms` | Time from the start of that submission to the next write from the same output process. A reused process can still have earlier bytes buffered. |
+| `output_gap_ms` | Interval between that write and the preceding write to the shared output. |
+
+`trigger` identifies a stopped source, an unhealthy source, stalled decoded audio, or a source policy change. An age of `-1` means the corresponding input had not been observed. Superseded selections and rejected submissions do not increment `measured_switches`.
+
 Stable 1.2 uses schema 11. Back up before upgrading and restore the earlier version’s backup when returning to an older schema. [Upgrade and rollback](INSTALL.md#upgrade)
