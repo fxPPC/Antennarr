@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func mediaProbeFixture(t *testing.T) (*Gateway, string) {
+func mediaProbeFixture(t *testing.T, change func([]byte)) (*Gateway, string) {
 	t.Helper()
 	dir := os.Getenv("ANTENNARR_TEST_FIXTURES")
 	if dir == "" {
@@ -26,6 +26,9 @@ func mediaProbeFixture(t *testing.T) (*Gateway, string) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if change != nil {
+		change(sample)
+	}
 	client := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(sample)), Header: http.Header{"Content-Type": []string{"video/mp2t"}}, Request: r}, nil
 	})}
@@ -38,7 +41,7 @@ func mediaProbeFixture(t *testing.T) (*Gateway, string) {
 }
 
 func TestRealMediaProbe(t *testing.T) {
-	g, binary := mediaProbeFixture(t)
+	g, binary := mediaProbeFixture(t, nil)
 	result := g.Probe(context.Background(), binary, "https://authorised-fixture.example/test.ts", 3*time.Second)
 	if !result.Success || result.Codec != "h264" || result.Height != 720 {
 		t.Fatalf("%+v", result)
@@ -46,10 +49,43 @@ func TestRealMediaProbe(t *testing.T) {
 	t.Logf("validated media: %+v", result)
 }
 
+// The slowly advancing AAC clock lets the input rate limiter deliver this
+// source too fast, even though it has valid frames throughout.
+func TestRealMediaProbeRejectsCompressedAudioClock(t *testing.T) {
+	g, binary := mediaProbeFixture(t, func(sample []byte) {
+		for i := 0; i+188 <= len(sample); i += 188 {
+			p := sample[i : i+188]
+			if int(p[1]&31)<<8|int(p[2]) != 257 {
+				continue
+			}
+			pos, _ := clockFields(p)
+			if pos == 0 {
+				continue
+			}
+			pes := p[pos:]
+			stamp := pts(pes[9:])
+			shiftPES(pes[9:], stamp/2-stamp)
+			if pes[7]&0x40 != 0 && pes[8] >= 10 && len(pes) >= 19 {
+				dts := pts(pes[14:])
+				shiftPES(pes[14:], dts/2-dts)
+			}
+		}
+	})
+	for _, duration := range []time.Duration{time.Second, 2 * time.Second, 3 * time.Second} {
+		t.Run(duration.String(), func(t *testing.T) {
+			t.Parallel()
+			result := g.Probe(context.Background(), binary, "https://authorised-fixture.example/test.ts", duration)
+			if kind, _ := result.FailureDetail(); result.Success || result.Reason != ClockAudioCadence || kind != "clock_drift" {
+				t.Fatalf("source with overlapping AAC timestamps qualified: %+v (kind %s)", result, kind)
+			}
+		})
+	}
+}
+
 // A check must release the upstream process and provider connection before it
 // starts either local inspection process.
 func TestProbeFinishesCaptureBeforeInspection(t *testing.T) {
-	g, binary := mediaProbeFixture(t)
+	g, binary := mediaProbeFixture(t, nil)
 	result, sample := g.captureProbeSample(context.Background(), binary, "https://fixture.example/sample.ts", 3*time.Second)
 	if !result.Success || len(sample) == 0 || len(sample)%188 != 0 {
 		t.Fatal(result, len(sample))

@@ -14,22 +14,35 @@ type Stats struct {
 	VideoChanges, AudioChanges       int
 	Bytes                            int64
 	InvalidAudio                     int
+	ClockIssue                       string // first sustained media-clock error during this feed
 }
 type Analyzer struct {
-	audioCodec         string
-	mu                 sync.Mutex
-	s                  Stats
-	videoPTS, audioPTS uint64
-	haveV, haveA       bool
+	audioCodec           string
+	mu                   sync.Mutex
+	s                    Stats
+	videoPTS, audioPTS   uint64
+	haveV, haveA         bool
+	videoRate, audioRate rateWindow
+	audioCadence         audioCadence
 }
 
 func pts(b []byte) uint64 {
 	return (uint64(b[0]&14) << 29) | (uint64(b[1]) << 22) | (uint64(b[2]&254) << 14) | (uint64(b[3]) << 7) | uint64(b[4]>>1)
 }
-func (a *Analyzer) Push(b []byte) error {
+
+// decodeTimestamp reads the decode-order clock of a PES with a complete PTS.
+func decodeTimestamp(pes []byte) uint64 {
+	if pes[7]&0x40 != 0 && pes[8] >= 10 && len(pes) >= 19 {
+		return pts(pes[14:19])
+	}
+	return pts(pes[9:14])
+}
+
+func (a *Analyzer) Push(b []byte) error { return a.pushAt(b, time.Now()) }
+
+func (a *Analyzer) pushAt(b []byte, now time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
 	for i := 0; i+188 <= len(b); i += 188 {
 		p := b[i : i+188]
 		if p[0] != 0x47 || p[1]&0x80 != 0 {
@@ -38,21 +51,40 @@ func (a *Analyzer) Push(b []byte) error {
 		a.s.Bytes += 188
 		a.s.LastPacket = now
 		pid := int(p[1]&31)<<8 | int(p[2])
-		if p[1]&0x40 == 0 || p[3]&0x10 == 0 {
+		if pid != 256 && pid != 257 {
 			continue
 		}
 		offset := 4
 		if p[3]&0x20 != 0 {
 			offset += int(p[4]) + 1
+			if p[4] > 0 && p[5]&0x80 != 0 {
+				if pid == 256 {
+					a.videoRate = rateWindow{}
+				} else {
+					a.audioRate, a.audioCadence = rateWindow{}, audioCadence{}
+				}
+			}
+		}
+		if p[3]&0x10 == 0 || offset >= len(p) {
+			continue
+		}
+		if p[1]&0x40 == 0 {
+			if pid == 257 && a.s.ClockIssue == "" {
+				a.audioCadence.frames.push(p[offset:])
+			}
+			continue
 		}
 		if offset+14 > 188 {
 			continue
 		}
 		pes := p[offset:]
-		if pes[0] != 0 || pes[1] != 0 || pes[2] != 1 || pes[7]&0x80 == 0 {
+		if pes[0] != 0 || pes[1] != 0 || pes[2] != 1 || pes[7]&0x80 == 0 || pes[8] < 5 {
 			continue
 		}
 		stamp := pts(pes[9:14])
+		if a.s.ClockIssue == "" {
+			a.s.ClockIssue = a.observeRate(pid, pes, stamp, now)
+		}
 		if pid == 256 && (!a.haveV || stamp != a.videoPTS) {
 			a.videoPTS = stamp
 			a.haveV = true
@@ -87,6 +119,34 @@ func (a *Analyzer) Push(b []byte) error {
 		}
 	}
 	return nil
+}
+
+func (a *Analyzer) observeRate(pid int, pes []byte, stamp uint64, now time.Time) string {
+	if pid == 256 {
+		// DTS is in decode order even when B pictures reorder presentation timestamps.
+		return a.videoRate.observe(decodeTimestamp(pes), now, ClockVideoFast, ClockVideoSlow)
+	}
+	if issue := a.audioRate.observe(stamp, now, ClockAudioFast, ClockAudioSlow); issue != "" {
+		return issue
+	}
+	start := 9 + int(pes[8])
+	if start <= len(pes) && (a.audioCodec == "" || a.audioCodec == "aac") {
+		remaining := int(pes[4])<<8 | int(pes[5])
+		if remaining == 0 {
+			remaining = -1
+		} else {
+			remaining -= start - 6
+			if remaining < 0 {
+				a.audioCadence = audioCadence{}
+				return ""
+			}
+		}
+		issue := a.audioCadence.begin(stamp, remaining)
+		a.audioCadence.frames.push(pes[start:])
+		return issue
+	}
+	a.audioCadence = audioCadence{}
+	return ""
 }
 
 // The source adapter emits complete audio frames at PES starts. Check their
@@ -240,6 +300,8 @@ func (g *Gateway) captureProbeSample(parent context.Context, binary, raw string,
 	switch {
 	case invalid:
 		result.Reason = "invalid transport packet"
+	case stats.ClockIssue != "":
+		result.Reason = stats.ClockIssue
 	case stats.VideoChanges < 3:
 		result.Reason = "video timestamps did not progress"
 	case stats.AudioChanges < 3:

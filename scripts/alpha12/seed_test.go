@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,15 @@ func TestSeedJellyfinDVR(t *testing.T) {
 	const stamp = "20060102150405 -0700"
 	start := now.Add(-time.Minute).Format(stamp)
 	handoff := now.Add(2 * time.Minute).Format(stamp)
-	end := now.Add(210 * time.Second).Format(stamp)
+	length := 90
+	if raw := os.Getenv("ANTENNARR_DVR_SECONDS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 90 || value > 3600 {
+			t.Fatal("ANTENNARR_DVR_SECONDS must be 90–3600")
+		}
+		length = value
+	}
+	end := now.Add(2*time.Minute + time.Duration(length)*time.Second).Format(stamp)
 	data := map[string]string{}
 	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		body, ok := data[r.URL.String()]
