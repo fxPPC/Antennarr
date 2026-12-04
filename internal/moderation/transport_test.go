@@ -82,6 +82,31 @@ func TestCDNLimitPropagatesToProbeOwner(t *testing.T) {
 		t.Fatal("CDN deferral not propagated")
 	}
 }
+func TestProbeRemembersExistingRedirectCooldown(t *testing.T) {
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().UnixMilli()
+	until := now + time.Hour.Milliseconds()
+	if err := store.ProviderTrouble("cdn.example", now, until, false); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithProvider(context.Background(), "owner.example")
+	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://cdn.example/media", nil)
+	tr := Transport{Store: store, ObserveOnly: true, Base: rt(func(*http.Request) (*http.Response, error) {
+		t.Fatal("request sent during cooldown")
+		return nil, nil
+	})}
+	if _, err := tr.RoundTrip(r); err == nil || ProbeRetryAt(ctx) != until || !ProbeDeferred(ctx) {
+		t.Fatal("redirect retry deadline", err, ProbeRetryAt(ctx), until)
+	}
+	if store.ProviderDeferred("owner.example", now) {
+		t.Fatal("unrelated owner streams were delayed")
+	}
+}
+
 func TestRetryAfterFormats(t *testing.T) {
 	now := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
