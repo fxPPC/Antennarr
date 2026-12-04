@@ -418,6 +418,10 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}
 		delete(feeds, f.candidate.StreamID)
 		f.cancel()
+		if primary == nil && f.role == "primary" {
+			// The old primary is leaving before another source is available.
+			handoff.start(time.Now(), f.analyzer.Snapshot(), "primary_unavailable")
+		}
 		if !failed {
 			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
 		}
@@ -667,6 +671,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	}
 	promote := func(f *feed) error {
 		old := primary
+		if old != nil && preferIDRUntil.IsZero() {
+			// With a ready standby the selection itself is the decision. A
+			// subsequent choice of a better entry picture retains that decision.
+			handoff.start(time.Now(), old.analyzer.Snapshot(), "replacement_selected")
+		}
 		primary = f
 		f.role = "primary"
 		if ghost == f {
@@ -712,7 +721,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					ghost = nil
 				}
 				if wasPrimary {
-					handoff.start(time.Now(), f.analyzer.Snapshot(), "source_stopped")
 					if ghost != nil && !ghost.unhealthy(time.Now()) {
 						if err := promote(ghost); err != nil {
 							outputFailed("Could not start replacement output")
@@ -795,7 +803,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				for _, f := range feeds {
 					if f.candidate.UHD {
 						if primary == f {
-							handoff.start(time.Now(), f.analyzer.Snapshot(), "source_policy")
 							primary = nil
 						}
 						if ghost == f {
@@ -852,11 +859,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			if primary != nil && (primary.unhealthy(now) || audioStalled) {
 				bad := primary
-				trigger := "source_unhealthy"
-				if audioStalled {
-					trigger = "decoded_audio_stalled"
-				}
-				handoff.start(time.Now(), bad.analyzer.Snapshot(), trigger)
 				if ghost != nil && !ghost.unhealthy(now) {
 					if err := promote(ghost); err != nil {
 						outputFailed("Could not start replacement output")

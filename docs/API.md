@@ -160,6 +160,6 @@ Playback status includes `last_handoff` after the first measured switch. The `ch
 | `submit_to_next_write_ms` | Time from the start of that submission to the next write from the same output process. A reused process can still have earlier bytes buffered. |
 | `output_gap_ms` | Interval between that write and the preceding write to the shared output. |
 
-`trigger` identifies a stopped source, an unhealthy source, stalled decoded audio, or a source policy change. An age of `-1` means the corresponding input had not been observed. Superseded selections and rejected submissions do not increment `measured_switches`.
+`trigger` distinguishes selection of an available replacement (`replacement_selected`) from release of the former primary while waiting for a replacement (`primary_unavailable`). The separate source failure or policy event records why the former primary left. An age of `-1` means the corresponding input had not been observed. Superseded selections and rejected submissions do not increment `measured_switches`.
 
 Stable 1.2 uses schema 11. Back up before upgrading and restore the earlier version’s backup when returning to an older schema. [Upgrade and rollback](INSTALL.md#upgrade)
