@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.0`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.1`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -72,6 +72,8 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex or Jellyfin.
 
 Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
+
+**Rollback from v1.2.1 to v1.2.0.** Stop Antennarr and recreate the container with `antennarr/antennarr:v1.2.0` and the same appdata, ports, and network. On a desktop, stop the app before reinstalling the v1.2.0 package. Both patches use schema 11.
 
 **Rollback to an earlier schema.** Stop 1.2 and save its data separately. Run the earlier version with its original data directory or restore the full backup made in that version into a fresh directory. This applies to 1.0 (schema 8), 1.1 (schema 9), and 1.2 previews using schema 10. Restore the same network, ports, and tuner URLs. Changes made since the backup belong to the newer installation.
 

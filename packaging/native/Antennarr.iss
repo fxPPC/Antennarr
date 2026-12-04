@@ -1,6 +1,6 @@
 ; Both native payloads come from the desktop ZIPs built for this release.
 #ifndef AppVersion
-  #error AppVersion is required (e.g. v1.2.0)
+  #error AppVersion is required (e.g. v1.2.1)
 #endif
 #ifndef Amd64PayloadDir
   #error Amd64PayloadDir is required
