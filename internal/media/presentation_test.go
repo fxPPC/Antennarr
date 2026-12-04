@@ -12,8 +12,8 @@ import (
 // PresentationRewinds performs a bounded check when the live decoder is free.
 // An incomplete picture group, cancellation, or timeout is inconclusive.
 func PresentationRewinds(ctx context.Context, binary string, sample []byte) bool {
-	check := TryLivePresentationCheck()
-	return check != nil && check(ctx, binary, sample)
+	check := TryLiveVideoCheck(true, false)
+	return check != nil && check(ctx, binary, sample) == VideoRewind
 }
 
 func TestDecodedPresentationRequiresRepeatedInteriorRewinds(t *testing.T) {
@@ -127,19 +127,19 @@ func TestPresentationConfirmationIsBounded(t *testing.T) {
 	// still excludes another live worker and returns its slot on cancellation.
 	admissionPresentationSlot <- struct{}{}
 	defer func() { <-admissionPresentationSlot }()
-	check := TryLivePresentationCheck()
+	check := TryLiveVideoCheck(true, false)
 	if check == nil {
 		t.Fatal("admission occupied the reserved live decoder")
 	}
-	if queued := TryLivePresentationCheck(); queued != nil {
+	if queued := TryLiveVideoCheck(true, false); queued != nil {
 		t.Fatal("two live checks acquired one decoder")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if check(ctx, "/nonexistent/ffmpeg", make([]byte, 188)) {
+	if check(ctx, "/nonexistent/ffmpeg", make([]byte, 188)) != VideoOK {
 		t.Fatal("cancelled live check produced a verdict")
 	}
-	if next := TryLivePresentationCheck(); next == nil {
+	if next := TryLiveVideoCheck(true, false); next == nil {
 		t.Fatal("cancelled check held the live decoder")
 	} else {
 		next(ctx, "", nil)
