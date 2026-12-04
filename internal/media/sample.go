@@ -3,7 +3,6 @@ package media
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os/exec"
 	"path/filepath"
@@ -32,41 +31,9 @@ func ProbeBinary(binary string) string {
 func Inspect(ctx context.Context, binary string, sample []byte) (Info, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ProbeBinary(binary), "-v", "error", "-threads", "1", "-show_streams", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "json", "-f", "mpegts", "-i", "pipe:0")
-	cmd.Stdin = bytes.NewReader(sample)
-	raw, e := cmd.Output()
-	if e != nil {
-		if ctx.Err() != nil {
-			return Info{}, ctx.Err()
-		}
-		return Info{}, errors.New("media inspection failed")
-	}
-	var rows struct {
-		Streams []struct {
-			Type   string `json:"codec_type"`
-			Codec  string `json:"codec_name"`
-			Width  int    `json:"width"`
-			Height int    `json:"height"`
-		}
-	}
-	if json.Unmarshal(raw, &rows) != nil {
-		return Info{}, errors.New("invalid media inspection")
-	}
-	info := Info{}
-	audio := false
-	for _, s := range rows.Streams {
-		if s.Type == "video" {
-			info.Codec = s.Codec
-			info.Width = s.Width
-			info.Height = s.Height
-		}
-		if s.Type == "audio" {
-			audio = true
-			info.AudioCodec = s.Codec
-		}
-	}
-	if info.Codec == "" || !audio {
-		return info, errors.New("video or audio missing")
+	info, err := sampleInfo(ctx, binary, sample)
+	if err != nil {
+		return info, err
 	}
 	// Audio and video each get one decoder thread; filter graphs use one thread each.
 	decode := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-v", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-threads", "1", "-frames:v", "1", "-t", "2", "-progress", "pipe:1", "-f", "null", "-")

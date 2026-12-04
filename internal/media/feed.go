@@ -12,6 +12,7 @@ import (
 type Stats struct {
 	LastPacket, LastVideo, LastAudio time.Time
 	VideoChanges, AudioChanges       int
+	VideoReorders                    int // packet hint only; valid B pictures can reorder
 	Bytes                            int64
 	InvalidAudio                     int
 	ClockIssue                       string // first sustained media-clock error during this feed
@@ -60,6 +61,7 @@ func (a *Analyzer) pushAt(b []byte, now time.Time) error {
 			if p[4] > 0 && p[5]&0x80 != 0 {
 				if pid == 256 {
 					a.videoRate = rateWindow{}
+					a.haveV = false
 				} else {
 					a.audioRate, a.audioCadence = rateWindow{}, audioCadence{}
 				}
@@ -86,6 +88,9 @@ func (a *Analyzer) pushAt(b []byte, now time.Time) error {
 			a.s.ClockIssue = a.observeRate(pid, pes, stamp, now)
 		}
 		if pid == 256 && (!a.haveV || stamp != a.videoPTS) {
+			if a.haveV && suspectPacketOrder(stamp, a.videoPTS) {
+				a.s.VideoReorders++
+			}
 			a.videoPTS = stamp
 			a.haveV = true
 			a.s.VideoChanges++
@@ -156,6 +161,13 @@ func (a *Analyzer) SetAudioCodec(codec string) {
 	defer a.mu.Unlock()
 	a.audioCodec = codec
 	a.s.InvalidAudio = 0
+}
+func (a *Analyzer) RejectPresentation() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s.ClockIssue == "" {
+		a.s.ClockIssue = ClockVideoPresentation
+	}
 }
 func (a *Analyzer) Snapshot() Stats { a.mu.Lock(); defer a.mu.Unlock(); return a.s }
 func (g *Gateway) Copy(ctx context.Context, binary, raw string, emit func([]byte)) error {
@@ -238,6 +250,9 @@ func (g *Gateway) Probe(ctx context.Context, binary, raw string, duration time.D
 	if err != nil {
 		result.Success = false
 		result.Reason = "media sample failed decoding"
+		if errors.Is(err, ErrVideoPresentation) {
+			result.Reason = ClockVideoPresentation
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			result.TimedOut = true
 			result.Reason = "media inspection timed out"
