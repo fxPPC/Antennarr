@@ -184,6 +184,7 @@ func (s *Store) Event(kind, channel string, source int64, reason string) {
 			"source audio could not be decoded":  "audio_invalid",
 			"source media clock drift":           "clock_drift",
 			media.ClockVideoPresentation:         "clock_drift",
+			media.VideoDecodeDamage:              "video_invalid",
 		}[detail]
 		if code == "" {
 			code = "media_failure"

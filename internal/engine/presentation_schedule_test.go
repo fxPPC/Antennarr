@@ -24,7 +24,7 @@ func TestBusyPresentationDecoderPreservesPendingHints(t *testing.T) {
 	if hints < 3 {
 		t.Fatalf("fixture produced only %d reorder hints", hints)
 	}
-	release := media.TryLivePresentationCheck()
+	release := media.TryLiveVideoCheck(true, false)
 	if release == nil {
 		t.Fatal("test could not reserve the live decoder")
 	}
@@ -35,13 +35,13 @@ func TestBusyPresentationDecoderPreservesPendingHints(t *testing.T) {
 
 	now := time.Now()
 	var workers sync.WaitGroup
-	engine.checkPresentation(f, now, &workers, nil)
+	engine.checkVideo(f, now, &workers, nil, false)
 	if f.checkedReorders != 0 || !f.nextPresentationCheck.After(now) ||
 		f.nextPresentationCheck.Sub(now) >= time.Second {
 		t.Fatalf("busy decoder consumed evidence or set an inappropriate retry: %d, %s", f.checkedReorders, f.nextPresentationCheck.Sub(now))
 	}
 	free()
-	engine.checkPresentation(f, f.nextPresentationCheck, &workers, nil)
+	engine.checkVideo(f, f.nextPresentationCheck, &workers, nil, false)
 	workers.Wait()
 	if f.checkedReorders != hints {
 		t.Fatalf("queued hints were lost without new input: recorded %d of %d", f.checkedReorders, hints)
@@ -63,7 +63,7 @@ func TestBlockedPresentationVerdictDoesNotHoldOtherTuners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if check := media.TryLivePresentationCheck(); check == nil || !check(context.Background(), binary, sample) {
+	if check := media.TryLiveVideoCheck(true, false); check == nil || check(context.Background(), binary, sample) != media.VideoRewind {
 		t.Fatal("fixture did not contain a confirmed presentation fault")
 	}
 	engine := &Engine{Binary: binary}
@@ -90,7 +90,7 @@ func TestBlockedPresentationVerdictDoesNotHoldOtherTuners(t *testing.T) {
 		}
 		workers.Wait()
 	}()
-	engine.checkPresentation(retired, time.Now(), &workers, full)
+	engine.checkVideo(retired, time.Now(), &workers, full, false)
 	if retired.checkedReorders == 0 {
 		t.Fatal("first source was not admitted")
 	}
@@ -98,7 +98,7 @@ func TestBlockedPresentationVerdictDoesNotHoldOtherTuners(t *testing.T) {
 	available := make(chan event, 1)
 	deadline := time.Now().Add(5 * time.Second)
 	for other.checkedReorders == 0 && time.Now().Before(deadline) {
-		engine.checkPresentation(other, time.Now(), &workers, available)
+		engine.checkVideo(other, time.Now(), &workers, available, false)
 		if other.checkedReorders == 0 {
 			time.Sleep(10 * time.Millisecond)
 		}
