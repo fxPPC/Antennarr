@@ -40,8 +40,8 @@ Troubleshooting
 
   If the app won’t start, check desktop.log and whether another instance is
   using the ports. If FFmpeg or FFprobe is missing, reinstall the app. To use
-  your own compatible tools, set ANTENNARR_FFMPEG to the full path to FFmpeg
-  and keep FFprobe in the same directory.
+  your own compatible tools, set ANTENNARR_FFMPEG to the full path to ffmpeg
+  (ffmpeg.exe on Windows), and keep ffprobe in the same directory.
   For foreground automation, set ANTENNARR_HEADLESS=1.
   @CLI@
 

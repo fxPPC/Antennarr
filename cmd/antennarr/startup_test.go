@@ -76,10 +76,7 @@ func TestDataDirectoryHonoursOverridesAndAppDefaults(t *testing.T) {
 	}
 }
 
-func TestNativeMediaRequiresCompanionProbe(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		t.Skip("native desktop media lookup")
-	}
+func TestInstalledMediaRequiresCompanionProbe(t *testing.T) {
 	dir := t.TempDir()
 	ext := ""
 	if runtime.GOOS == "windows" {
@@ -101,6 +98,15 @@ func TestNativeMediaRequiresCompanionProbe(t *testing.T) {
 	}
 	if got, err := ffmpegBinary(); err != nil || got != binary {
 		t.Fatal(got, err)
+	}
+}
+
+func TestConfiguredMediaRejectsUnexpectedExecutables(t *testing.T) {
+	for _, path := range []string{filepath.Join(t.TempDir(), "another-tool"), filepath.Join("relative", "ffmpeg"), "ffmpeg -version", strings.Repeat("a", 4097)} {
+		t.Setenv("ANTENNARR_FFMPEG", path)
+		if _, err := ffmpegBinary(); err == nil || !strings.Contains(err.Error(), "full path") {
+			t.Fatal("unexpected media executable was accepted")
+		}
 	}
 }
 
