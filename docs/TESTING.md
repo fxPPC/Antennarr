@@ -73,3 +73,7 @@ On Plex Media Server 1.43.5 with two guide providers, decoding the programme GUI
 Four bookings of the same future episode showed why the station matters. The template’s rating key scheduled nothing with either **Any** or the selected station. The selected guide’s numeric episode key booked the right episode on the selected station. With **Any**, it also booked an unrelated programme on the other DVR. All four rules were removed before airtime. A separate in-progress booking recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding with diagnostics.
 
 To check that case manually, read the exact GUID’s `metadata_items.id` from a read-only copy of the selected Plex EPG database. Verify the GUID and airing at `GET /<epgIdentifier>/metadata/<id>`. The section and episode endpoints tested here returned only the encoded GUID as a rating key. Numeric IDs can identify a different programme on another DVR, even with a provider specified. Keep them out of automatic bookings. Plex owns the guide and recording schedule. Antennarr supplies the stream.
+
+## Guide download regression
+
+Verify that repeated automatic passes and unrelated catalogue edits reuse a healthy bulk feed while retrying a busy one. Cover credential renewal, newly matched stations, failure backoff, cache bounds, and the automatic transfer budget. Verify a real listing gap remains a gap, and reused listings leave the source success time intact.

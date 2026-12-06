@@ -13,7 +13,7 @@ import (
 	"antennarr/internal/catalog"
 )
 
-func TestDeferredRetryKeepsBulkVotesAndRealGaps(t *testing.T) {
+func TestAutomaticRefreshReusesHealthyBulkFeed(t *testing.T) {
 	ctx := context.Background()
 	store, err := catalog.Open(t.TempDir())
 	if err != nil {
@@ -58,72 +58,58 @@ func TestDeferredRetryKeepsBulkVotesAndRealGaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refresh := func(retry bool) {
+	refresh := func(force bool) {
 		t.Helper()
-		if err := s.refresh(ctx, retry); err != nil {
+		if err := s.refresh(ctx, force); err != nil {
 			t.Fatal(err)
 		}
 	}
 	refresh(false)
-	if requests["readable.example"] != 1 || s.deferredRun == nil || s.deferredRun.receivedBytes != int64(len(xml)) {
-		t.Fatal("initial reads", requests, s.deferredRun)
+	if requests["readable.example"] != 1 || requests["busy.example"] != 1 {
+		t.Fatal("initial reads", requests)
 	}
-	// A reused source is evidence from the prior pass, not a new success.
 	stamp := now.Add(-5 * time.Minute).Unix()
 	if _, err := store.DB.Exec("UPDATE guide_channels SET snapshot=json_set(snapshot,'$.last_success',?) WHERE channel_id=?", stamp, ch.ID); err != nil {
 		t.Fatal(err)
 	}
-	refresh(true)
+	refresh(false)
 	var reported int64
 	if err := store.DB.QueryRow("SELECT json_extract(snapshot,'$.last_success') FROM guide_channels WHERE channel_id=?", ch.ID).Scan(&reported); err != nil || stamp != reported {
 		t.Fatal("reused bulk advanced success time", reported, err)
-	}
-	if requests["readable.example"] != 1 || requests["busy.example"] != 2 || s.deferredRun == nil || s.deferredRun.reused != 1 || s.deferredRun.receivedBytes != 0 {
-		t.Fatal("deferred retry reread bulk", requests, s.deferredRun)
 	}
 	rows, err := s.Programmes(ctx, "primary")
 	if err != nil || len(rows[ch.ID]) != 1 || rows[ch.ID][0].Title != "Next programme" || rows[ch.ID][0].Start <= now.Unix() {
 		t.Fatal("external gap or vote lost", rows[ch.ID], err)
 	}
 
-	// The deferred provider comes back without rereading the first.
+	// The other profile's catalogue changes while its guide is busy.
+	secondChannel.Aliases = []string{"Additional label"}
+	if _, err = store.SaveChannel(secondChannel); err != nil {
+		t.Fatal(err)
+	}
 	busy = false
-	refresh(true)
-	if requests["readable.example"] != 1 || requests["busy.example"] != 3 || s.deferredRun != nil {
-		t.Fatal("deferred source failed to recover", requests)
+	refresh(false)
+	if requests["readable.example"] != 1 || requests["busy.example"] != 3 {
+		t.Fatal("unrelated catalogue change or busy retry fetched a healthy guide", requests)
 	}
 	rows, err = s.Programmes(ctx, second.ID)
 	if err != nil || len(rows[secondChannel.ID]) != 1 || rows[secondChannel.ID][0].Title != "Recovered programme" {
 		t.Fatal("recovered listings missing from tuner", rows[secondChannel.ID], err)
 	}
-	busy = true
-	refresh(false)
-	// Changing the catalogue outside guide admin must invalidate the previous plan.
-	ch.Aliases = []string{"Additional label"}
-	if _, err = store.SaveChannel(ch); err != nil {
-		t.Fatal(err)
-	}
-	refresh(true)
-	if requests["readable.example"] != 3 {
-		t.Fatal("edited catalogue reused the old selection", requests)
-	}
 
-	s.deferredRun.retryUntil = time.Now().Add(-time.Millisecond)
-	refresh(true)
-	if requests["readable.example"] != 4 {
-		t.Fatal("expired source results reused", requests)
-	}
+	key := bulkIdentity(&job{url: "https://readable.example/guide"})
+	entry := s.bulk.entries[key]
+	entry.due = time.Now().Add(-time.Second)
+	s.bulk.entries[key] = entry
 	refresh(false)
-	if requests["readable.example"] != 5 {
+	if requests["readable.example"] != 2 || requests["busy.example"] != 3 {
+		t.Fatal("only the expired guide should be read again", requests)
+	}
+	refresh(true)
+	if requests["readable.example"] != 3 || requests["busy.example"] != 4 {
 		t.Fatal("explicit refresh skipped source", requests)
 	}
 
-	s, _ = New(store, client)
-	busy = false
-	refresh(true)
-	if requests["readable.example"] != 6 || s.deferredRun != nil {
-		t.Fatal("restart failed to read current feeds", requests)
-	}
 }
 
 func TestGuideFailureClassesAndConsumedBytes(t *testing.T) {
@@ -180,27 +166,65 @@ func TestDeferralDoesNotPublishWrappedRequestDetails(t *testing.T) {
 	}
 }
 
-func TestGuidePlanRespondsToSubscriptionChanges(t *testing.T) {
-	in := inputs{channels: map[string]*channelInput{}, jobs: []*job{{account: 1, url: "https://fixture.example/guide"}}}
-	row := catalog.GuideRoster{ChannelID: "a", Account: 1, StreamID: 2, Limit: 1, Station: "a"}
-	sign := func(r catalog.GuideRoster) [32]byte { return guidePlan(in, []catalog.GuideRoster{r}, nil) }
-	first := sign(row)
-	row.Limit = 0
-	if sign(row) != first {
-		t.Fatal("free slot changed subscription identity")
+func TestBulkCacheBackoffBudgetAndIdentity(t *testing.T) {
+	ctx := context.Background()
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	row.Account = 2
-	if sign(row) == first {
-		t.Fatal("replacement account retained old votes")
+	defer store.Close()
+	requests := 0
+	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		requests++
+		return guideResponse(r, http.StatusNotFound, ""), nil
+	})}
+	s, err := New(store, client)
+	if err != nil {
+		t.Fatal(err)
 	}
-	row.Account = 1
-	row.StreamID = 3
-	if sign(row) == first {
-		t.Fatal("replacement stream retained old votes")
+	run := &refreshRun{now: time.Now().Unix()}
+	j := &job{url: "https://fixture.example/guide"}
+	if _, _, _, err := s.readBulk(ctx, run, j); err == nil {
+		t.Fatal("failed read succeeded")
 	}
-	row.StreamID = 2
-	in.jobs[0].url += "?renewed"
-	if sign(row) == first {
-		t.Fatal("renewed guide URL retained old votes")
+	if _, _, _, err := s.readBulk(ctx, run, j); !errors.Is(err, errGuideBackoff) || requests != 1 {
+		t.Fatal("failed feed fetched again", err, requests)
+	}
+	j.url += "?renewed"
+	run.receivedBytes = bulkPassBytes
+	if _, _, _, err := s.readBulk(ctx, run, j); !errors.Is(err, errGuideBacklog) || requests != 1 {
+		t.Fatal("overspent bulk budget", err, requests)
+	}
+	run.receivedBytes = 0
+	if _, _, _, err := s.readBulk(ctx, run, j); errors.Is(err, errGuideBackoff) || requests != 2 {
+		t.Fatal("new URL reused prior failure", err, requests)
+	}
+}
+
+func TestBulkCacheChecksNewStationSelection(t *testing.T) {
+	const fixture = `<tv><channel id="one"><display-name>One</display-name></channel><channel id="two"><display-name>Two</display-name></channel></tv>`
+	one := func(_ string, st *station) bool { return st.id == "one" }
+	stations, err := parseSelectedSource(strings.NewReader(fixture), time.Now().Unix(), nil, one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := bulkResult{stations: stations}
+	if !bulkMatchesSelection(r, one) || bulkMatchesSelection(r, nil) || bulkMatchesSelection(r, func(_ string, st *station) bool { return st.id == "two" }) {
+		t.Fatal("reuse ignored the current station selection")
+	}
+}
+
+func TestBulkCacheEnforcesRetentionLimit(t *testing.T) {
+	now := time.Now()
+	var cache bulkCache
+	k := bulkKey{account: 1}
+	cache.put(k, bulkResult{size: bulkCacheBytes, due: now.Add(time.Minute)}, now)
+	cache.put(bulkKey{account: 2}, bulkResult{size: 1, due: now.Add(time.Hour)}, now)
+	if len(cache.entries) != 1 || cache.size != bulkCacheBytes {
+		t.Fatal("retention limit exceeded")
+	}
+	cache.prune(now.Add(time.Minute))
+	if len(cache.entries) != 0 || cache.size != 0 {
+		t.Fatal("expired cache still held listings")
 	}
 }
