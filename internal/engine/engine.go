@@ -123,6 +123,11 @@ type feed struct {
 	stalls         []time.Time
 	lastPacket     time.Time
 	lastRecorded   time.Time
+
+	ctx                   context.Context
+	checkedReorders       int
+	nextPresentationCheck time.Time
+	videoDamage           videoDamageHistory
 }
 type event struct {
 	f     *feed
@@ -130,6 +135,9 @@ type event struct {
 	ready bool
 	info  media.Info
 	err   error
+
+	presentationFault bool
+	damagedWindow     videoWindow
 }
 
 func (f *feed) buffer(b []byte) {
@@ -375,7 +383,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		} else if hadPrimary {
 			role = "primary replacement candidate"
 		}
-		f := &feed{role: role, traffic: traffic, bufferDuration: buffer, stallTimeout: stall, candidate: c, cancel: stop, started: time.Now(), lastRecorded: time.Now()}
+		now := time.Now()
+		f := &feed{
+			ctx: sourceCtx, cancel: stop, role: role, traffic: traffic, candidate: c,
+			bufferDuration: buffer, stallTimeout: stall, started: now, lastRecorded: now,
+			nextPresentationCheck: now.Add(2 * time.Second),
+		}
 		feeds[c.StreamID] = f
 		wg.Add(1)
 		go func() {
@@ -402,6 +415,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 						lastInspection = time.Now()
 						info, err := e.Inspect(sourceCtx, sample)
 						if err != nil {
+							if errors.Is(err, media.ErrVideoPresentation) {
+								f.analyzer.RejectPresentation()
+								stop()
+								return
+							}
 							// A full undecodable window cannot gain a later keyframe.
 							if len(sample) == sampleLimit {
 								sample = sample[:0]
@@ -433,12 +451,19 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return
 		}
 		stalls := 1
+		if reason == media.VideoDecodeDamage {
+			stalls = 0
+			lastIssue = reason
+		}
 		// A latched clock fault takes precedence over EOF, stall checks, or
 		// release of an unused racer. Its media was still arriving.
 		if issue := f.analyzer.Snapshot().ClockIssue; issue != "" {
 			failed = true
 			stalls = 0
 			reason = "source media clock drift"
+			if issue == media.ClockVideoPresentation {
+				reason = issue
+			}
 			lastIssue = issue
 		}
 		delete(feeds, f.candidate.StreamID)
@@ -775,6 +800,17 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if feeds[f.candidate.StreamID] != f {
 				continue
 			}
+			if ev.damagedWindow.end != 0 {
+				now := time.Now()
+				// Keep a recoverable source when there is no working alternate.
+				if f == primary && ghost != nil && !ghost.unhealthy(now) && f.videoDamage.confirm(ev.damagedWindow, now) {
+					failSource(f, now, media.VideoDecodeDamage)
+				}
+				continue
+			}
+			if ev.presentationFault {
+				f.analyzer.RejectPresentation()
+			}
 			// The analyser runs ahead of the event queue. Check its latched clock
 			// verdict before announcing readiness or forwarding another packet.
 			if ev.err != nil || f.analyzer.Snapshot().ClockIssue != "" {
@@ -819,6 +855,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					f.stalls = f.stalls[1:]
 				}
 				f.buffer(ev.data)
+				e.checkVideo(f, now, &wg, events, f == primary && ghost != nil)
 				if primary == f && mux != nil && preferIDRUntil.IsZero() {
 					if !sendOutput(f, ev.data) {
 						outputFailed("Output queue or process stopped")

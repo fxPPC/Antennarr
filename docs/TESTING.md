@@ -48,6 +48,10 @@ Run `python3 scripts/check-image-vulnerabilities.py --require-clean < REPORT.jso
 
 ### Jellyfin scheduled recording
 
+With the generated media fixtures available, run `go test ./internal/media ./internal/engine -run 'Presentation'`. The controls include ordinary H.264 B-picture reordering at 29.97 Hz and 59.94 Hz. The tests change selected picture timestamps while preserving the encoded pictures, decode clock, and AAC. The full gateway test introduces the fault after the primary and standby are playing. It checks for one promotion, continuous replacement picture and sound, and zero tuner output restarts.
+
+With the same generated fixtures, run `go test -race ./internal/media ./internal/engine -run 'VideoDamage|VideoIntegrity'` for decoder health. The live case uses ordinary dropped transport packets that a relay has repackaged into a continuous H.264 stream. Check that an isolated fault keeps the primary in service, then that repeated damage promotes one healthy standby, leaves the tuner output running, and preserves decodable picture and sound.
+
 Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report jellyfin-acceptance.json` with a locally built candidate and Docker. The test configures a Jellyfin M3U tuner and XMLTV guide, schedules a recording, and drops the primary source during capture. The replacement initially plays at normal speed, then develops a timing fault. The tuner must switch back to a healthy source and keep the recording open through its scheduled end. The two feeds have different frame rates and frame reordering delays. The test decodes the saved recording and the direct tuner output. It checks that each contains picture and sound from both sources, and compares both decoded timelines with elapsed wall time. It also rejects backwards presentation timestamps on either track. Use `--recording-seconds 3600` for a full-hour recording. The release workflow runs this on native AMD64 and ARM64 and attaches each report to the release.
 
 Build the exact patch candidate and run the full scheduled programme on isolated data.
@@ -73,3 +77,7 @@ On Plex Media Server 1.43.5 with two guide providers, decoding the programme GUI
 Four bookings of the same future episode showed why the station matters. The template’s rating key scheduled nothing with either **Any** or the selected station. The selected guide’s numeric episode key booked the right episode on the selected station. With **Any**, it also booked an unrelated programme on the other DVR. All four rules were removed before airtime. A separate in-progress booking recorded over three minutes of H.264 video and AAC audio. The complete file passed strict FFmpeg decoding with diagnostics.
 
 To check that case manually, read the exact GUID’s `metadata_items.id` from a read-only copy of the selected Plex EPG database. Verify the GUID and airing at `GET /<epgIdentifier>/metadata/<id>`. The section and episode endpoints tested here returned only the encoded GUID as a rating key. Numeric IDs can identify a different programme on another DVR, even with a provider specified. Keep them out of automatic bookings. Plex owns the guide and recording schedule. Antennarr supplies the stream.
+
+## Guide download regression
+
+Verify that repeated automatic passes and unrelated catalogue edits reuse a healthy bulk feed while retrying a busy one. Cover credential renewal, newly matched stations, failure backoff, cache bounds, and the automatic transfer budget. Verify a real listing gap remains a gap, and reused listings leave the source success time intact.

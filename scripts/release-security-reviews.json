@@ -2833,5 +2833,22 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.2": {
+    "reviewed_on": "2026-12-06",
+    "decision": "The maintainer approved publication of v1.2.2 only if both final Linux scans (AMD64 and ARM64) contain exactly the single unfixed Low finding below. A fix or any difference requires a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/47675366071",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
   }
 }
