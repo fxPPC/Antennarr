@@ -6,6 +6,8 @@ Antennarr checks repeated backwards H.264 picture timestamps and can switch away
 
 Keep your existing data directory, tuner addresses, and ports. The catalogue stays on schema 11. Save a full backup and the running image before upgrading. [Upgrade and rollback](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade)
 
+The Linux release review allows one unfixed Low finding, CVE-2026-137076 in Wolfi FFmpeg 9.1-r1, only when both architecture scans match it exactly. [Version-specific security review](https://github.com/fxPPC/Antennarr/blob/v1.2.2/scripts/release-security-reviews.json)
+
 # v1.2.1
 
 Antennarr now checks each source’s audio and video timing against elapsed time during Plex and Jellyfin recordings. If a source runs fast or slow for a sustained period, Antennarr switches to an eligible backup. A change between AAC and Dolby audio keeps complete audio packets and preserves the shared tuner's recording clock.
