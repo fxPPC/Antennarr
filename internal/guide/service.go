@@ -32,6 +32,7 @@ type Service struct {
 	mu                 sync.Mutex
 	cancel             context.CancelFunc
 	retryNeeded        bool
+	refreshRequested   bool
 	networkDone        chan struct{}
 	resume             *refreshRun
 	bulk               bulkCache
@@ -47,7 +48,12 @@ func New(store *catalog.Store, client *http.Client) (*Service, error) {
 	return &Service{store: store, client: client, wake: make(chan struct{}, 1)}, nil
 }
 func (s *Service) changed() {
+	s.requestRefresh(false)
+}
+
+func (s *Service) requestRefresh(fresh bool) {
 	s.mu.Lock()
+	s.refreshRequested = s.refreshRequested || fresh
 	s.generation++
 	s.resume = nil
 	if s.cancel != nil {
@@ -658,6 +664,8 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		s.mu.Unlock()
 		return errors.New("guide refresh already running")
 	}
+	force = force || s.refreshRequested
+	s.refreshRequested = false
 	ctx, cancel := context.WithCancel(parent)
 	s.cancel = cancel
 	s.retryNeeded = false
