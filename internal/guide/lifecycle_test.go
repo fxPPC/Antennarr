@@ -93,14 +93,15 @@ func TestQueuedAccountGuideFollowsSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("validated/rostered plan %d: %v", len(in.jobs), err)
 	}
 	queued := in.jobs[0]
-	canReuse := func() bool {
-		return s.canReuseBulk(ctx, map[bulkKey]*job{{queued.account, queued.url}: queued})
-	}
-	if !canReuse() {
-		t.Fatal("current subscription must remain eligible for deferred retry")
-	}
 	if err = s.Refresh(ctx); err != nil || calls != 1 {
 		t.Fatal("normal guide", err, calls)
+	}
+	canReuse := func() bool {
+		_, _, reused, err := s.readBulk(ctx, &refreshRun{in: in, now: now.Unix()}, queued)
+		return err == nil && reused
+	}
+	if !canReuse() || calls != 1 {
+		t.Fatal("valid subscription did not reuse its cached guide")
 	}
 	if err = s.SetPin(ctx, "primary", id, stationID("fixture.example", "station")); err != nil {
 		t.Fatal(err)

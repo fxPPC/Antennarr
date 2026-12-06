@@ -13,16 +13,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
+// A deployment may select its installed FFmpeg directory. Only the named media
+// binaries from that directory are executable through this setting.
+var mediaToolPath = regexp.MustCompile(`(?i)^(?:[^[:cntrl:]]*[/\\])?ffmpeg(?:\.exe)?$`)
+
 func ffmpegBinary() (string, error) {
 	configured := os.Getenv("ANTENNARR_FFMPEG")
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return env("ANTENNARR_FFMPEG", "ffmpeg"), nil
-	}
-	if configured == "" {
+	if configured != "" {
+		name := filepath.Base(configured)
+		if len(configured) > 4096 || !mediaToolPath.MatchString(configured) ||
+			(!strings.EqualFold(name, "ffmpeg") && !strings.EqualFold(name, "ffmpeg.exe")) ||
+			(!filepath.IsAbs(configured) && configured != name) {
+			return "", errors.New("FFmpeg unavailable: use the full path to the FFmpeg executable")
+		}
+	} else if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		self, err := os.Executable()
 		if err != nil {
 			return "", err
@@ -31,6 +41,9 @@ func ffmpegBinary() (string, error) {
 		if _, err := os.Stat(filepath.Dir(configured)); os.IsNotExist(err) {
 			configured = "ffmpeg"
 		}
+	} else {
+		// Containers use the packaged tools on PATH when no override is set.
+		return "ffmpeg", nil
 	}
 	binary, err := exec.LookPath(configured)
 	if err != nil {

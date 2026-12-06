@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.1`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.2`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -80,7 +80,7 @@ docker image tag "$(docker container inspect --format '{{.Image}}' antennarr)" a
 docker image save -o antennarr-v1.2.0-image.tar antennarr-rollback:v1.2.0
 ```
 
-**Rollback from v1.2.1 to v1.2.0.** Both patches use schema 11. Stop playback and Antennarr. If needed, reload the saved image with `docker image load -i antennarr-v1.2.0-image.tar`. Set your deployment image to `antennarr-rollback:v1.2.0`, keep the same appdata, ports, and network, and recreate the service. With Compose, use `docker compose up -d --no-deps --pull never antennarr` with your existing project and Compose files. On a desktop, stop the app and reinstall the [v1.2.0 package](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.0). GitHub also retains the [v1.2.0 build instructions](https://github.com/fxPPC/Antennarr/blob/v1.2.0/docs/BUILD.md) and release inputs for rebuilding an older image.
+**Rollback from v1.2.2 to v1.2.1.** Both patches use schema 11. Stop playback and Antennarr. If needed, reload the saved image with `docker image load -i antennarr-v1.2.1-image.tar`. Set your deployment image to `antennarr-rollback:v1.2.1`, keep the same appdata, ports, and network, and recreate the service. With Compose, use `docker compose up -d --no-deps --pull never antennarr` with your existing project and Compose files. On a desktop, stop the app and reinstall the [v1.2.1 package](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.1). GitHub also retains the [v1.2.1 build instructions](https://github.com/fxPPC/Antennarr/blob/v1.2.1/docs/BUILD.md) and release inputs for rebuilding an older image.
 
 **Rollback to an earlier schema.** Stop 1.2 and save its data separately. Run the earlier version with its original data directory or restore the full backup made in that version into a fresh directory. This applies to 1.0 (schema 8), 1.1 (schema 9), and 1.2 previews using schema 10. Restore the same network, ports, and tuner URLs. Changes made since the backup belong to the newer installation.
 
