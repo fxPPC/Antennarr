@@ -37,7 +37,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Tag | Meaning |
 | --- | --- |
-| `v1.2.1` | Current 1.2 release on GitHub and Docker Hub |
+| `v1.2.2` | Current 1.2 release on GitHub and Docker Hub |
 | `1.2` | Most recent stable 1.2 patch |
 | `v1.1.4` | Final 1.1 release on GitHub and Docker Hub |
 | `v1.0.9` | Final US-only release |

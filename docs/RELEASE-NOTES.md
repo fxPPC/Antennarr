@@ -1,3 +1,11 @@
+# v1.2.2
+
+Automatic guide refreshes reuse current XMLTV listings per feed. Busy or failing sources no longer force healthy feeds to download again. Bulk transfers have a per-pass budget, repeated failures back off, and targeted station lookups still fill gaps in the published XMLTV schedule.
+
+Antennarr checks repeated backwards H.264 picture timestamps and can switch away from a source with repeated decoded picture damage when a healthy standby is available. These checks accept normal frame reordering and tolerate isolated picture damage. The tuner output stays open across the switch.
+
+Keep your existing data directory, tuner addresses, and ports. The catalogue stays on schema 11. Save a full backup and the running image before upgrading. [Upgrade and rollback](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade)
+
 # v1.2.1
 
 Antennarr now checks each source’s audio and video timing against elapsed time during Plex and Jellyfin recordings. If a source runs fast or slow for a sustained period, Antennarr switches to an eligible backup. A change between AAC and Dolby audio keeps complete audio packets and preserves the shared tuner's recording clock.
