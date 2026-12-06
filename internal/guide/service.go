@@ -34,7 +34,7 @@ type Service struct {
 	retryNeeded        bool
 	networkDone        chan struct{}
 	resume             *refreshRun
-	deferredRun        *refreshRun
+	bulk               bulkCache
 	generation         uint64
 	alternateSequence  uint64
 	alternateAttempts  map[int64]uint64
@@ -50,7 +50,6 @@ func (s *Service) changed() {
 	s.mu.Lock()
 	s.generation++
 	s.resume = nil
-	s.deferredRun = nil
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -69,16 +68,14 @@ func (s *Service) Run(ctx context.Context) {
 	s.Trigger()
 	var retry <-chan time.Time
 	for {
-		deferredRetry := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
 		case <-retry:
-			deferredRetry = true
 		case <-tick.C:
 		}
-		_ = s.refresh(ctx, deferredRetry)
+		_ = s.refresh(ctx, false)
 		s.mu.Lock()
 		pending := s.retryNeeded
 		s.mu.Unlock()
@@ -143,7 +140,6 @@ type channelInput struct {
 	available  bool
 }
 type inputs struct {
-	plan         [32]byte
 	channels     map[string]*channelInput
 	feeds        map[string]string
 	jobs         []*job
@@ -362,7 +358,6 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 		}
 		in.addStationHints(hints)
 	}
-	in.plan = guidePlan(in, roster, hints)
 	return in, nil
 }
 func (s *Service) xmltvURL(account int64) (string, error) {
@@ -618,8 +613,7 @@ type inventory map[string]map[string]Candidate
 
 type originKey struct{ channel, origin string }
 type refreshRun struct {
-	completed           map[bulkKey]*job
-	retryUntil          time.Time
+	force               bool
 	reused              int
 	receivedBytes       int64
 	in                  inputs
@@ -653,10 +647,12 @@ func (guideDeferred) TemporaryCheck() bool { return true }
 
 const errGuideChanged guideDeferred = "The source changed before its guide request. A fresh check is queued."
 const errGuideBusy guideDeferred = "Guide deferred while the source is busy."
+const errGuideBackoff guideDeferred = "Guide is waiting to retry a failed feed."
+const errGuideBacklog guideDeferred = "Guide deferred by the bulk transfer budget."
 
-func (s *Service) Refresh(parent context.Context) error { return s.refresh(parent, false) }
+func (s *Service) Refresh(parent context.Context) error { return s.refresh(parent, true) }
 
-func (s *Service) refresh(parent context.Context, deferredRetry bool) (result error) {
+func (s *Service) refresh(parent context.Context, force bool) (result error) {
 	s.mu.Lock()
 	if s.networkDone != nil {
 		s.mu.Unlock()
@@ -668,8 +664,6 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 	networkDone := make(chan struct{})
 	s.networkDone = networkDone
 	run := s.resume
-	previous := s.deferredRun
-	s.deferredRun = nil
 	generation := s.generation
 	s.resume = nil
 	s.mu.Unlock()
@@ -691,8 +685,9 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 	}()
 	if run != nil {
 		run.receivedBytes = 0
+		run.force = force
 	}
-	if run == nil || time.Since(run.savedAt) > 15*time.Minute || time.Since(time.Unix(run.now, 0)) > 2*time.Hour || (!run.retryUntil.IsZero() && time.Now().After(run.retryUntil)) {
+	if run == nil || time.Since(run.savedAt) > 15*time.Minute || time.Since(time.Unix(run.now, 0)) > 2*time.Hour {
 		in, err := s.inputs(ctx)
 		if err != nil {
 			if parent.Err() == nil && ctx.Err() != nil {
@@ -701,13 +696,10 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 			return err
 		}
 		now := time.Now()
-		run = &refreshRun{in: in, now: now.Unix(),
+		run = &refreshRun{in: in, now: now.Unix(), force: force,
 			cooldown: map[string]bool{}, refused: map[int64]bool{}, origins: map[string]string{},
-			choices: map[string]map[string]Candidate{}, list: inventory{}, completed: map[bulkKey]*job{},
+			choices: map[string]map[string]Candidate{}, list: inventory{},
 			perOrigin: map[originKey][]string{}, ambiguous: map[originKey]bool{}}
-		if deferredRetry && previous != nil && now.Before(previous.retryUntil) && in.plan == previous.in.plan && s.canReuseBulk(ctx, previous.completed) {
-			run.keepResults(previous)
-		}
 	}
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
@@ -740,19 +732,17 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 			continue
 		}
 		j := run.in.jobs[run.index]
-		if j.short == nil && run.completed[bulkKey{j.account, j.url}] != nil {
-			run.index++
-			run.reused++
-			continue
-		}
 		var stations map[string]*station
 		var origin string
+		var reused bool
 		var err error
 		switch {
 		case run.cooldown[j.budgetProvider]:
 			err = guideHTTPStatus(http.StatusTooManyRequests)
 		case j.short != nil && run.refused[j.account]:
 			err = guideHTTPStatus(http.StatusForbidden)
+		case j.short == nil:
+			stations, origin, reused, err = s.readBulk(ctx, run, j)
 		default:
 			stations, origin, err = s.fetch(withGuideBytes(ctx, &run.receivedBytes), j, run.now, run.accountStations(j))
 		}
@@ -767,7 +757,18 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 				err = errGuideBusy
 			}
 		}
-		run.recordAttempt(j, err)
+		if errors.Is(err, errGuideBackoff) {
+			continue
+		}
+		if errors.Is(err, errGuideBacklog) {
+			run.backlog = true
+			continue
+		}
+		if reused {
+			run.reused++
+		} else {
+			run.recordAttempt(j, err)
+		}
 		run.considerExtended(j, stations, err)
 		if err != nil {
 			var status guideHTTPStatus
@@ -788,10 +789,7 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 				run.origins[j.budgetProvider] = origin
 			}
 		}
-		run.collect(j, stations, origin)
-		if j.short == nil {
-			run.completed[bulkKey{j.account, j.url}] = j
-		}
+		run.collect(j, stations, origin, !reused)
 	}
 	releaseNetwork()
 	if parent.Err() != nil {
@@ -814,15 +812,6 @@ func (s *Service) refresh(parent context.Context, deferredRetry bool) (result er
 	}
 	s.mu.Lock()
 	s.retryNeeded = run.deferred || run.backlog
-	if s.retryNeeded && generation == s.generation && len(run.completed) > 0 {
-		if run.retryUntil.IsZero() {
-			run.retryUntil = time.Unix(run.now, 0).Add(15 * time.Minute)
-		}
-		if time.Now().Before(run.retryUntil) {
-			run.list = nil // This pass has published its inventory.
-			s.deferredRun = run
-		}
-	}
 	s.mu.Unlock()
 	if run.failures > 0 && run.successes == 0 && run.reused == 0 {
 		return errNoReadableGuide
@@ -865,7 +854,7 @@ func (run *refreshRun) accountStations(j *job) stationSelector {
 	}
 }
 
-func (run *refreshRun) collect(j *job, stations map[string]*station, origin string) {
+func (run *refreshRun) collect(j *job, stations map[string]*station, origin string, fresh bool) {
 	in, choices, list := run.in, run.choices, run.list
 	perOrigin, ambiguous := run.perOrigin, run.ambiguous
 	now := run.now
@@ -969,7 +958,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 			}
 			if len(st.programmes) > 0 {
 				c.matched = true
-				c.freshMatch = true
+				c.freshMatch = c.freshMatch || fresh
 			}
 			if old, seen := choices[ch][sid]; seen {
 				if j.short != nil || j.alternate {

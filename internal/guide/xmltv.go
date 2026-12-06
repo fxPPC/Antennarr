@@ -37,12 +37,13 @@ const errXMLTVSchedule = xmltvLimit("XMLTV exceeds the 4,096-programme limit for
 const horizon = 8 * 24 * time.Hour
 
 type station struct {
-	skippedNotice  bool
-	namesTruncated bool
-	id             string
-	names          []string
-	programmes     []Programme
-	nextStart      int64 // First valid listing beyond the published window.
+	skippedNotice     bool
+	programmesSkipped bool
+	namesTruncated    bool
+	id                string
+	names             []string
+	programmes        []Programme
+	nextStart         int64 // First valid listing beyond the published window.
 }
 
 func (s *station) displayName() string {
@@ -274,6 +275,7 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 					if selectStation != nil {
 						skip[x.ID] = !selectStation(*origin, st)
 						if skip[x.ID] {
+							st.programmesSkipped = true
 							st.programmes = nil
 							st.nextStart = 0
 						}
