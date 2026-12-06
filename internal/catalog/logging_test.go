@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"antennarr/internal/media"
 	"bytes"
 	"log/slog"
 	"strings"
@@ -35,6 +36,15 @@ func TestPlaybackEventsLogAttemptRoles(t *testing.T) {
 	old := slog.Default()
 	defer slog.SetDefault(old)
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	store.Event("source_failure", "channel", 42, "primary: "+media.ClockVideoPresentation)
+	if !strings.Contains(b.String(), `"failure_kind":"clock_drift"`) || !strings.Contains(b.String(), `"role":"primary"`) {
+		t.Fatal("presentation fault lost its clock classification or source role")
+	}
+	b.Reset()
+	store.Event("source_failure", "channel", 42, "primary: "+media.VideoDecodeDamage)
+	if !strings.Contains(b.String(), `"failure_kind":"video_invalid"`) || !strings.Contains(b.String(), `"role":"primary"`) {
+		t.Fatal("decoder damage lost its separate video classification")
+	}
 	for _, role := range []string{"startup candidate", "standby candidate", "primary replacement candidate", "standby", "primary"} {
 		for _, kind := range []string{"source_failure", "source_released"} {
 			b.Reset()

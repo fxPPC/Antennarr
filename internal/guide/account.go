@@ -244,7 +244,7 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			c.attempted = true
 		}
 		if len(run.in.jobs)-run.index >= maxShortRequests {
-			run.backlog = index+1 < len(needs)
+			run.backlog = run.backlog || index+1 < len(needs)
 			break
 		}
 	}
