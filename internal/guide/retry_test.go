@@ -105,7 +105,8 @@ func TestAutomaticRefreshReusesHealthyBulkFeed(t *testing.T) {
 	if requests["readable.example"] != 2 || requests["busy.example"] != 3 {
 		t.Fatal("only the expired guide should be read again", requests)
 	}
-	refresh(true)
+	s.requestRefresh(true)
+	refresh(false)
 	if requests["readable.example"] != 3 || requests["busy.example"] != 4 {
 		t.Fatal("explicit refresh skipped source", requests)
 	}

@@ -310,7 +310,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 				e = s.SetPin(r.Context(), v.Profile, v.Channel, v.Candidate)
 			case "/api/guide/refresh":
 				if _, e = s.store.Profile(v.Profile); e == nil {
-					s.changed()
+					s.requestRefresh(true)
 				}
 			default:
 				e = sql.ErrNoRows
