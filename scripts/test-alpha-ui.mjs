@@ -360,8 +360,8 @@ async function switchTuners(page,first,channels,roster) {
   await page.evaluate(()=>import('/admin/ui/output.js').then(m=>m.refresh()));
   await playlist.waitFor();
   assert.equal(await playlist.inputValue(),second.tuner_url+'/playlist.m3u');
-  assert.equal(await content.locator('[data-tuner-view="guide"]').evaluate(e=>e.open),true,
-    'Guide tab reopens after automatic retry');
+  assert.equal(await content.locator('[data-tuner-view="guide"]').isVisible(),true,
+    'Guide tab reappears after automatic retry');
   // Parameter-only navigation also changes the open client setup panel.
   await go('output?tuner=other&connect=plex');
   await content.getByRole('textbox',{name:'Tuner address',exact:true}).waitFor();
@@ -450,8 +450,27 @@ async function runReal(admin) {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(imageDir) await page.screenshot({path:join(imageDir,'lineup-'+size.width+'.png')});
     }
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Playback',exact:true}).click();
+    await page.locator('#output-settings input').first().waitFor();
+    assert.equal(await page.locator('#playback-controls > details').count(),0);
+    await page.getByRole('link',{name:'Network',exact:true}).click();
+    const network = page.locator('#network-controls');
+    const url = network.getByRole('textbox',{name:'Tuner URL override'});
+    await url.fill('http://preview.test:9192');
+    await network.getByRole('button',{name:'Discard changes'}).click();
+    assert.equal(await url.inputValue(),'');
+    await url.fill('http://preview.test:9192');
+    await network.getByRole('button',{name:'Save network settings'}).click();
+    await network.getByRole('status').getByText(/Restart Antennarr/).waitFor();
+    assert.equal(await network.locator('#network-url').textContent(),address);
+    await page.reload();
+    assert.equal(await url.inputValue(),'http://preview.test:9192');
+    await url.fill('');
+    await network.getByRole('button',{name:'Save network settings'}).click();
+    await network.getByText('Network settings saved.').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, matching M3U/XMLTV channel IDs, guide actions, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, matching M3U/XMLTV channel IDs, guide actions, network save/discard, and responsive layout');
   } finally { await context.close(); }
 }
 

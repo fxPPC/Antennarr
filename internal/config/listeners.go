@@ -70,6 +70,38 @@ func firstRangePort(value string) (int, error) {
 	return first, nil
 }
 
+// PortRangeManaged reports whether the launch environment or installer owns the ports.
+func PortRangeManaged(root string) (bool, error) {
+	if os.Getenv("ANTENNARR_PORT_RANGE") != "" || legacyPortEnvironment() {
+		return true, nil
+	}
+	f, err := os.OpenInRoot(root, "config/port-range")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, f.Close()
+}
+
+func ValidateTunerBaseURL(value string) error {
+	u, err := url.Parse(value)
+	if err != nil || len(value) > 512 || u.ForceQuery || strings.Contains(value, "#") {
+		return errors.New("Enter an HTTP or HTTPS tuner address, optionally with a port")
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return errors.New("Tuner URL port must be between 1 and 65535")
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return errors.New("Enter a port number after the colon in the tuner URL")
+	}
+	_, err = (TunerPorts{}).URL(value, 0)
+	return err
+}
+
 func ResolveListeners(root, savedRange string, desktop bool) (Listeners, error) {
 	requested := os.Getenv("ANTENNARR_PORT_RANGE")
 	legacy := legacyPortEnvironment()

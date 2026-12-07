@@ -102,8 +102,6 @@ export async function init() {
   help($('#channel-form').elements.station.parentElement, 'Optional exact station ID, such as WNBC. Both primary and backup sources must identify it in their name or guide ID. Generic network labels are insufficient; fewer feeds may qualify. Match the station to the guide selected in Plex.', 'Required station ID');
   $('#output-profile').onchange = event => selectProfile(event.target.value, true);
   const f = $('#output-settings');
-  $('#playback-controls').append($('#global-playback'));
-  $('#global-playback').open = true;
   f.before(el('p','Roster checks run continuously in passes. Once each eligible stream has had a turn, the next pass begins. Provider pacing and playback priority still apply.'));
   f.replaceChildren();
   const keys = ['roster_target', 'startup_race', 'max_outgoing_streams', 'global_connections', 'provider_connections'];
@@ -270,7 +268,6 @@ async function renderProfiles(scope,current) {
   $('#tuners-intro').hidden = !!requested || !!coverage;
   $('#tuner-capacity').hidden = !!requested || !!coverage;
   $('#tuners-back').hidden = !requested && !coverage;
-  $('#global-playback').hidden = false;
   $('#add-tuners').hidden = !!requested || !!coverage;
   $('#output-search').hidden = !!active;
   $('#output-search a').href = channelURL(requested,{coverage});
@@ -312,10 +309,10 @@ async function renderProfiles(scope,current) {
   profileCards.clear();
   channelCards.clear();
   for (const profile of scoped) {
-    const tuner = el('details', undefined, 'tuner-card');
+    const tuner = el(active ? 'article' : 'details', undefined, 'tuner-card');
     tuner.dataset.profileId = profile.id;
-    tuner.open = true;
-    const head = el('summary'), state = el('span', profile.enabled ? 'Enabled' : 'Disabled', 'badge');
+    if (!active) tuner.open = true;
+    const head = el(active ? 'header' : 'summary', undefined, 'tuner-card-heading'), state = el('span', profile.enabled ? 'Enabled' : 'Disabled', 'badge');
     state.dataset.profileState = profile.id;
     state.setAttribute('aria-live', 'polite');
     if (profile.enabled) state.classList.add('good');
@@ -354,8 +351,8 @@ async function renderProfiles(scope,current) {
     const connect = active && routeParams().has('connect')
       ? (routeParams().get('connect') === 'jellyfin' ? 'Jellyfin' : 'Plex') : '';
     tuner.append(clientConnections(profile,connect));
-    const tunerSettings = el('details',undefined,'tuner-settings');
-    tunerSettings.append(el('summary','Playback and tuner settings'));
+    const tunerSettings = el(active ? 'section' : 'details',undefined,'tuner-settings');
+    tunerSettings.append(el(active ? 'h3' : 'summary','Playback and tuner settings'));
     const resolution = select(tunerSettings, 'preferred_height', 'Preferred playback quality', String(profile.preferred_height || 0),
       [['0','Automatic'], ['720','Prefer 720p'], ['1080','Prefer 1080p'], ['2160','Prefer UHD (4K)']]);
     resolution.onchange = async () => {
@@ -375,13 +372,11 @@ async function renderProfiles(scope,current) {
     controls.hidden = !active;
     controls.append(button('Add channel', () => {
       selectProfile(profile.id, true);
-      $('#output-profile-tools').open = true;
       $('#edit-channel').open = true;
       $('#edit-channel').scrollIntoView({block: 'nearest'});
       $('#channel-form').elements.number.focus();
     }), button('Lineup tools', () => {
       selectProfile(profile.id, true);
-      $('#output-profile-tools').open = true;
       $('#output-profile-tools').scrollIntoView({block: 'nearest'});
     }));
     tuner.append(controls);
@@ -443,7 +438,7 @@ async function renderProfiles(scope,current) {
     });
     remove.className = 'danger';
     settings.append(remove);
-    const stationSettings = guideSettings(profile,()=>refresh(true));
+    const stationSettings = guideSettings(profile,()=>refresh(true), !!active);
     tuner.append(stationSettings,settings);
     stationSettings.dataset.tunerView = 'guide';
     settings.dataset.tunerView = 'settings';
@@ -505,7 +500,6 @@ function editChannel(ch) {
   for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
   f.elements.aliases.value = (ch.aliases || []).join('\n');
   f.elements.enabled.checked = ch.enabled;
-  $('#output-profile-tools').open = true;
   $('#edit-channel').open = true;
   $('#edit-channel').scrollIntoView({
     block: 'nearest'
@@ -700,8 +694,12 @@ function applyTunerTab(tuner) {
   }
   for (const node of document.querySelectorAll('[data-tuner-view]')) {
     const section = node.dataset.tunerView;
+    const wasHidden = node.hidden;
     node.hidden = !!tuner && section !== tab && !(section === 'channels' && (tab === 'lineup' || tab === 'guide'));
-    if ((tab === 'guide' || tab === 'settings') && section === tab) node.open = true;
+    if (section === 'guide' && tab === 'guide' && (wasHidden || !node.dataset.loaded)) {
+      node.dataset.loaded = 'true';
+      node.dispatchEvent(new Event('guide:shown'));
+    }
   }
 }
 

@@ -16,6 +16,7 @@ type Channel struct {
 	Fixture string `json:"fixture,omitempty"`
 }
 type Config struct {
+	TunerBaseURL  string                     `json:"tuner_base_url,omitempty"`
 	PortRange     string                     `json:"port_range,omitempty"`
 	FormatVersion int                        `json:"format_version"`
 	ProfileID     string                     `json:"profile_id"`
@@ -81,6 +82,11 @@ func Load(root string) (Config, error) {
 	return c, Validate(c)
 }
 func Validate(c Config) error {
+	if c.TunerBaseURL != "" {
+		if err := ValidateTunerBaseURL(c.TunerBaseURL); err != nil {
+			return err
+		}
+	}
 	if c.PortRange != "" {
 		if _, err := firstRangePort(c.PortRange); err != nil {
 			return err

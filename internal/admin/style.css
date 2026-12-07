@@ -36,7 +36,7 @@ main,section,details,.card,.table-wrap{min-width:0;max-width:100%}body{overflow-
 .status-explanation{grid-column:1/-1;margin:0}
 
 /* Profile cards keep independent markets together even when numbers overlap. */
-.tuner-card{margin:20px 0;padding:20px;background:#12212d;border:1px solid #44606d;border-radius:12px}.tuner-card>summary{font-size:20px}.tuner-card>summary .badge,.tuner-card>summary .muted{margin-left:12px;font-size:14px}.tuner-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 0 12px;font-size:14px;font-weight:400;vertical-align:middle;white-space:nowrap}.tuner-toggle input{width:22px;height:22px;min-height:22px;flex-shrink:0}.tuner-channels .card{margin:12px 0;padding:16px}.tuner-guide{margin-bottom:6px}.preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}.preset-card{border:1px solid #36505c;border-radius:10px;padding:18px;background:#12212d}.preset-card h3{margin-top:0}.preset-card p{margin:10px 0}#output-profile{display:block;width:100%;max-width:520px;margin-top:6px}#output-profile-tools{margin-top:24px;padding:16px;border:1px solid #36505c;border-radius:10px}#add-tuners{margin-top:24px}#output-tuners .tuner-link{margin:14px 0}@media(max-width:650px){.tuner-card{padding:12px}.tuner-card>summary{font-size:18px}.tuner-card>summary .badge,.tuner-card>summary .muted{display:inline-block;margin:6px 8px 0 0}.tuner-channels .card{padding:12px}.tuner-toggle{flex-wrap:wrap}#output-profile-tools{padding:12px}}
+.tuner-card{margin:20px 0;padding:20px;background:#12212d;border:1px solid #44606d;border-radius:12px}.tuner-card-heading{font-size:20px}.tuner-card-heading .badge,.tuner-card-heading .muted{margin-left:12px;font-size:14px}.tuner-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 0 12px;font-size:14px;font-weight:400;vertical-align:middle;white-space:nowrap}.tuner-toggle input{width:22px;height:22px;min-height:22px;flex-shrink:0}.tuner-channels .card{margin:12px 0;padding:16px}.tuner-guide{margin-bottom:6px}.preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}.preset-card{border:1px solid #36505c;border-radius:10px;padding:18px;background:#12212d}.preset-card h3{margin-top:0}.preset-card p{margin:10px 0}#output-profile{display:block;width:100%;max-width:520px;margin-top:6px}#output-profile-tools{margin-top:24px;padding:16px;border:1px solid #36505c;border-radius:10px}#add-tuners{margin-top:24px}#output-tuners .tuner-link{margin:14px 0}@media(max-width:650px){.tuner-card{padding:12px}.tuner-card-heading{font-size:18px}.tuner-card-heading .badge,.tuner-card-heading .muted{display:inline-block;margin:6px 8px 0 0}.tuner-channels .card{padding:12px}.tuner-toggle{flex-wrap:wrap}#output-profile-tools{padding:12px}}
 
 /* Keep controls and reading order consistent across the desktop and phone layouts. */
 :root{--canvas:#101719;--surface:#182225;--raised:#1e2b2e;--line:#39474a;--accent:#9ce8c7}
@@ -80,7 +80,7 @@ h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-
 .masthead nav {margin:0}
 .masthead .brand {align-items:center;gap:12px}
 #output-tuners .tuner-card {background:var(--surface)}
-.tuner-card > summary {padding-bottom:4px}
+.tuner-card-heading {padding-bottom:4px}
 .tuner-card > .save-status:empty {display:none}
 .client-connections {margin:12px 0 18px}
 .connect-controls {display:flex;gap:8px;flex-wrap:wrap}
@@ -276,3 +276,9 @@ body > .masthead {align-items: stretch; justify-content: flex-start; gap: 18px; 
   body > .masthead {gap: 8px; border-bottom: 1px solid var(--stroke)}
   .page-tabs a {padding: 7px 9px}
 }
+
+#network-form > .page-actions, #network-managed {grid-column: 1 / -1}
+#network-managed {margin: 0}
+#network-url {overflow-wrap: anywhere}
+#backup-restore {border-top: 1px solid var(--stroke); margin-top: 18px}
+.tuner-card section.guide-settings, .tuner-card section.tuner-settings {margin: 12px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--stroke); border-radius: 0; background: none}

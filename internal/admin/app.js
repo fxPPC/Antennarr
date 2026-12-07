@@ -16,7 +16,7 @@ import * as activity from './ui/activity.js';
 import * as strikes from './ui/strikes.js';
 import {bindAppearance, tabs} from './ui/workspace.js';
 import {bindImport} from './ui/source-import.js';
-import {listenerLabels, slotHelp} from './ui/listeners.js';
+import * as network from './ui/network.js';
 import {routeParams} from './ui/navigation.js';
 const staticHelp = [
   ['#import-form textarea', 'Enter list-page URLs, or Base64-encoded URLs, one per line. Antennarr reads each list when you import it. MAC records can include a portal URL, registered MAC, subscriber playlist URL, and optional XMLTV URL. Keep the full #key on encrypted paste links.', 'List URLs'],
@@ -41,15 +41,7 @@ bindAppearance();
 overview.bind();
 bindImport();
 setup.bind(output.invalidateProfiles);
-async function refreshPorts() {
-  const listeners = await api('/api/listeners');
-  const labels = listenerLabels(listeners);
-  for (const key of ['range','admin','tuners']) $('#network-' + key).textContent = labels[key];
-  $('#network-capacity').textContent = labels.capacity + ' ' + slotHelp(listeners);
-}
-$('#network-ports').addEventListener('toggle', () => {
-  if ($('#network-ports').open) refreshPorts().catch(e => notice(e.message));
-});
+network.bind();
 let adminLoaded = false;
 const admin = {
   init: async () => {
@@ -73,14 +65,9 @@ const admin = {
     })) $('#' + id).hidden = !active;
     if (view === 'scanning') await initialise('input');
     if (view === 'playback') await initialise('output');
-    if (view === 'network') {
-      const panel = $('#network-ports');
-      panel.open = true;
-      await refreshPorts();
-    }
+    if (view === 'network') await network.open();
   },
   refresh: async () => {
-    if ($('#network-ports').open && !$('#network-controls').hidden) await refreshPorts();
     if(!$('#system-info').open || $('#recovery-controls').hidden)return;
     const v=await api('/api/system');const root=$('#system-info-content');root.replaceChildren();
     const line=(label,value)=>{const p=document.createElement('p');p.textContent=label+': '+value;root.append(p)};
