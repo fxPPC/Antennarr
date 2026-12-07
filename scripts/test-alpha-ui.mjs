@@ -313,6 +313,7 @@ async function run(viewport) {
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await assertNavigationContrast(page);
+  await page.locator('#admin nav [aria-current=page]').first().waitFor();
   assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Strike rules']);
   if (viewport.width < 420) {
     const wrapping = await page.locator('.masthead nav a, #admin nav a').evaluateAll(links => links.some(link => {
@@ -465,6 +466,7 @@ async function runReal(admin) {
     assert.equal(await page.locator('#playback-controls > details').count(),0);
     await page.getByRole('link',{name:'Network',exact:true}).click();
     const network = page.locator('#network-controls');
+    await network.getByRole('textbox',{name:'Tuner URL override'}).waitFor();
     assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Network']);
     const url = network.getByRole('textbox',{name:'Tuner URL override'});
     await url.fill('http://preview.test:9192');
