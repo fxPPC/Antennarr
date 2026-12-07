@@ -11,6 +11,8 @@ Use the Linux amd64 or ARM64 Docker image, the universal Mac app, or Windows Set
 
 **Before upgrading, make a full backup in your current version.** Beta.1 moves the catalogue to schema 12. To return to 1.2, restore its own pre-upgrade data or backup and keep your tuner addresses.
 
+The Docker image includes FFmpeg 9.1. Its scan reports one unfixed Low-severity finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr). See the attached scan reports.
+
 # v1.2.2
 
 Automatic guide refreshes reuse current XMLTV listings per feed. Busy or failing sources no longer force healthy feeds to download again. Bulk transfers have a per-pass budget, repeated failures back off, and targeted station lookups still fill gaps in the published XMLTV schedule.

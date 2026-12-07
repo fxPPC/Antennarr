@@ -6,17 +6,21 @@ on:
         description: Also point Docker latest at the highest published stable GitHub release
         type: boolean
         default: false
+      restore_stable_tag:
+        description: Restore a missing Docker tag from a published stable release digest
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.sync_latest && 'stable-release' || 'docker-hub-description' }}
+  group: ${{ (inputs.sync_latest || inputs.restore_stable_tag != '') && 'stable-release' || 'docker-hub-description' }}
   cancel-in-progress: false
 
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/1.3'
     runs-on: ubuntu-24.04
     environment: release
     steps:
@@ -24,9 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-        if: inputs.sync_latest
+        if: inputs.sync_latest || inputs.restore_stable_tag != ''
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-        if: inputs.sync_latest
+        if: inputs.sync_latest || inputs.restore_stable_tag != ''
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -35,7 +39,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/sync-docker-latest.sh
+      - name: Restore a missing stable Docker tag
+        if: inputs.restore_stable_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.restore_stable_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$VERSION" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' | grep -qx true
+          gh release download "$VERSION" -p IMAGE-DIGEST.txt
+          image=antennarr/antennarr
+          ref=$(cat IMAGE-DIGEST.txt)
+          digest=${ref#"$image@"}
+          [[ "$ref" == "$image@$digest" && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          inspect() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest; }
+          test "$(inspect "$ref")" = "$digest"
+          if current=$(inspect "$image:$VERSION"); then
+            test "$current" = "$digest"
+          else
+            code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              "https://hub.docker.com/v2/repositories/$image/tags/$VERSION")
+            test "$code" = 404
+            docker buildx imagetools create --tag "$image:$VERSION" "$ref"
+            test "$(inspect "$image:$VERSION")" = "$digest"
+          fi
       - name: Sync and verify Docker Hub documentation
+        if: inputs.restore_stable_tag == ''
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
