@@ -1,3 +1,16 @@
+# v1.3.0-beta.1
+
+The first 1.3 beta introduces a new web workspace with light and dark themes. Switch tuners from Overview, browse shared accounts in Sources, and trace checks and playback changes in Activity.
+
+- **Sources.** Import plain or Base64 account-list URLs from the web or authenticated API. Each submission has a saved result. Autofeed settings is a placeholder.
+- **Strike rules.** Full accounts have their own rule. By default, five consecutive confirmed full observations retire an account, with at least six hours between counted checks. A confirmed free slot resets the streak.
+- **Playback.** The dashboard takes a small still from the existing output and reuses it until the stream stops or changes.
+- **Network.** Save the tuner address and an application-managed range for the next restart. Docker Compose and the Windows installer still manage their own ports.
+
+Use the Linux amd64 or ARM64 Docker image, the universal Mac app, or Windows Setup for x64 and ARM64. For Docker, pull `antennarr/antennarr:v1.3.0-beta.1`. Stable 1.2 stays the default.
+
+**Before upgrading, make a full backup in your current version.** Beta.1 moves the catalogue to schema 12. To return to 1.2, restore its own pre-upgrade data or backup and keep your tuner addresses.
+
 # v1.2.2
 
 Automatic guide refreshes reuse current XMLTV listings per feed. Busy or failing sources no longer force healthy feeds to download again. Bulk transfers have a per-pass budget, repeated failures back off, and targeted station lookups still fill gaps in the published XMLTV schedule.

@@ -28,7 +28,8 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | GET `/api/timeline` | Paginated playback, source checks, capacity, retirements and imports. Optional `profile` (a tuner ID or `shared`), `type`, `hours` (1–720), `q`, and `offset`. |
 | GET `/api/outgoing/{id}/thumbnail` | Cached JPEG from the live outgoing channel, 204 while pending and 404 when inactive. Use `playback.outgoing_streams[].thumbnail_revision` from monitor as the image revision. |
 | GET `/api/monitor` | Playback, primary/backup feeds, work, coverage, queue stages, and saved check-pass progress |
-| GET `/api/connection` | Addresses Plex can use |
+| GET `/api/connection` | Active client addresses |
+| GET, POST `/api/network` | Read active and saved addresses, or stage a partial update with `tuner_url` and `port_range`. An empty URL restores the deployment default. Changes take effect on restart. Deployment-managed ports are read-only. |
 | GET `/api/system` | Host, resource, and background/streaming load information |
 | GET, POST `/api/login` | Current username/change login; current password required |
 | GET, POST `/api/setup` | Read first-run progress and whether an enabled tuner and source account exist. Save wizard progress with `state` (`active`, `dismissed`, or `complete`). |

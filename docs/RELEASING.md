@@ -13,14 +13,14 @@ Some earlier alphas have a separate ARM64 Docker preview. For an explicitly requ
 ## Checks and candidates
 
 1. Update the version in `cmd/antennarr/main.go`, `internal/admin/index.html`, the Dockerfile defaults, and the release notes. Set `RELEASE_LINE` to the intended major/minor series.
-2. Use `main` for development previews and `stable` for current 1.2 releases. The final 1.1.4 backport uses the release workflow in `release/1.1`. Before running **Actions → Approved release**, check that the selected branch’s [release policy](../scripts/release-policy.py) accepts the tag and branch. Preflight checks the source, branch, version, and published history.
+2. Use `1.3` for this series’ previews and `stable` for current 1.2 releases. The final 1.1.4 backport uses the release workflow in `release/1.1`. Before running **Actions → Approved release**, check that the selected branch’s [release policy](../scripts/release-policy.py) accepts the tag and branch. Preflight checks the source, branch, version, and published history.
 3. Check the source, media, and upgrade results. GitHub-hosted Linux amd64 and ARM64 runners build candidates, test fresh defaults and permissions, generate SPDX inventories, and record image digests. They use generated media and disposable data. Fork checks receive no release secrets. Candidates remain short-lived workflow artefacts until approval.
 
 The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.2`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
 
 ## Required approval
 
-Use the protected `release` environment. Require `fxPPC` as reviewer, allow self-approval, and restrict deployments to the designated release branches. For the final 1.1.4 backport, check that the environment allows `release/1.1`. For 1.2 releases and development previews, use `stable` and `main` respectively.
+Use the protected `release` environment. Require `fxPPC` as reviewer, allow self-approval, and restrict deployments to the designated release branches. For the final 1.1.4 backport, check that the environment allows `release/1.1`. For current stable and beta releases, use `stable` and `1.3` respectively.
 
 Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in that environment. The token needs read/write access without deletion. The personal Docker account grants access across the repositories it manages. Replace the token there when its 90-day lifetime ends. Never use a personal password.
 

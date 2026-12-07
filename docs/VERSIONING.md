@@ -25,9 +25,9 @@ For each stable patch, test every earlier patch as both reader and writer using 
 | 1.2 | Current stable series and default for new installations. |
 | 1.1 | Deprecated. 1.1.4 is its final backport of fixes. |
 | 1.0 | Unsupported. 1.0.9 was its last release. |
-| 1.3 | Next development series. |
+| 1.3 | Public beta. |
 
-- `main` is the development branch for new features and previews. The next cycle is 1.3.
+- `1.3` is the beta development and release branch. `main` carries the default download guidance.
 - `stable` is for the current stable series (1.2). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
 - `release/1.1` holds the final 1.1 backports. Its release updates the Docker `1.1` tag.
 - `release/1.0` archives the final US-only release at `v1.0.9`. Historical releases keep their Git tags.
@@ -46,7 +46,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 | `1.1` | Most recent stable 1.1 patch |
 | `latest` | Highest published stable version (also GitHub Latest) |
 
-Docker Hub keeps the latest stable patch from each of the 1.0, 1.1, and 1.2 series. GitHub keeps older tagged source and release downloads. [Save a Docker image for rollback](INSTALL.md#upgrade). Previews have their own tags, and an older maintenance release cannot replace a newer stable release as `latest`. Installations update when their operator upgrades them.
+Docker Hub keeps the final 1.0 and 1.1 patches and all stable 1.2 patches. The beta has a versioned tag and the `testing` alias. GitHub keeps older tagged source and release downloads. [Save a Docker image for rollback](INSTALL.md#upgrade). Previews have their own tags, and an older maintenance release cannot replace a newer stable release as `latest`. Installations update when their operator upgrades them.
 
 ## 1.2 data format
 
@@ -55,3 +55,7 @@ Stable 1.2 and 1.2 beta 3 use schema 11. Stable 1.1 uses schema 9. The migration
 Channel numbers are local to a tuner. Editing a channel keeps its internal ID. All enabled markets share account and provider limits. To estimate a full roster check, add the targets for enabled channels. At 500 channels with 15 entries each, a full pass needs 7,500 successful checks. Pacing, response times, playback, and retries affect how long that takes.
 
 Before promoting a beta, test empty, single-market, and multi-market installs, direct 1.0 upgrade, full backup and restore, and reopening saved data after adding a preset. Any beta format change needs a migration, a preservation test, and a release note.
+
+## 1.3 data format
+
+The beta upgrades the catalogue to schema 12. To go back to 1.2, use the 1.2 image or installer and restore a backup made in 1.2. Keep the original ports and tuner addresses. [Upgrade and rollback](INSTALL.md#upgrade)

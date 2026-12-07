@@ -21,15 +21,23 @@ function render(view) {
 }
 
 export async function open() {
-  const [view, listeners] = await Promise.all([api('/api/network'), api('/api/listeners')]);
-  const labels = listenerLabels(listeners);
-  for (const key of ['range','admin','tuners']) $('#network-' + key).textContent = labels[key];
-  $('#network-capacity').textContent = labels.capacity + ' ' + slotHelp(listeners);
-  render(view);
+  const retry = $('#network-retry');
+  retry.hidden = true;
+  try {
+    const [view, listeners] = await Promise.all([api('/api/network'), api('/api/listeners')]);
+    const labels = listenerLabels(listeners);
+    for (const key of ['range','admin','tuners']) $('#network-' + key).textContent = labels[key];
+    $('#network-capacity').textContent = labels.capacity + ' ' + slotHelp(listeners);
+    render(view);
+  } catch (error) {
+    $('#network-result').textContent = error.message;
+    retry.hidden = false;
+  }
 }
 
 export function bind() {
   const form = $('#network-form');
+  $('#network-retry').onclick = open;
   $('#discard-network').onclick = () => render(saved);
   form.onsubmit = async event => {
     event.preventDefault();

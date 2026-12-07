@@ -15,3 +15,7 @@ Open the web interface, choose one of the 20 city presets, and import your sourc
 **Before upgrading**, save a full backup in the version you currently run. Keep the same appdata, network, ports, and tuner addresses. Stable 1.2 upgrades older catalogues to schema 11. To go back to 1.0 or 1.1, restore the full backup made in that version.
 
 [Current stable release and desktop downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Source and support](https://github.com/fxPPC/Antennarr)
+
+## Try the 1.3 beta
+
+Use `antennarr/antennarr:v1.3.0-beta.1` to pin the beta, or `antennarr/antennarr:testing` to follow public previews. The beta has a redesigned web interface, account-list import API, and separate retirement rules for full accounts. Try it on a separate data copy and ports. To go back to stable after an in-place upgrade, restore your pre-beta backup. [Beta notes and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.1)

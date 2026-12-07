@@ -58,6 +58,8 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           go build -trimpath -o "$scratch/candidate" ./cmd/antennarr
           git tag --list 'v1.1.*' --sort=version:refname > "$scratch/tags"
+          schema=11
+          if [[ $(cat RELEASE_LINE) == 1.3 ]]; then schema=12; fi
           tested=0
           while IFS= read -r tag; do
             [[ $tag =~ ^v1\.1\.(0|[1-9][0-9]*)$ ]] || continue
@@ -65,7 +67,7 @@ jobs:
             mkdir "$scratch/$tag"
             git archive "refs/tags/$tag" | tar -x -C "$scratch/$tag"
             go -C "$scratch/$tag" build -trimpath -o "$scratch/baseline" ./cmd/antennarr
-            python3 scripts/alpha12/upgrade.py "$scratch/baseline" "$scratch/candidate"
+            python3 scripts/alpha12/upgrade.py --schema "$schema" "$scratch/baseline" "$scratch/candidate"
             tested=$((tested + 1))
           done < "$scratch/tags"
           test "$tested" -gt 0
@@ -83,7 +85,11 @@ jobs:
               git archive "$tag" | tar -x -C "$scratch/$tag"
             fi
             go -C "$scratch/$tag" build -trimpath -o "$scratch/baseline" ./cmd/antennarr
-            python3 scripts/test-patch-compatibility.py "$scratch/baseline" "$scratch/candidate"
+            if [[ $schema == 12 ]]; then
+              python3 scripts/alpha13-upgrade.py --baseline-version "$tag" "$scratch/baseline" "$scratch/candidate" "$scratch/$tag"
+            else
+              python3 scripts/test-patch-compatibility.py "$scratch/baseline" "$scratch/candidate"
+            fi
           done
       - run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/antennarr-arm64 ./cmd/antennarr
       - run: docker compose -f compose.portable.yaml config --quiet

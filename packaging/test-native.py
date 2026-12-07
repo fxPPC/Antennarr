@@ -491,6 +491,7 @@ def windows_host_arch():
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.2.2": {"universal": "3a3c5125783c3903e5e0f995eec55e7ee514765f6f5e8aecde9c56920d1234d0"},
         "v1.2.0": {"universal": "f99b622c1f71fa4bd4c8caa54d7fb62bd97db136ad8d2dcc262fcafddd72d3ad"},
         "v1.2.0-beta.1": {
             "amd64": "0462bd3800cadb4e05a2b44be143766c1bfaae636517c5f297e2bb92ba07ea41",
@@ -507,7 +508,7 @@ def windows_reference_installer(root, version):
     }
     if version not in digests:
         raise ValueError("Unsupported Windows upgrade fixture")
-    arch = "universal" if version == "v1.2.0" else windows_host_arch()
+    arch = "universal" if "universal" in digests[version] else windows_host_arch()
     url = f"https://github.com/fxPPC/Antennarr/releases/download/{version}/antennarr-{version}-windows-{arch}-setup.exe"
     dest = root / "previous-setup.exe"
     with HTTP.open(url, timeout=90) as response, dest.open("xb") as output:
@@ -757,6 +758,7 @@ def seed_mac_upgrade(previous, root, arch):
     }
     expected = {f"antennarr-{tag}-macos-{arch}.dmg": digest for tag, digest in checksums[arch].items()}
     expected["antennarr-v1.2.0-macos-universal.dmg"] = "b8063baca3d8a739939e25cd97538ea14b064771f359aa0ac4376792d64a00f0"
+    expected["antennarr-v1.2.2-macos-universal.dmg"] = "95adb1a8d6238ca6dd642c0fff78e4b79b83e741da80037562eb382ddcc660c0"
     assert hashlib.sha256(previous.read_bytes()).hexdigest() == expected.get(previous.name), "Incorrect Mac upgrade fixture"
     stable = root / "Stable installer"
     stable.mkdir()
@@ -779,7 +781,7 @@ def seed_mac_upgrade(previous, root, arch):
 
 
 def valid_archive_name(name, system, arch):
-    version = r"v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?"
+    version = r"v1\.[123]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?"
     installer = r"\.dmg" if system == "macos" else r"-setup\.exe"
     return re.fullmatch(rf"antennarr-{version}-{system}-(?:{arch}\.zip|(?:{arch}|universal){installer})", name) is not None
 

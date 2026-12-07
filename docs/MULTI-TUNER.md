@@ -65,7 +65,7 @@ Older setups keep their primary tuner on 9192, additional tuners from 9200, and 
 
 ## Plex and guides
 
-Add each enabled tuner separately in Plex. For New York, try ZIP **10001**. For London, try **SW1A 1AA** and choose BBC One London and ITV1 London. London’s preset numbers are local tuner numbers. When two tuners use the same number, check the guide mapping for each device. [Plex acceptance checks](V1.1-PLAN.md#open-plex-client-checks)
+Add each enabled tuner separately in Plex. For New York, try ZIP **10001**. For London, try **SW1A 1AA** and choose BBC One London and ITV1 London. London’s preset numbers are local tuner numbers. When two tuners use the same number, check the guide mapping for each device.
 
 All devices advertise the same global viewer limit and share account and provider limits. Adding a tuner doesn’t increase capacity. Viewers of the same channel share its primary feed and live backup. Channels on different tuners have separate IDs and playback sessions, even when names or numbers match.
 

@@ -25,7 +25,7 @@ def check_saved(current, baseline):
         compat.check(current["settings"][key], value, key)
 
 
-def exercise(root, old, new):
+def exercise(root, old, new, schema=11):
     live = root / "appdata"
     app = compat.Installation(live)
     with app.running(old):
@@ -45,7 +45,7 @@ def exercise(root, old, new):
         app.request("/api/settings", {"roster_target": 18})
     db = live / "database" / "antennarr.db"
     with sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
-        compat.check(conn.execute("pragma user_version").fetchone()[0], 11, "migrated schema")
+        compat.check(conn.execute("pragma user_version").fetchone()[0], schema, "migrated schema")
     with subprocess.Popen([old], env=app.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         try:
             log, _ = proc.communicate(timeout=10)
@@ -134,10 +134,11 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--previous-alpha-source", type=Path, help="Extracted previous alpha release source")
+    parser.add_argument("--schema", type=int, default=11, help="Expected candidate catalogue version")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="antennarr-alpha-upgrade-") as root:
         if args.previous_alpha_source:
             exercise_previous_alpha(Path(root), args.baseline.resolve(), args.candidate.resolve(),
                                     args.previous_alpha_source.resolve())
         else:
-            exercise(Path(root), args.baseline.resolve(), args.candidate.resolve())
+            exercise(Path(root), args.baseline.resolve(), args.candidate.resolve(), args.schema)

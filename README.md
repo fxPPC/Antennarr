@@ -22,6 +22,12 @@ docker pull antennarr/antennarr:1.2
 
 **Upgrading?** Save a full backup in your current version before switching. Stable 1.2 uses database schema 11. It upgrades older catalogues and preserves tuner and channel IDs. To return to 1.0, 1.1, or a preview using an earlier schema, restore the backup made in that version. [Upgrade and rollback](docs/INSTALL.md#upgrade)
 
+## Try 1.3 beta
+
+The beta adds a redesigned web interface, an import API for account-list URLs, independent rules for full accounts, and live thumbnails from the existing playback stream. It is available for Docker, Mac, and Windows.
+
+Use a separate data directory and ports while you try it, or make a full backup before upgrading. [Beta release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.1) · [Where to find things in the new interface](docs/UI-1.3.md)
+
 ## How playback works
 
 Channels with the fewest working feeds get checked first. People watching the same channel share a primary feed and, when available, a live backup. The web interface shows which channels are ready and which need more sources.

@@ -73,6 +73,12 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 
 Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
 
+### Try the 1.3 beta
+
+Prefer a separate data directory and seven unused ports if you want to keep stable running. Use `antennarr/antennarr:v1.3.0-beta.1` to pin the beta. If you upgrade in place, save a full backup from 1.2 first. To return to 1.2, stop the beta, set aside its schema 12 data, and use the 1.2 image with your original data or restore the 1.2 backup into an empty data directory.
+
+In the beta, backups are under **Settings → Login & backups**. **Settings → Network** can save the tuner URL and an application-managed port range for the next restart. When Compose supplies listener settings, edit its port mappings and environment together.
+
 **Save the current Docker image.** For a container named `antennarr` running v1.2.0, run these commands before upgrading. Substitute your container name and current version as needed. Keep the archive with your deployment backup.
 
 ```sh

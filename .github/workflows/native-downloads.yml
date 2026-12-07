@@ -156,8 +156,8 @@ jobs:
       matrix:
         include:
           - {target: macos-arm64, runner: macos-15}
-          - {target: macos-arm64, runner: macos-15, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
-          - {target: macos-amd64, runner: macos-15-intel, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
+          - {target: macos-arm64, runner: macos-15, repeat: ' (1.2.2 upgrade)', baseline: v1.2.2}
+          - {target: macos-amd64, runner: macos-15-intel, repeat: ' (1.2.2 upgrade)', baseline: v1.2.2}
           - {target: macos-arm64, runner: macos-15, repeat: ' (second machine)'}
           - {target: macos-arm64, runner: macos-15, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}
           - {target: macos-amd64, runner: macos-15-intel, baseline: v1.2.0-beta.1}
@@ -205,7 +205,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then args+=(--sha256 "$INSTALLER_SHA256"); fi
           if [[ "$RUNNER_OS" == macOS && -n "$BASELINE" ]]; then
             previous="antennarr-$BASELINE-$TARGET.dmg"
-            if [[ "$BASELINE" == v1.2.0 ]]; then previous="antennarr-v1.2.0-macos-universal.dmg"; fi
+            if [[ "$BASELINE" == v1.2.2 ]]; then previous="antennarr-$BASELINE-macos-universal.dmg"; fi
             curl --fail --location --retry 3 "https://github.com/fxPPC/Antennarr/releases/download/$BASELINE/$previous" --output "$RUNNER_TEMP/$previous"
             args+=(--previous-macos-dmg "$RUNNER_TEMP/$previous")
           fi
@@ -226,8 +226,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
-          - {target: windows-amd64, runner: windows-2025, repeat: ' (1.2.0 upgrade)', baseline: v1.2.0}
+          - {target: windows-arm64, runner: windows-11-arm, repeat: ' (1.2.2 upgrade)', baseline: v1.2.2}
+          - {target: windows-amd64, runner: windows-2025, repeat: ' (1.2.2 upgrade)', baseline: v1.2.2}
           - {target: windows-arm64, runner: windows-11-arm, baseline: v1.1.2}
           - {target: windows-arm64, runner: windows-11-arm, repeat: ' (clean install)'}
           - {target: windows-arm64, runner: windows-11-arm, repeat: ' (beta 1 upgrade)', baseline: v1.2.0-beta.1}

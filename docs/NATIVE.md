@@ -4,6 +4,8 @@ Install the current stable 1.2 series. Choose the installer for your operating s
 
 [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-windows-universal-setup.exe)
 
+To try 1.3, choose the Mac or Windows download from the [beta release](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.1). The installer opens the same data folder, so back up your stable installation before switching. The beta saves network changes under **Settings → Network** for the next restart. Use the firewall instructions on that page if your player cannot reach the tuner.
+
 ## Install and set up
 
 - **Mac.** Open the disk image, drag **Antennarr** to **Applications**, eject the image, and open the app from Applications. Look for its menu bar icon.
