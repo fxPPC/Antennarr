@@ -313,6 +313,15 @@ async function run(viewport) {
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await assertNavigationContrast(page);
+  assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Strike rules']);
+  if (viewport.width < 420) {
+    const wrapping = await page.locator('.masthead nav a, #admin nav a').evaluateAll(links => links.some(link => {
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      return range.getClientRects().length !== 1;
+    }));
+    assert.equal(wrapping, false, 'Mobile navigation keeps each label on one line');
+  }
   if (imageDir) await page.screenshot({path:join(imageDir,'settings-light-'+viewport.width+'.png')});
   const threshold = page.getByRole('spinbutton',{name:'Account at capacity threshold'});
   await threshold.fill('3');
@@ -456,6 +465,7 @@ async function runReal(admin) {
     assert.equal(await page.locator('#playback-controls > details').count(),0);
     await page.getByRole('link',{name:'Network',exact:true}).click();
     const network = page.locator('#network-controls');
+    assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Network']);
     const url = network.getByRole('textbox',{name:'Tuner URL override'});
     await url.fill('http://preview.test:9192');
     await network.getByRole('button',{name:'Discard changes'}).click();

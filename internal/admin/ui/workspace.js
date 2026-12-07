@@ -39,14 +39,13 @@ export function pageControls(root, data, change) {
 }
 
 export function tabs(group) {
-  const current = location.hash.split('#')[1] || '';
+  function view(hash) {
+    const params = new URLSearchParams(hash.split('?')[1]);
+    return params.has('ports') ? 'network' : params.get('view');
+  }
+  const current = view(location.hash);
   for (const a of $(group).querySelectorAll('a')) {
-    const href = a.hash.slice(1);
-    const view = new URLSearchParams(href.split('?')[1]).get('view');
-    const selected = href === current || (view
-      ? new URLSearchParams(current.split('?')[1]).get('view') === view
-      : !new URLSearchParams(current.split('?')[1]).has('view') && !current.includes('ports='));
-    a.setAttribute('aria-current', selected ? 'page' : 'false');
+    a.setAttribute('aria-current', view(a.hash) === current ? 'page' : 'false');
   }
 }
 

@@ -124,7 +124,7 @@
     <label>Tuner URL override<input name="tuner_url" type="url" maxlength="512" placeholder="http://antennarr.local:9192"><small>Address advertised to Plex and Jellyfin. Leave blank to use the deployment default.</small></label>
     <label id="network-range-field">TCP port range<input name="port_range" placeholder="39192-39198" pattern="[0-9]{4,5}-[0-9]{4,5}" maxlength="11" required><small>Seven consecutive ports. The first serves administration and the next six serve tuners.</small></label>
     <p id="network-managed" class="muted" hidden>Listener ports are managed by your deployment or installer.</p>
-    <div class="page-actions"><button type="submit">Save network settings</button><button type="button" id="discard-network">Discard changes</button></div>
+    <div class="page-actions"><button type="submit">Save network settings</button><button type="button" id="discard-network" class="secondary">Discard changes</button></div>
   </form>
   <p id="network-result" role="status"></p>
   <h4>Active connection details</h4>

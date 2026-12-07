@@ -18,11 +18,11 @@ export async function init() {
     const explanatory = el('div');
     explanatory.append(el('strong',title), el('p',description,'muted'));
     const controls = el('div', undefined, 'row');
-    const enableLabel = el('label', 'Enabled ');
+    const enableLabel = el('label', undefined, 'strike-toggle');
     const enable = el('input');
     enable.type = 'checkbox';
     enable.setAttribute('aria-label', 'Enable ' + title.toLowerCase());
-    enableLabel.append(enable);
+    enableLabel.append(enable, 'Enabled');
     const value = el('input');
     Object.assign(value, {type:'number', min:'1', max:'100', required:true, name});
     value.setAttribute('aria-label', title + ' threshold');
