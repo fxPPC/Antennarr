@@ -8,10 +8,44 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined, headless:true});
-const viewportSizes = [{width:1280,height:900},{width:375,height:812}];
+const viewportSizes = [{width:1280,height:900},{width:375,height:812},{width:2280,height:1000}];
 const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
   ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
   : null;
+
+async function assertNavigationContrast(page) {
+  const links = await page.locator('.masthead nav a, .page-tabs a').evaluateAll(nodes => {
+    function values(colour) { return colour.match(/[\d.]+/g).map(Number); }
+    function luminance(rgb) {
+      return rgb.slice(0,3).map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum, value, i) => sum + value * [.2126,.7152,.0722][i], 0);
+    }
+    return nodes.filter(node => node.getClientRects().length).map(node => {
+      const ink = luminance(values(getComputedStyle(node).color));
+      let surface = node;
+      let background;
+      while (surface) {
+        const rgb = values(getComputedStyle(surface).backgroundColor);
+        if (rgb.length === 3 || rgb[3] === 1) { background = luminance(rgb); break; }
+        surface = surface.parentElement;
+      }
+      return [node.textContent, (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)];
+    });
+  });
+  assert.ok(links.length >= 5);
+  for (const [label, ratio] of links) assert.ok(ratio >= 4.5, label + ' contrast is ' + ratio.toFixed(2));
+}
+
+async function assertPageLayout(page, section) {
+  const bounds = await page.locator(section).evaluate(node => {
+    const box = selector => node.querySelector(selector).getBoundingClientRect().toJSON();
+    return {header:box('.page-heading'), tabs:box('.page-tabs'), actions:box('.page-actions')};
+  });
+  assert.ok(bounds.tabs.top >= bounds.header.bottom, 'Subsections follow the heading');
+  assert.ok(bounds.actions.top >= bounds.tabs.bottom, 'Page actions follow the subsections');
+  assert.equal(bounds.actions.left, bounds.header.left, 'Page actions are left aligned');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
 
 async function run(viewport) {
   const page = await browser.newPage({viewport});
@@ -187,6 +221,7 @@ async function run(viewport) {
   assert.equal(await channelFilter.inputValue(),'');
   assert.equal(await health.inputValue(),'');
   assert.deepEqual(await visibleChannels.allTextContents(),['BBC One','BBC Two']);
+  await assertPageLayout(page,'#output');
   await output.getByLabel('External XMLTV URL').fill('https://epg.example/listings.xml');
   await output.getByRole('button',{name:'Save feed'}).click();
   await output.getByText('External feed · epg.example').waitFor();
@@ -258,9 +293,16 @@ async function run(viewport) {
   await page.locator('#appearance').selectOption('light');
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-appearance'),'light');
+  await assertNavigationContrast(page);
   await page.locator('#overview-accounts').getByRole('link',{name:'Account #12',exact:true}).first().click();
   await page.locator('#account-detail').getByText('Consecutive full checks · 3 / 5').waitFor();
   await page.locator('#accounts-title').getByText('2,486 accounts').waitFor();
+  await assertNavigationContrast(page);
+  await assertPageLayout(page,'#input');
+  if (imageDir) await page.screenshot({path:join(imageDir,'sources-light-'+viewport.width+'.png')});
+  await page.locator('#appearance').selectOption('dark');
+  await assertNavigationContrast(page);
+  await page.locator('#appearance').selectOption('light');
   await page.locator('#queue-pages').getByRole('button',{name:'Next'}).click();
   await page.waitForURL('**/*offset=50');
   await page.getByRole('link',{name:'Autofeed settings'}).click();
@@ -270,6 +312,8 @@ async function run(viewport) {
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
   await page.getByRole('link',{name:'Settings',exact:true}).click();
+  await assertNavigationContrast(page);
+  if (imageDir) await page.screenshot({path:join(imageDir,'settings-light-'+viewport.width+'.png')});
   const threshold = page.getByRole('spinbutton',{name:'Account at capacity threshold'});
   await threshold.fill('3');
   await page.getByRole('button',{name:'Save rules'}).click();

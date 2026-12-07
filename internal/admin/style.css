@@ -16,7 +16,6 @@ main,section,details,.card,.table-wrap{min-width:0;max-width:100%}body{overflow-
 
 .settings-grid input[type=checkbox]{display:inline-block;width:auto;margin-right:8px}
 
-button.danger{background:#5a3439;border-color:#a2676d}button.danger:hover{background:#75434a}
 
 .help-button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;margin:0 6px;border-radius:50%;font-size:13px;font-weight:700;vertical-align:middle;background:#203b48;color:#a5edda;cursor:help}.help-button:focus-visible{outline:2px solid #a5edda;outline-offset:3px}.help-tooltip{position:fixed;z-index:1000;width:max-content;max-width:min(330px,calc(100vw - 24px));padding:12px 14px;border:1px solid #659587;border-radius:9px;background:#0b2029;color:#edf2f5;box-shadow:0 8px 24px #0007;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.help-tooltip[hidden]{display:none}
 
@@ -46,8 +45,6 @@ body{background:var(--canvas);color:#f0f5f1;font-family:"Inter",system-ui,sans-s
 .masthead{border-bottom:1px solid var(--line);padding-bottom:18px}
 .masthead .brand-mark img{width:48px;height:48px}.masthead .brand-mark{border-radius:14px;box-shadow:none}
 .masthead .eyebrow{font-size:9px;color:var(--accent)}.masthead h1{font-size:26px;letter-spacing:-.04em}
-nav{background:#192427;padding:4px;border-radius:12px;gap:3px}
-nav a{background:transparent;color:#cad7d3;font-weight:600}nav a[aria-current=page]{background:var(--accent);color:#143529}
 main>section{background:transparent;border:0;margin:0;padding:clamp(16px,3vw,38px) 0}
 h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-bottom:18px}
 .activity-panel,.tuner-card,.preset-card,#setup-guide,#import-form,.market-link,.add-market{background:var(--surface);border:1px solid var(--line);border-radius:14px}
@@ -174,12 +171,12 @@ body > .masthead {
   min-height: 100dvh; display: flex; flex-direction: column;
   padding: 22px 14px; background: var(--rail); border-right: 1px solid var(--stroke);
 }
-body > .masthead .brand {gap: 9px; align-items: flex-start}
+body > .masthead .brand {gap: 9px; align-items: center; width: 100%}
 .brand strong {font-size: 21px; letter-spacing: -.04em}
 .brand small {font-size: 11px; margin-top: 1px}
-.masthead nav {display: grid; gap: 7px; margin: 24px -4px}
+.masthead nav {display: grid; width: 100%; gap: 4px; margin: 8px 0; padding: 0; background: transparent}
 .masthead nav a {padding: 11px 14px; font-weight: 650}
-.appearance {margin-top: auto; border-top: 1px solid var(--stroke); padding-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 6px}
+.appearance {width: 100%; margin-top: auto; border-top: 1px solid var(--stroke); padding-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 6px}
 main {grid-area: content; width: 100%; padding: 24px clamp(14px, 2.4vw, 40px); align-self: start}
 .build-footer {grid-area: foot; padding: 5px 3vw 15px; align-self: end; color: var(--muted)}
 .skip-nav {position: fixed; top: 0; left: 0; z-index: 20; padding: 8px; background: var(--surface); transform: translateY(-110%)}
@@ -189,7 +186,11 @@ h2 {font-size: clamp(27px, 3vw, 42px); letter-spacing: -.045em; margin: 0 0 14px
 h3 {letter-spacing: -.025em}
 .page-heading {display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 14px}
 .page-heading h2, .page-heading h3 {margin: 0}
-.page-tabs {margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--stroke)}
+.page-tabs {display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; padding: 0 0 8px; background: transparent; border-bottom: 1px solid var(--stroke)}
+.page-tabs a {padding: 8px 12px; border-radius: 6px}
+.page-actions {display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px}
+.page-actions label {display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0}
+nav a:not([aria-current=page]):hover {background: var(--subtle)}
 nav a {color: var(--text); background: transparent}
 nav a[aria-current=page] {color: var(--selected-text); background: var(--selected)}
 nav a:hover, .control-link:hover {outline: 1px solid var(--accent)}
@@ -202,7 +203,7 @@ button, .control-link {padding: 8px 12px}
 button, button:hover {background: var(--action); color: var(--action-text)}
 .secondary, .secondary:hover, .control-link {background: var(--surface); color: var(--text)}
 .control-link {display: inline-block; text-decoration: none}
-.danger, .danger:hover {color: var(--bad-text); background: var(--danger-surface)}
+.danger, .danger:hover {color: var(--bad-text); background: var(--danger-surface); border-color: var(--bad-text)}
 :focus-visible {outline: 2px solid var(--accent); outline-offset: 3px}
 [hidden] {display: none !important}
 .workspace-columns {display: grid; align-items: start; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 16px}
@@ -242,10 +243,10 @@ dialog::backdrop {background: #080e1899}
 @media (max-width: 970px) {.workspace-columns {grid-template-columns: minmax(0, 1fr)}}
 @media (max-width: 680px) {
   body {grid-template-columns: minmax(0,1fr); grid-template-areas: 'rail' 'content' 'foot'}
-  body > .masthead {position: static; min-height: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--stroke)}
-  .masthead nav {display: flex; margin: 8px -4px; gap: 4px}
+  body > .masthead {position: static; gap: 8px; min-height: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--stroke)}
+  .masthead nav {display: flex; margin: 0; gap: 4px}
   .masthead nav a {padding: 5px 8px}
-  .appearance {align-self: flex-start; padding: 0; margin: 0; border: 0}
+  .appearance {width: auto; align-self: flex-start; padding: 0; margin: 0; border: 0}
   .on-air-card {grid-template-columns: minmax(82px, 38%) minmax(0, 1fr)}
   .workspace-panel {padding: 10px}
   .workspace-table td, .workspace-table th {padding: 5px 3px}
@@ -255,3 +256,23 @@ dialog::backdrop {background: #080e1899}
 .roster-live {margin: 10px 0; color: var(--accent)}
 .lineup-legend {background: var(--subtle); color: var(--muted)}
 .tuner-channels .card > summary:hover, .tuner-channels .card[open] {background: var(--subtle)}
+
+/* Existing tuner and setup controls share the same foreground and surface tokens. */
+:root {--line: var(--stroke)}
+body > .masthead {align-items: stretch; justify-content: flex-start; gap: 18px; border-bottom: 0}
+#tuner-directory:empty, #notice:empty {display: none}
+#activity-filter, #queue-filter {align-items: end; gap: 8px}
+#activity-filter label, #queue-filter label {display: grid; gap: 4px; margin: 0; min-width: 0}
+#activity-filter input, #queue-filter input {width: 100%}
+.control-link, button, nav a {min-height: 36px}
+.control-link {display: inline-flex; align-items: center}
+#setup-resume, .connect-controls button {background: var(--surface); border-color: var(--stroke); color: var(--text)}
+.connect-controls button[aria-expanded=true] {background: var(--selected); color: var(--selected-text)}
+.guide-inspector[open], .guide-settings[open] {background: var(--subtle)}
+.copy-address label, .guide-feed label, .channel-filters label, .market-link span, .programme-cell > span::before {color: var(--muted)}
+.guide-cell[data-state=conflict], .guide-cell[data-state=gap], .guide-cell[data-state=missing] {color: var(--warning-text)}
+#recovery-controls form {max-width: 42rem}
+@media (max-width: 680px) {
+  body > .masthead {gap: 8px; border-bottom: 1px solid var(--stroke)}
+  .page-tabs a {padding: 7px 9px}
+}

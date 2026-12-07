@@ -276,23 +276,25 @@ async function renderProfiles(scope,current) {
   $('#output-search a').href = channelURL(requested,{coverage});
   const directory = $('#tuner-directory');
   directory.replaceChildren();
+  const toolbar = $('#tuner-toolbar');
+  const tabs = toolbar.querySelector('nav');
+  toolbar.hidden = !active && !requested && !coverage;
+  tabs.hidden = !active;
+  tabs.replaceChildren();
+  $('#tuner-actions label')?.remove();
   if (active) {
-    const bar = el('div', undefined, 'workspace-strip');
     const label = el('label','Switch tuner');
     const switcher = el('select');
     switcher.append(...profiles.map(profile => Object.assign(el('option',profile.name), {value:profile.id})));
     switcher.value = active.id;
     switcher.onchange = () => { location.hash = channelURL(switcher.value,{tab:routeParams().get('tab')}); };
     label.append(switcher);
-    bar.append(label);
-    const tabs = el('nav',undefined,'page-tabs');
-    tabs.setAttribute('aria-label','Tuner views');
+    $('#tuner-actions').prepend(label);
     for (const [id,title] of [['lineup','Lineup'],['guide','Guide'],['settings','Tuner settings']]) {
       const item = navLink(title,channelURL(active.id,{tab:id}));
       item.dataset.tunerTab = id;
       tabs.append(item);
     }
-    directory.append(bar,tabs);
   }
   if (!requested && !coverage && !searching) {
     for (const p of profiles) {
