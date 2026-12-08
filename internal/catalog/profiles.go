@@ -18,6 +18,7 @@ import (
 // Profiles are independently addressable outputs. Device identity and listener
 // slots are immutable; changing labels or switching off a tuner retains its data.
 type Profile struct {
+	GuidesDisabled  bool   `json:"guides_disabled"`
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
 	Name            string `json:"name"`
@@ -103,11 +104,11 @@ func presetChannels(id string) ([]Channel, error) {
 
 const profileColumns = `id,kind,name,market,country,timezone,guide_location,preset_id,enabled,device_id,port_offset`
 
-const profileReadColumns = profileColumns + `,coalesce(json_extract(extensions,'$.preferred_height'),0)`
+const profileReadColumns = profileColumns + `,coalesce(json_extract(extensions,'$.preferred_height'),0),coalesce(json_extract(extensions,'$.guides_disabled'),0)`
 
 func scanProfile(row interface{ Scan(...any) error }) (Profile, error) {
 	var p Profile
-	e := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Market, &p.Country, &p.Timezone, &p.GuideLocation, &p.Preset, &p.Enabled, &p.DeviceID, &p.PortOffset, &p.PreferredHeight)
+	e := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Market, &p.Country, &p.Timezone, &p.GuideLocation, &p.Preset, &p.Enabled, &p.DeviceID, &p.PortOffset, &p.PreferredHeight, &p.GuidesDisabled)
 	return p, e
 }
 func (s *Store) Profiles() ([]Profile, error) {
@@ -180,7 +181,7 @@ func (s *Store) SaveProfile(p Profile) (Profile, error) {
 		return Profile{}, e
 	}
 	// Names and guide recommendations may change without giving Plex a new device.
-	if _, e = tx.Exec("UPDATE output_profiles SET name=?,market=?,country=?,timezone=?,guide_location=?,enabled=?,extensions=json_set(extensions,'$.preferred_height',?) WHERE id=?", p.Name, p.Market, p.Country, p.Timezone, p.GuideLocation, p.Enabled, p.PreferredHeight, p.ID); e != nil {
+	if _, e = tx.Exec("UPDATE output_profiles SET name=?,market=?,country=?,timezone=?,guide_location=?,enabled=?,extensions=json_set(extensions,'$.preferred_height',?,'$.guides_disabled',?) WHERE id=?", p.Name, p.Market, p.Country, p.Timezone, p.GuideLocation, p.Enabled, p.PreferredHeight, p.GuidesDisabled, p.ID); e != nil {
 		return Profile{}, e
 	}
 	if (old.PreferredHeight == 2160) != (p.PreferredHeight == 2160) {

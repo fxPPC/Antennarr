@@ -353,6 +353,25 @@ async function renderProfiles(scope,current) {
     tuner.append(clientConnections(profile,connect));
     const tunerSettings = el(active ? 'section' : 'details',undefined,'tuner-settings');
     tunerSettings.append(el(active ? 'h3' : 'summary','Playback and tuner settings'));
+    const guideLabel = el('label');
+    const guideToggle = Object.assign(el('input'), {type:'checkbox', checked:!profile.guides_disabled});
+    guideLabel.append(guideToggle, ' Maintain programme guides');
+    const guideRow = el('div', undefined, 'row');
+    const guideHelp = el('span');
+    guideRow.append(guideLabel, guideHelp);
+    help(guideHelp, 'Turning this off reduces programme-guide downloads, which can use a lot of data. It disables XMLTV support for this tuner in Jellyfin. Playback and the M3U playlist still work.', 'Maintain programme guides');
+    tunerSettings.append(guideRow);
+    guideToggle.onchange = async () => {
+      guideToggle.disabled = true;
+      try {
+        const saved = await api('/api/profiles/' + encodeURIComponent(profile.id), 'POST', {guides_disabled: !guideToggle.checked});
+        profile.guides_disabled = saved.guides_disabled;
+        result.textContent = 'Programme guide preference saved.';
+      } catch (error) {
+        guideToggle.checked = !profile.guides_disabled;
+        notice(error.message);
+      } finally { guideToggle.disabled = false; }
+    };
     const resolution = select(tunerSettings, 'preferred_height', 'Preferred playback quality', String(profile.preferred_height || 0),
       [['0','Automatic'], ['720','Prefer 720p'], ['1080','Prefer 1080p'], ['2160','Prefer UHD (4K)']]);
     resolution.onchange = async () => {
