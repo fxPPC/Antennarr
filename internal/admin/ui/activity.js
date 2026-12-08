@@ -1,5 +1,3 @@
-import {taskLabel} from './status.js';
-import {linkedText} from './navigation.js';
 import {$, api, button, date, el} from './core.js';
 import {pageURL, routeParams} from './navigation.js';
 import {link} from './workspace.js';
@@ -41,13 +39,8 @@ function useOffset(offset) {
 export async function refresh() {
   const ticket = ++generation;
   const route = location.hash;
-  const [data, snapshot] = await Promise.all([api('/api/timeline?' + routeParams()), api('/api/monitor').catch(() => null)]);
+  const data = await api('/api/timeline?' + routeParams());
   if (ticket !== generation || location.hash !== route) return;
-  const recent = $('#recent-events'); recent.replaceChildren();
-  const records = [...(snapshot?.work?.recent || []).filter(j => (!['deferred', 'paused'].includes(j.outcome)||['rate_limited','oversized_catalogue','oversized_response'].includes(j.failure_kind))).map(j => ({time: j.finished, text: taskLabel(j,true)}))].sort((a,b) => b.time-a.time);
-  const seen = new Set();
-  for (const r of records) { if (seen.has(r.text)) continue; seen.add(r.text); const row=el('div', undefined, 'timeline-item'); row.append(linkedText(r.text),el('small',date(r.time)));recent.append(row);if(seen.size>=15)break }
-  if (!seen.size) recent.append(el('p', 'No recent completed tasks. Cooldown deferrals are grouped under background work.'))
   const signature = JSON.stringify(data);
   if (signature === current) return;
   current = signature;
