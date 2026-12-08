@@ -482,6 +482,12 @@ async function run(viewport) {
   await page.getByText('Switched playback source').click();
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
+  await page.evaluate(() => { location.hash = '#input?view=unknown&account=12'; });
+  await page.locator('#account-detail').getByRole('heading',{name:'Account #12'}).waitFor();
+  assert.deepEqual(await page.locator('#input nav [aria-current=page]').allTextContents(), ['Accounts']);
+  await page.evaluate(() => { location.hash = '#admin?view=unknown'; });
+  await page.locator('#strike-settings').waitFor();
+  assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Strike rules']);
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await assertNavigationContrast(page);
   await page.locator('#admin nav [aria-current=page]').first().waitFor();
