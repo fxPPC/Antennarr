@@ -23,10 +23,9 @@ const stat = (root, value, label, cls = '', group = '') => {
   if(group) box.href=pageURL('output',{coverage:group});
   box.append(el('strong', value == null ? '…' : compactNumber(value)), el('span', label)); root.append(box)
 };
-export function taskLabel(j, result=false) {
+function taskLabel(j) {
  let text=j.message;
  for(const [kind,id] of [['account',j.account_id],['stream',j.stream_id]])if(id&&!text.toLowerCase().includes(kind+' #'+id))text+=' · '+kind+' #'+id;
- if(result)text+=' · '+(j.outcome==='timeout'?'Timed out':j.outcome);
  if(j.failure_kind)text+=' · '+[j.phase,j.failure_kind.replaceAll('_',' '),j.http_status?'HTTP '+j.http_status:''].filter(Boolean).join(' · ');
  return text;
 }

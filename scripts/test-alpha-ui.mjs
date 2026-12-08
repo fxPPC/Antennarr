@@ -479,7 +479,8 @@ async function run(viewport) {
   assert.equal(await remove.isDisabled(), true);
   assert.equal(await enabled.isChecked(), false);
   await page.getByRole('link',{name:'Activity',exact:true}).click();
-  await page.getByText('Switched playback source').click();
+  await page.locator('#activity-events').getByText('Switched playback source').click();
+  assert.equal(await page.locator('#activity').getByText('Recent background work', {exact:true}).count(), 0);
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
   await page.getByRole('link',{name:'Settings',exact:true}).click();
