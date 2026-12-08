@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.2`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.3`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -73,14 +73,14 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 
 Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
 
-**Save the current Docker image.** For a container named `antennarr` running v1.2.0, run these commands before upgrading. Substitute your container name and current version as needed. Keep the archive with your deployment backup.
+**Save the current Docker image.** For a container named `antennarr` running v1.2.2, run these commands before upgrading. Substitute your container name and current version as needed. Keep the archive with your deployment backup.
 
 ```sh
-docker image tag "$(docker container inspect --format '{{.Image}}' antennarr)" antennarr-rollback:v1.2.0
-docker image save -o antennarr-v1.2.0-image.tar antennarr-rollback:v1.2.0
+docker image tag "$(docker container inspect --format '{{.Image}}' antennarr)" antennarr-rollback:v1.2.2
+docker image save -o antennarr-v1.2.2-image.tar antennarr-rollback:v1.2.2
 ```
 
-**Rollback from v1.2.2 to v1.2.1.** Both patches use schema 11. Stop playback and Antennarr. If needed, reload the saved image with `docker image load -i antennarr-v1.2.1-image.tar`. Set your deployment image to `antennarr-rollback:v1.2.1`, keep the same appdata, ports, and network, and recreate the service. With Compose, use `docker compose up -d --no-deps --pull never antennarr` with your existing project and Compose files. On a desktop, stop the app and reinstall the [v1.2.1 package](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.1). GitHub also retains the [v1.2.1 build instructions](https://github.com/fxPPC/Antennarr/blob/v1.2.1/docs/BUILD.md) and release inputs for rebuilding an older image.
+**Rollback from v1.2.3 to v1.2.2.** Both patches use schema 11. Stop playback and Antennarr. If needed, reload the saved image with `docker image load -i antennarr-v1.2.2-image.tar`. Set your deployment image to `antennarr-rollback:v1.2.2`, keep the same appdata, ports, and network, and recreate the service. With Compose, use `docker compose up -d --no-deps --pull never antennarr` with your existing project and Compose files. On a desktop, stop the app and reinstall the [v1.2.2 package](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.2). GitHub also retains the [v1.2.2 build instructions](https://github.com/fxPPC/Antennarr/blob/v1.2.2/docs/BUILD.md) and release inputs for rebuilding an older image.
 
 **Rollback to an earlier schema.** Stop 1.2 and save its data separately. Run the earlier version with its original data directory or restore the full backup made in that version into a fresh directory. This applies to 1.0 (schema 8), 1.1 (schema 9), and 1.2 previews using schema 10. Restore the same network, ports, and tuner URLs. Changes made since the backup belong to the newer installation.
 
