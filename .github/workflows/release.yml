@@ -147,7 +147,15 @@ jobs:
           directory="antennarr-$VERSION-linux-$ARCH"
           work=$(mktemp -d)
           container=$(docker create antennarr:candidate)
-          trap 'docker rm "$container" >/dev/null; rm -rf "$work"' EXIT
+          cleanup() {
+            if [[ -n ${server:-} ]]; then
+              kill "$server" 2>/dev/null || true
+              wait "$server" 2>/dev/null || true
+            fi
+            docker rm "$container" >/dev/null
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
           mkdir -p "release" "$work/$directory"
           docker cp "$container:/usr/local/bin/antennarr" "$work/$directory/antennarr"
           test -x "$work/$directory/antennarr"
@@ -155,6 +163,19 @@ jobs:
           go version -m "$work/$directory/antennarr" | grep -Fx "$(printf '\tbuild\tGOARCH=%s' "$ARCH")"
           cp LICENSE "$work/$directory/"
           tar -C "$work" -czf "release/$directory.tar.gz" "$directory"
+          mkdir "$work/test"
+          tar -C "$work/test" -xzf "release/$directory.tar.gz"
+          bin="$work/test/$directory/antennarr"
+          export ANTENNARR_DATA="$work/data" ANTENNARR_LISTEN=127.0.0.1:49193
+          "$bin" >"$work/startup.log" 2>&1 &
+          server=$!
+          for attempt in {1..30}; do
+            if "$bin" healthcheck; then exit 0; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$work/startup.log"
+          exit 1
       - name: Record candidate identity
         env:
           ARCH: ${{ matrix.arch }}

@@ -75,7 +75,7 @@ Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogu
 
 ### Try the 1.3 beta
 
-For a standalone Linux install, download the archive for AMD64 or ARM64 from the beta release. Extract `antennarr`, install `ffmpeg` and `ffprobe` on your PATH, and run Antennarr as an unprivileged user with `ANTENNARR_DATA_DIR` set to a writable directory.
+For a standalone Linux install, download the archive for AMD64 or ARM64 from the beta release. Extract `antennarr`, install `ffmpeg` and `ffprobe` on your PATH, and run Antennarr as an unprivileged user with `ANTENNARR_DATA` set to a writable directory.
 
 Prefer a separate data directory and seven unused ports if you want to keep stable running. Use `antennarr/antennarr:v1.3.0-beta.2` to pin the beta. If you upgrade in place, save a full backup from 1.2 first. To return to 1.2, stop the beta, set aside its schema 12 data, and use the 1.2 image with your original data or restore the 1.2 backup into an empty data directory.
 
