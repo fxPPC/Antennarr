@@ -184,6 +184,14 @@ func (s *Store) SaveProfile(p Profile) (Profile, error) {
 	if _, e = tx.Exec("UPDATE output_profiles SET name=?,market=?,country=?,timezone=?,guide_location=?,enabled=?,extensions=json_set(extensions,'$.preferred_height',?,'$.guides_disabled',?) WHERE id=?", p.Name, p.Market, p.Country, p.Timezone, p.GuideLocation, p.Enabled, p.PreferredHeight, p.GuidesDisabled, p.ID); e != nil {
 		return Profile{}, e
 	}
+	if !old.GuidesDisabled && p.GuidesDisabled {
+		if _, e = tx.Exec("UPDATE guide_channels SET snapshot='{}' WHERE channel_id IN (SELECT id FROM channels WHERE profile_id=?)", p.ID); e != nil {
+			return p, e
+		}
+		if _, e = tx.Exec("DELETE FROM guide_stations WHERE profile_id=?", p.ID); e != nil {
+			return p, e
+		}
+	}
 	if (old.PreferredHeight == 2160) != (p.PreferredHeight == 2160) {
 		now := time.Now().Unix()
 		if e = s.saveQualityRoster(tx, old.PreferredHeight == 2160, now, p.ID); e != nil {

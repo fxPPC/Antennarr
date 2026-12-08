@@ -1104,7 +1104,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 			if err != nil {
 				return err
 			}
-			if _, e = tx.ExecContext(ctx, `INSERT INTO guide_stations(profile_id,id,station,name,sample) SELECT id,?,?,?,? FROM output_profiles WHERE id=?`, id, v.Station, v.Name, string(data), profile); e != nil {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO guide_stations(profile_id,id,station,name,sample) SELECT id,?,?,?,? FROM output_profiles WHERE id=? AND coalesce(json_extract(extensions,'$.guides_disabled'),0)=0`, id, v.Station, v.Name, string(data), profile); e != nil {
 				return e
 			}
 		}

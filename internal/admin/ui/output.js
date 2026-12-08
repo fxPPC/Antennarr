@@ -359,7 +359,7 @@ async function renderProfiles(scope,current) {
     const guideRow = el('div', undefined, 'row');
     const guideHelp = el('span');
     guideRow.append(guideLabel, guideHelp);
-    help(guideHelp, 'Turning this off reduces programme-guide downloads, which can use a lot of data. It disables XMLTV support for this tuner in Jellyfin. Playback and the M3U playlist still work.', 'Maintain programme guides');
+    help(guideHelp, 'Turning this off reduces programme-guide downloads, which can use a lot of data. It removes this tuner’s saved listings and disables its XMLTV guide in Jellyfin. Playback and the M3U playlist still work.', 'Maintain programme guides');
     tunerSettings.append(guideRow);
     guideToggle.onchange = async () => {
       guideToggle.disabled = true;
