@@ -265,13 +265,15 @@ async function run(viewport) {
   else await dismiss.click();
   await completion.waitFor({state:'hidden'});
   assert.equal(await page.locator('#status-heading').evaluate(e=>document.activeElement===e),true);
-  await page.locator('#overview-diagnostics > summary').click();
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
   const upstream = page.locator('#upstream-info');
   await upstream.locator('summary').click();
   await upstream.getByText(/1.5 kB read from provider responses/).waitFor();
   assert.equal(await upstream.locator('dt').count(),7);
   assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
+  await page.locator('#channel-coverage').getByText('Partial roster').waitFor();
   v13 = true;
   monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
   monitor.live = [{channel_id:'channel-0',primary:12,ghost:9},{channel_id:'new-york',primary:12}];
