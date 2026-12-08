@@ -1,10 +1,12 @@
 # v1.2.3
 
-Full backups now stop with an error if they would exceed the 10,000-file restore limit. Restore preserves ordinary files whose names end in `-wal` or `-shm` and still discards the catalogue’s SQLite sidecars.
+Full backups now stop with an error if they would exceed the 10,000-file restore limit. Restore preserves files named like `antennarr.db-wal` or `antennarr.db-shm` outside the catalogue directory.
 
 The desktop launcher validates the configured FFmpeg executable before running its startup check. Release builds also reject container scans with ignored findings.
 
 This patch keeps catalogue schema 11. Existing 1.2 installations can keep their data directory, tuner addresses, and ports. [Upgrade and rollback](INSTALL.md#upgrade)
+
+The Linux release review permits the single unfixed Low finding CVE-2026-137076 in Wolfi FFmpeg 9.1-r1 only if both final architecture scans match it exactly. [Version-specific security review](https://github.com/fxPPC/Antennarr/blob/v1.2.3/scripts/release-security-reviews.json)
 
 # v1.2.2
 
