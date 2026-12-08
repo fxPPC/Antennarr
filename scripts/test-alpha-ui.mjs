@@ -382,6 +382,7 @@ async function run(viewport) {
   monitor.live = [{channel_id:'channel-0',primary:12,ghost:9},{channel_id:'new-york',primary:12}];
   await page.route('**/api/outgoing/*/thumbnail?*',r=>r.fulfill({status:204}));
   await page.reload();
+  assert.equal(await page.locator('#overview-diagnostics').count(), 0);
   const Overview = page.locator('#live-overview');
   await Overview.getByText('2 accounts in use',{exact:false}).waitFor().catch(async error => {
     throw new Error([error.message, await page.locator('#notice').textContent(), await Overview.textContent(), ...errors].join('\n'));
