@@ -4,6 +4,7 @@ import (
 	"antennarr/internal/catalog"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -98,6 +99,13 @@ func TestImportReceiptsForConcurrentCallers(t *testing.T) {
 	latest := call("GET", "/api/input/import", "", "", true)
 	if latest.Code != http.StatusOK || !strings.Contains(latest.Body.String(), `"state":"running"`) {
 		t.Fatalf("legacy status should report queued jobs as busy: %d %s", latest.Code, latest.Body)
+	}
+	for origin, want := range map[string]string{"manual": first.Header().Get("Location"), "autofeed": fmt.Sprintf("/api/input/import/%d", autofeed.ID)} {
+		w := call("GET", "/api/input/import?origin="+origin, "", "", true)
+		var result catalog.ImportJob
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Origin != origin || fmt.Sprintf("/api/input/import/%d", result.ID) != want {
+			t.Fatalf("latest %s import: %d %s", origin, w.Code, w.Body)
+		}
 	}
 	if w := call("GET", first.Header().Get("Location"), "", "", false); w.Code != http.StatusUnauthorized {
 		t.Fatalf("receipt auth: %d", w.Code)

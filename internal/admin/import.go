@@ -256,7 +256,17 @@ func (a *API) runImport(task importTask) {
 }
 
 func (a *API) importStatus(w http.ResponseWriter, r *http.Request) {
-	job, err := a.Store.LatestImportJob()
+	var job catalog.ImportJob
+	var err error
+	switch origin := ImportOrigin(r.URL.Query().Get("origin")); origin {
+	case "":
+		job, err = a.Store.LatestImportJob()
+	case ImportManual, ImportAutofeed:
+		job, err = a.Store.LatestImportJobForOrigin(string(origin))
+	default:
+		failure(w, http.StatusBadRequest, "Invalid import origin")
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		response(w, map[string]string{"state": "idle"})
 		return

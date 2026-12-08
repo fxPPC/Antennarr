@@ -72,7 +72,7 @@ export function showImport(job) {
 }
 
 export function readImport() {
-  return api(submittedJob ? '/api/input/import/' + submittedJob : '/api/input/import');
+  return api(submittedJob ? '/api/input/import/' + submittedJob : '/api/input/import?origin=manual');
 }
 
 export async function refreshImport() {

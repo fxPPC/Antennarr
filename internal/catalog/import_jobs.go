@@ -195,7 +195,7 @@ func (s *Store) LatestImportJob() (ImportJob, error) {
 
 // LatestImportJobForOrigin also returns unfinished jobs for restart reconciliation.
 func (s *Store) LatestImportJobForOrigin(origin string) (ImportJob, error) {
-	j, _, err := readImportJob(s.DB.QueryRow(importJobSelect+" WHERE r.origin=? ORDER BY j.id DESC LIMIT 1", origin))
+	j, _, err := readImportJob(s.DB.QueryRow(importJobSelect+" WHERE coalesce(r.origin,'manual')=? ORDER BY j.id DESC LIMIT 1", origin))
 	return j, err
 }
 
