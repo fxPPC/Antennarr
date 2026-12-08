@@ -87,6 +87,11 @@ export function clientConnections(profile, initial = '') {
     group.append(b);
     buttons.set(client,b);
   }
+  if (profile.enabled && urls.playlist) {
+    const download = el('a', 'Download M3U', 'control-link');
+    download.href = urls.playlist + '?download=1';
+    group.append(download);
+  }
   if (initial) show(initial);
   return root;
 }

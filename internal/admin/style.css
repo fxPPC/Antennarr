@@ -285,3 +285,5 @@ body > .masthead {align-items: stretch; justify-content: flex-start; gap: 18px; 
 .tuner-card section.guide-settings, .tuner-card section.tuner-settings {margin: 12px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--stroke); border-radius: 0; background: none}
 .strike-row .strike-toggle {display: inline-flex; align-items: center; gap: 7px}
 .strike-toggle input {min-height: 0; width: 18px; height: 18px; margin: 0}
+
+.overview-side,.sources-side{display:grid;gap:16px;min-width:0}

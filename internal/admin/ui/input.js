@@ -79,6 +79,11 @@ export async function refresh() {
   const view = params.get('view');
   await refreshImport().catch(error => { notice(error.message); });
   if (ticket !== request || route !== location.hash || Date.now() - loadedAt < 10000) return;
+  if (!view) {
+    void api('/api/monitor').then(snapshot => {
+      if (location.hash === route) renderTransfers(snapshot);
+    }).catch(() => {});
+  }
   const index = params.get('offset') || '0';
   if (view === 'history') {
     const id = Number(params.get('job'));
@@ -222,4 +227,23 @@ function renderHistory(data) {
   const pages = el('div', undefined, 'row');
   pageControls(pages, data, offset => goto({offset}));
   root.append(pages);
+}
+
+function renderTransfers(snapshot) {
+  const transfers = snapshot.upstream_transfers;
+  $('#upstream-info').hidden = !transfers;
+  if (transfers) {
+    const formatBytes = n => {
+      const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
+      let unit = 0;
+      while (n >= 1000 && unit < units.length - 1) { n /= 1000; unit++; }
+      return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
+    };
+    $('#upstream-total').textContent = `${formatBytes(transfers.total_body_bytes)} read from provider responses since ${date(transfers.since)}. Includes ${formatBytes(transfers.transport_decoded_bytes)} measured after HTTP decompression.`;
+    const breakdown = $('#upstream-breakdown');
+    breakdown.replaceChildren();
+    for (const [key, label] of Object.entries({ guide: 'Programme guides', catalogue_access: 'Catalogue and account access', media_probe: 'Media checks', live_candidate: 'Live candidates', live_primary: 'Live primaries', live_standby: 'Live standbys', other: 'Other' })) {
+      breakdown.append(el('dt', label), el('dd', formatBytes(transfers.body_bytes[key] || 0)));
+    }
+  }
 }

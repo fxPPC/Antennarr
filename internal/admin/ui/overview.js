@@ -58,6 +58,20 @@ export async function refresh(snapshot = null) {
   if (!visible || ticket !== sequence) return;
   if (listing) guide = {id: selected.id, at: Date.now(), items: new Map(Object.entries(listing.channels || {}))};
   const rosters = new Map((roster?.channels || []).map(row => [row.channel_id, row]));
+  const coverage = $('#channel-coverage');
+  const counts = {empty:0, partial:0, full:0};
+  for (const channel of own) {
+    if (!selected.enabled || !channel.enabled) continue;
+    const roster = rosters.get(channel.id);
+    const count = roster?.count || 0;
+    counts[!count ? 'empty' : count >= roster.policy.target ? 'full' : 'partial']++;
+  }
+  coverage.replaceChildren(...Object.entries({empty:'Roster empty', partial:'Partial roster', full:'Full roster'}).map(([group, label]) => {
+    const card = el('a', undefined, 'status-metric');
+    card.href = pageURL('output', {tuner:selected?.id, coverage:group});
+    card.append(el('strong', String(counts[group])), el('span', label));
+    return card;
+  }));
   const playing = own.filter(c => outgoing.has(c.id));
   const ready = own.filter(c => c.enabled && rosters.get(c.id)?.count > 0).length;
   const enabled = own.filter(c => c.enabled).length;

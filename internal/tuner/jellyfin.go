@@ -69,6 +69,9 @@ func playlistLabel(number, name string) string {
 
 func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", `attachment; filename="antennarr.m3u"`)
+	}
 	if r.Method == http.MethodHead {
 		return
 	}
