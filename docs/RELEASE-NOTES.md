@@ -1,3 +1,17 @@
+# v1.3.0-beta.2
+
+- Redlisten Autofeed is available in Sources and in the first-run setup wizard.
+- The updated workspace groups diagnostics and lets you download a tuner’s M3U playlist.
+- Programme guide maintenance can be switched off for each tuner.
+
+Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. The Linux binary requires FFmpeg and FFprobe on your PATH. The Docker image supports both Linux architectures.
+
+```sh
+docker pull antennarr/antennarr:v1.3.0-beta.2
+```
+
+Back up your data and deployment settings before upgrading. If you are keeping stable alongside the beta, use a separate data directory and ports. Stable v1.2.2 uses schema 11 and the beta uses schema 12. To return to v1.2.2 after an in-place upgrade, restore the pre-upgrade backup with the previous release. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.2/docs/INSTALL.md)
+
 # v1.3.0-beta.1
 
 ## What’s new since v1.2.2
