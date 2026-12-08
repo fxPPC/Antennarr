@@ -47,6 +47,10 @@ func New(store *catalog.Store, client *http.Client) (*Service, error) {
 	}
 	return &Service{store: store, client: client, wake: make(chan struct{}, 1)}, nil
 }
+
+// PreferencesChanged cancels obsolete downloads and rebuilds the guide work plan.
+func (s *Service) PreferencesChanged() { s.changed() }
+
 func (s *Service) changed() {
 	s.requestRefresh(false)
 }
@@ -168,8 +172,16 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 	if e != nil {
 		return in, e
 	}
+	profiles, e := s.store.Profiles()
+	if e != nil {
+		return in, e
+	}
+	guideEnabled := make(map[string]bool, len(profiles))
+	for _, p := range profiles {
+		guideEnabled[p.ID] = p.Enabled && !p.GuidesDisabled
+	}
 	for _, ch := range channels {
-		if ch.Enabled {
+		if ch.Enabled && guideEnabled[ch.ProfileID] {
 			in.channels[ch.ID] = &channelInput{ch: ch}
 			if ids := catalog.ConfiguredCallsignIDs(ch); len(ids) > 0 {
 				if in.callsignIDs[ch.ProfileID] == nil {
@@ -236,6 +248,9 @@ func (s *Service) inputs(ctx context.Context) (inputs, error) {
 		if e = rows.Scan(&profile, &raw); e != nil {
 			rows.Close()
 			return in, e
+		}
+		if !guideEnabled[profile] {
+			continue
 		}
 		in.feeds[profile] = raw
 		j := byURL[raw]
@@ -1068,7 +1083,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 		// The network refresh runs outside this transaction. A station edit,
 		// disable, or pin correction during the fetch invalidates its result.
 		_, err := tx.ExecContext(ctx, `INSERT INTO guide_channels(channel_id,pin,snapshot)
-    SELECT c.id,?,? FROM active_channels c WHERE c.id=? AND c.profile_id=? AND c.enabled=1
+    SELECT c.id,?,? FROM active_channels c JOIN output_profiles p ON p.id=c.profile_id WHERE c.id=? AND c.profile_id=? AND c.enabled=1 AND coalesce(json_extract(p.extensions,'$.guides_disabled'),0)=0
     AND lower(c.region)=lower(?) AND c.name=?
     AND coalesce((SELECT value FROM settings WHERE name='channel_station:'||c.id),'')=?
     ON CONFLICT(channel_id) DO UPDATE SET snapshot=excluded.snapshot WHERE guide_channels.pin=excluded.pin`,
@@ -1089,7 +1104,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 			if err != nil {
 				return err
 			}
-			if _, e = tx.ExecContext(ctx, `INSERT INTO guide_stations(profile_id,id,station,name,sample) SELECT id,?,?,?,? FROM output_profiles WHERE id=?`, id, v.Station, v.Name, string(data), profile); e != nil {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO guide_stations(profile_id,id,station,name,sample) SELECT id,?,?,?,? FROM output_profiles WHERE id=? AND coalesce(json_extract(extensions,'$.guides_disabled'),0)=0`, id, v.Station, v.Name, string(data), profile); e != nil {
 				return e
 			}
 		}

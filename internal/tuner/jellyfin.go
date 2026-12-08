@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -113,6 +114,10 @@ func (s *Server) xmltv(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		schedules, err = s.Guide.Programmes(r.Context(), profile)
+		if errors.Is(err, guide.ErrGuidesDisabled) {
+			http.Error(w, "Programme guide disabled for this tuner", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			http.Error(w, "Programme guide unavailable", http.StatusServiceUnavailable)
 			return

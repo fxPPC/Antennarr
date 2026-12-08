@@ -48,7 +48,7 @@ export async function refresh(snapshot = null) {
   const channelsByID = new Map((channels || []).map(row => [row.id, row]));
   const profilesByID = new Map(all.map(row => [row.id, row]));
   const own = (channels || []).filter(c => c.profile_id === selected?.id);
-  const needsGuide = !!selected && own.some(c => outgoing.has(c.id)) &&
+  const needsGuide = !!selected && !selected.guides_disabled && own.some(c => outgoing.has(c.id)) &&
     (guide.id !== selected.id || Date.now() - guide.at > 30000);
   const query = new URLSearchParams({profile_id: selected?.id || ''});
   const [roster, listing] = selected ? await Promise.all([
@@ -77,7 +77,7 @@ export async function refresh(snapshot = null) {
   const enabled = own.filter(c => c.enabled).length;
   $('#overview-readiness').textContent = !selected ? 'No tuners configured' :
     `${selected.enabled ? `${ready} of ${enabled} channels ready` : 'Tuner disabled'} · ${playing.length} playing`;
-  renderCards(playing, outgoing, live, guide.id === selected?.id ? guide.items : new Map());
+  renderCards(playing, outgoing, live, !selected?.guides_disabled && guide.id === selected?.id ? guide.items : new Map());
   const filter = $('#overview-filter').value;
   const rows = own.map(channel => {
     const r = rosters.get(channel.id);
