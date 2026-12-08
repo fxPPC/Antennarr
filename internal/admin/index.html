@@ -119,8 +119,28 @@
     <p id="setup-capacity" class="muted"><span></span> <a href="#admin?ports=1">Network ports</a></p>
   </div>
   <div id="setup-sources" hidden>
+    <fieldset id="setup-source-choice">
+      <legend>How do you want to add sources?</legend>
+      <label><input type="radio" name="setup-source-method" value="autofeed"> Use Autofeed</label>
+      <label><input type="radio" name="setup-source-method" value="manual"> Skip Autofeed and enter URLs manually</label>
+    </fieldset>
     <p id="setup-source-hint"></p>
-    <div id="setup-import"></div>
+    <div id="setup-autofeed" hidden>
+      <p>Autofeed uses Redlisten to find account-list URLs in one subreddit and adds them when the queue needs more accounts. <a href="https://app.redlisten.com/" target="_blank" rel="noopener noreferrer">Get a Redlisten API key</a>.</p>
+      <form id="setup-autofeed-form">
+        <fieldset disabled>
+          <label for="setup-feed-subreddit">Subreddit</label>
+          <input id="setup-feed-subreddit" name="subreddit" maxlength="23" spellcheck="false" autocapitalize="off" required>
+          <label for="setup-feed-key">Redlisten API key</label>
+          <input id="setup-feed-key" name="api_key" type="password" maxlength="1024" autocomplete="new-password" aria-describedby="setup-feed-key-hint" required>
+          <p id="setup-feed-key-hint" class="muted"></p>
+          <label><input type="checkbox" name="authorised" required> I am authorised to use the sources in this subreddit.</label>
+          <button type="submit">Enable Autofeed</button>
+        </fieldset>
+      </form>
+      <p id="setup-feed-status" role="status"></p>
+    </div>
+    <div id="setup-import" hidden></div>
   </div>
   <div id="setup-plex" hidden>
     <div id="setup-clients"></div>

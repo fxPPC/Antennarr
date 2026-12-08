@@ -2,6 +2,7 @@ import {$, api} from './core.js';
 import {readImport, showImport} from './source-import.js';
 import {clientConnections} from './connections.js';
 import {tunerSlotSummary} from './listeners.js';
+import {bindSourceChoice, leaveSourceStep, renderSourceChoice, updateSetupFeed} from './setup-sources.js';
 
 const steps = ['tuner', 'sources', 'plex'];
 const headings = ['Choose a tuner', 'Add a source', 'Connect your media server'];
@@ -35,6 +36,7 @@ function moveImport(target) {
 }
 
 function hide() {
+  if (step === 'sources') leaveSourceStep();
   moveImport($('#source-import'));
   $('#setup-guide').hidden = true;
   step = '';
@@ -45,6 +47,7 @@ function controls() {
   $('#setup-next').disabled = working || (step === 'tuner' ? !$('#setup-tuner').value || $('#setup-tuner').selectedOptions[0]?.disabled : !saved?.has_sources);
   $('#setup-finish').disabled = working || !profile?.tuner_url || !profile?.enabled || !saved?.has_sources;
   for (const id of ['setup-back','setup-skip','setup-tuner','setup-resume']) $('#' + id).disabled = working;
+  if (step === 'sources') renderSourceChoice(saved.has_sources, working);
 }
 
 function selectHint() {
@@ -57,6 +60,7 @@ function render(focus = false) {
   const next = currentStep(saved, profiles);
   if (!next || !visiting) { hide(); return; }
   const changed = step !== next;
+  if (changed && step === 'sources') leaveSourceStep();
   step = next;
   const index = steps.indexOf(step);
   const selected = profiles.find(p => p.id === saved.profile_id);
@@ -90,11 +94,7 @@ function render(focus = false) {
       select.value = (!changed && options.some(o => o.value === previous && !o.disabled)) ? previous : selected ? 'profile:' + selected.id : '';
     }
     selectHint();
-  } else if (step === 'sources') {
-    $('#setup-source-hint').textContent = saved.has_sources
-      ? 'Accounts are saved. Continue to connect a media server.'
-      : 'Import an authorised list with a playable source to continue.';
-  } else {
+  } else if (step === 'plex') {
     const key = JSON.stringify(selected);
     if (key !== connectionKey) {
       $('#setup-clients').replaceChildren(clientConnections(selected));
@@ -127,6 +127,15 @@ async function load(ticket, focus = false) {
   if (job) showImport(job);
   render(focus || focusOnOpen);
   focusOnOpen = false;
+  if (step === 'sources') void refreshSetupFeed(ticket);
+}
+
+async function refreshSetupFeed(ticket) {
+  let view, error;
+  try { view = await api('/api/autofeed'); } catch (e) { error = e; }
+  if (ticket !== generation || step !== 'sources') return;
+  updateSetupFeed(view, error);
+  renderSourceChoice(saved.has_sources, working);
 }
 
 function report(e) {
@@ -220,6 +229,9 @@ async function close(state) {
 export function bind(onTunerChange) {
   invalidateTuners = onTunerChange;
   $('#setup-tuner').onchange = selectHint;
+  bindSourceChoice(() => {
+    if (step === 'sources') renderSourceChoice(saved.has_sources, working);
+  }, act);
   $('#setup-next').onclick = () => act(next);
   $('#setup-back').onclick = () => act(async () => {
     await save({state:'active',step:steps[steps.indexOf(step) - 1]});

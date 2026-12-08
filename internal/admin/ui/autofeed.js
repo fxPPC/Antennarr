@@ -80,12 +80,10 @@ function load(view) {
 }
 
 export async function init() {
-  load(await api(endpoint));
   for (const target of form.querySelectorAll('[data-autofeed-help]')) {
     const [name, description] = fieldHelp[target.dataset.autofeedHelp];
     help(target, description, name);
   }
-  fieldset.disabled = false;
   removeKey.onclick = () => {
     removingKey = !removingKey;
     if (removingKey) {
@@ -125,6 +123,13 @@ export async function init() {
       fieldset.disabled = false;
     }
   };
+}
+
+// Read saved values on entry, including changes made in the setup wizard.
+export async function route() {
+  fieldset.disabled = true;
+  load(await api(endpoint));
+  fieldset.disabled = false;
 }
 
 export async function refresh() {

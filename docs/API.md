@@ -37,7 +37,7 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | GET, POST `/api/removal-policy` | `{account_failures,stream_failures,account_capacity}`, 0–100; zero disables retirement under that rule. POST preserves omitted values. New installs use 2 account failures, 2 stream failures, and 5 full checks. |
 | POST `/api/removal-policy/preview` | Accepts proposed thresholds and returns counts under the same three keys. Counts cover newly enabled or lowered rules. Saving applies the change on the next eligible observation for each rule. |
 | POST `/api/import` | `{text,authorised:true}` accepts list URLs, optionally Base64 encoded, and returns an asynchronous job ID |
-| GET `/api/input/import` | Latest import state and result |
+| GET `/api/input/import` | Latest import state and result. Optionally filter by `origin=manual` or `origin=autofeed`. |
 | GET `/api/input/import/{id}` | Status and redacted result of one submission |
 | GET `/api/input/import/history?offset=0` | Redacted submissions, newest first, with `items,total,offset,limit,has_next` |
 | GET `/api/input/accounts?q=...&offset=0&status=full` | Paginated, redacted accounts; search provider/status or account/stream IDs. Optional status values are `full`, `ready`, `suspect`, `queued`, `inactive`, `retired`, `manually_blocked`, and `needs_playlist`. |
