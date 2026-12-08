@@ -137,6 +137,24 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: python3 scripts/check-image-vulnerabilities.py --require-clean --release-version "$RELEASE_VERSION" < /tmp/image-vulnerabilities.json
+      - name: Package the tested standalone Linux binary
+        if: startsWith(needs.preflight.outputs.version, 'v1.3.')
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          directory="antennarr-$VERSION-linux-$ARCH"
+          work=$(mktemp -d)
+          container=$(docker create antennarr:candidate)
+          trap 'docker rm "$container" >/dev/null; rm -rf "$work"' EXIT
+          mkdir -p "release" "$work/$directory"
+          docker cp "$container:/usr/local/bin/antennarr" "$work/$directory/antennarr"
+          test -x "$work/$directory/antennarr"
+          go version -m "$work/$directory/antennarr" | grep -Fx $'\tbuild\tGOOS=linux'
+          go version -m "$work/$directory/antennarr" | grep -Fx "$(printf '\tbuild\tGOARCH=%s' "$ARCH")"
+          cp LICENSE "$work/$directory/"
+          tar -C "$work" -czf "release/$directory.tar.gz" "$directory"
       - name: Record candidate identity
         env:
           ARCH: ${{ matrix.arch }}
@@ -246,7 +264,10 @@ jobs:
           git archive --format=tar.gz --prefix="antennarr-$VERSION/" HEAD > "release/antennarr-$VERSION-source.tar.gz"
           cd release
           shopt -s nullglob
-          sha256sum antennarr-*-source.tar.gz wolfi-runtime-linux-*.tar.gz wolfi-updates-linux-*.tar.gz antennarr-*.dmg antennarr-*-setup.exe sbom-*.spdx.json vulnerabilities-*.json jellyfin-*.json IMAGE-DIGEST.txt > SHA256SUMS
+          if [[ "$VERSION" == v1.3.* ]]; then
+            for arch in amd64 arm64; do test -s "antennarr-$VERSION-linux-$arch.tar.gz"; done
+          fi
+          sha256sum antennarr-*-source.tar.gz antennarr-*-linux-*.tar.gz wolfi-runtime-linux-*.tar.gz wolfi-updates-linux-*.tar.gz antennarr-*.dmg antennarr-*-setup.exe sbom-*.spdx.json vulnerabilities-*.json jellyfin-*.json IMAGE-DIGEST.txt > SHA256SUMS
         id: publication
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -267,7 +288,7 @@ jobs:
           gh release create "$VERSION" --target "$GITHUB_SHA" --draft --title "Antennarr $VERSION" \
             "${flags[@]}" \
             --notes-file /tmp/release-notes.md \
-            release/antennarr-*-source.tar.gz release/wolfi-runtime-linux-*.tar.gz release/wolfi-updates-linux-*.tar.gz release/antennarr-*.dmg release/antennarr-*-setup.exe release/sbom-*.spdx.json release/vulnerabilities-*.json release/jellyfin-*.json release/SHA256SUMS release/IMAGE-DIGEST.txt
+            release/antennarr-*-source.tar.gz release/antennarr-*-linux-*.tar.gz release/wolfi-runtime-linux-*.tar.gz release/wolfi-updates-linux-*.tar.gz release/antennarr-*.dmg release/antennarr-*-setup.exe release/sbom-*.spdx.json release/vulnerabilities-*.json release/jellyfin-*.json release/SHA256SUMS release/IMAGE-DIGEST.txt
           # Attach every asset before publishing an immutable release.
           gh release edit "$VERSION" --draft=false --latest="$PROMOTE_LATEST"
           cat release/IMAGE-DIGEST.txt >> "$GITHUB_STEP_SUMMARY"
