@@ -57,6 +57,12 @@ h2{font-size:clamp(29px,4vw,43px);letter-spacing:-.045em;line-height:1.1;margin-
 #setup-tuner{max-width:32rem}
 .setup-actions,.setup-address-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .setup-address-row input{flex:1 1 17rem;min-width:0}
+#setup-source-choice, #setup-autofeed-form fieldset {border: 0; padding: 0; margin: 0; min-width: 0}
+#setup-source-choice label, #setup-autofeed-form label:has(input[type="checkbox"]), #setup-import label:has(input[type="checkbox"]) {display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0}
+#setup-source-choice input, #setup-autofeed-form input[type="checkbox"], #setup-import input[type="checkbox"] {min-height: 0; margin: 0; flex: none}
+#setup-autofeed-form label:not(:has(input)) {display: block; margin-top: 12px}
+#setup-autofeed-form input:not([type="checkbox"]) {display: block; width: 100%; max-width: 28rem}
+#setup-autofeed-form button {display: block; margin-top: 12px}
 #setup-import #import-form{border:0;padding:0;background:none}
 #setup-back,#setup-skip,#setup-copy,#setup-resume{background:var(--surface);border:1px solid var(--line);color:inherit}
 #setup-outcome:empty,#setup-message:empty{display:none}
@@ -208,6 +214,14 @@ button, button:hover {background: var(--action); color: var(--action-text)}
 [hidden] {display: none !important}
 .workspace-columns {display: grid; align-items: start; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 16px}
 .workspace-panel, .workspace-strip, dialog {padding: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; min-width: 0}
+#autofeed-form fieldset {border: 0; padding: 0; margin: 0; min-width: 0}
+#autofeed-form .autofeed-field-heading {display: flex; align-items: center; margin-top: 12px; min-height: 28px}
+#autofeed-form .autofeed-field-heading label {margin: 0}
+#autofeed-form input:not([type="checkbox"]) {display: block; width: 100%; max-width: 28rem}
+#autofeed-form .page-actions {margin: 12px 0 0}
+#autofeed .workspace-panel + .workspace-panel {margin-top: 16px}
+#autofeed-log {padding-inline-start: 1.25rem}
+#autofeed-log li + li {margin-top: 6px}
 .workspace-panel > h3 {margin: 0}
 .workspace-strip {display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 12px 0}
 .workspace-strip label, .workspace-strip p {margin: 0}

@@ -186,7 +186,7 @@ test('setup retries a failed return to Status and leaves completed setup idle', 
   const {visit, poll} = await import('../internal/admin/ui/setup.js?return-retry');
   const nodes = new Map();
   const node = key => {
-    if (!nodes.has(key)) nodes.set(key, {hidden:false, prepend(){}, append(){}, querySelector(){return {};}});
+    if (!nodes.has(key)) nodes.set(key, {hidden:false, prepend(){}, append(){}, reset(){}, querySelector(){return {};}});
     return nodes.get(key);
   };
   const previous = globalThis.document;
@@ -200,11 +200,11 @@ test('setup retries a failed return to Status and leaves completed setup idle', 
       return Response.json(attempts < 6 ? saved : {state:'complete'});
     }
     return Response.json({'/api/profiles':[{id:'one',enabled:true}],'/api/presets':[],
-      '/api/listeners':{},'/api/input/import':{}}[path]);
+      '/api/listeners':{},'/api/input/import?origin=manual':{},'/api/autofeed':null}[path]);
   });
   const settled = ()=>new Promise(resolve=>setImmediate(resolve));
   visit('status'); await settled();
-  assert.equal(node('#setup-source-hint').textContent,'Import an authorised list with a playable source to continue.');
+  assert.equal(node('#setup-source-hint').textContent,'Use Redlisten to import lists automatically, or paste list URLs yourself.');
   visit('output'); visit('status'); await settled();
   assert.equal(node('#setup-guide').hidden,true);
   assert.match(node('#setup-outcome').textContent,/Temporarily unavailable/);

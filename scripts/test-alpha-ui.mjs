@@ -62,18 +62,42 @@ async function run(viewport) {
   const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
   let pin = '',externalURL = '',receivedImport = null, v13 = false;
+  let importID = 6, manualJob = {state:'idle'};
   let rules = {account_failures:2, account_capacity:5, stream_failures:2};
   const second = {...profile,id:'second',name:'New York'};
   const off = {...profile,id:'off',name:'Sports',enabled:false};
   const savedAccount = {id:12,provider:'fixture.example',kind:'xtream',state:'suspect',status:'full',capacity_strikes:3,consecutive_failures:0};
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
+  const initialFeedSettings = {enabled:false,authorised:false,subreddit:'',refill_threshold:5000,pacing_seconds:63,max_age_days:10};
+  const autofeed = {
+    settings:{...initialFeedSettings},
+    key_set:false,
+    status:{message:'Autofeed is disabled.',queue_count:null,result:null,log:[]}
+  };
   const mutate = (path,body)=>{
     switch(path) {
       case 'guide/pin': assert.equal(body.channel_id,channels[0].id); pin=body.candidate_id; return {};
       case 'guide/feed': externalURL=body.url; return {};
       case 'guide/refresh': return {};
-      case 'import': receivedImport=body; return {job_id:7,state:'running'};
+      case 'import':
+        receivedImport=body;
+        manualJob={job_id:++importID,state:'running',origin:'manual'};
+        return manualJob;
       case 'setup': setup={...setup,...body}; return setup;
+      case 'autofeed': {
+        const {api_key,clear_api_key,...settings} = body;
+        if (clear_api_key) {
+          assert.equal(api_key, '');
+          assert.equal(settings.enabled, false);
+          autofeed.key_set = false;
+        } else if (api_key) {
+          assert.equal(api_key, 'fixture-only');
+          autofeed.key_set = true;
+        }
+        autofeed.settings = settings;
+        autofeed.status.message = settings.enabled ? 'Checking Redlisten.' : 'Autofeed is disabled.';
+        return autofeed;
+      }
       case 'removal-policy/preview': return {account_capacity:4};
       case 'input/portal/refresh': assert.equal(body.account_id,13); return {channels:42};
       case 'removal-policy': rules={...rules,...body}; return rules;
@@ -81,12 +105,14 @@ async function run(viewport) {
     }
   };
   const read = (path,query)=>{
+    if (path === 'input/import/' + manualJob.job_id) return manualJob;
     switch(path) {
       case 'guide': return {feed_configured:!!externalURL,feed_host:externalURL?'epg.example':'',channels:{
         [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',coverage_seconds:0,first_gap:1700000000,next:programmes.next}}};
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
       case 'profiles': return v13 ? [profile,second,off] : [profile];
+      case 'autofeed': return autofeed;
       case 'presets': case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
       case 'listeners': return {port_range:'39192-39198',tuner_ports:[39193,39194],available_slots:1};
       case 'channels': return v13 ? [
@@ -97,7 +123,9 @@ async function run(viewport) {
       case 'roster': return v13 && query.get('profile_id') === second.id
         ? {channels:[{channel_id:'new-york',count:7,policy:{target:10}}]} : roster;
       case 'setup': return setup;
-      case 'settings': case 'input/import': case 'input/import/7': return {};
+      case 'input/import': return query.get('origin') === 'manual'
+        ? manualJob : {job_id:31,state:'running',origin:'autofeed'};
+      case 'settings': return {};
       case 'login': return {username:'admin'};
       case 'removal-policy': return rules;
       case 'input/accounts': return v13 ? {items:[savedAccount], offset:Number(query.get('offset')),limit:50,total:2486,has_next:true}
@@ -239,8 +267,11 @@ async function run(viewport) {
   await form.getByText('Reading your list in the background…').waitFor();
   assert.deepEqual(receivedImport,{text:encodedList,authorised:true});
   await page.locator('#import-dialog').getByRole('button',{name:'Close'}).click();
+  await page.getByRole('link',{name:'Autofeed settings'}).click();
+  await page.locator('#autofeed-key-status').getByText('No key saved.').waitFor();
   await switchTuners(page,profile,channels,roster);
-  setup = {state:'active',step:'sources',profile_id:'primary',has_sources:true};
+  manualJob = {...manualJob,state:'imported',processed:1};
+  setup = {state:'active',step:'sources',profile_id:'primary',has_sources:false};
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   const next = wizard.getByRole('button',{name:'Next'});
   await next.waitFor();
@@ -252,6 +283,78 @@ async function run(viewport) {
   // Let the normal five-second dashboard poll restore the wizard.
   await next.waitFor({timeout:12000});
   assert.equal(await page.locator('#setup-outcome').textContent(),'');
+  assert.equal(await next.isDisabled(),true);
+  assert.equal(await wizard.locator('#import-form').isVisible(),false);
+
+  const useAutofeed = wizard.getByRole('radio',{name:'Use Autofeed',exact:true});
+  const useManual = wizard.getByRole('radio',{name:/Enter URLs manually/i});
+  if (viewport.width === viewportSizes[1].width) {
+    // A failed Autofeed read must not block the independent manual option.
+    const failedFeedRead = page.waitForResponse(r => r.url().endsWith('/api/autofeed') && r.status() === 503,{timeout:12000});
+    await page.route('**/api/autofeed',r=>r.fulfill({status:503,body:'Autofeed temporarily unavailable'}),{times:1});
+    await useManual.check();
+    const manual = wizard.locator('#import-form');
+    await manual.waitFor();
+    await manual.locator('textarea').fill('https://manual.example/list.txt');
+    await manual.getByRole('checkbox').check();
+    await manual.getByRole('button',{name:'Import list'}).click();
+    await manual.getByText('Reading your list in the background…').waitFor();
+    assert.deepEqual(receivedImport,{text:'https://manual.example/list.txt',authorised:true});
+    await failedFeedRead;
+    assert.equal(autofeed.settings.enabled,false);
+    assert.equal(await next.isDisabled(),true);
+    manualJob = {...manualJob,state:'failed',summary:'No entries found in the fixture list.'};
+    await manual.getByText('No entries found in the fixture list.').waitFor({timeout:12000});
+    assert.equal(await manual.locator('textarea').inputValue(),'https://manual.example/list.txt');
+    assert.equal(await next.isDisabled(),true);
+    await manual.getByRole('button',{name:'Import list'}).click();
+    await manual.getByText('Reading your list in the background…').waitFor();
+    manualJob = {...manualJob,state:'imported',processed:1};
+  } else {
+    await useAutofeed.check();
+    const feedForm = wizard.locator('#setup-autofeed-form');
+    const key = feedForm.getByLabel('Redlisten API key',{exact:true});
+    const subreddit = feedForm.getByLabel('Subreddit',{exact:true});
+    const enable = feedForm.getByRole('button',{name:'Enable Autofeed'});
+    const permission = feedForm.getByRole('checkbox',{name:/I am authorised/});
+    await key.waitFor();
+    if (imageDir) await wizard.screenshot({path:join(imageDir,'setup-autofeed-'+viewport.width+'.png')});
+    await subreddit.fill('fixture');
+    await key.fill('fixture-only');
+    await useManual.check();
+    await wizard.locator('#import-form').waitFor();
+    await useAutofeed.check();
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await subreddit.inputValue(),'fixture');
+    await key.fill('fixture-only');
+    await enable.click();
+    assert.equal(autofeed.settings.enabled,false,'authorisation is required');
+    await permission.check();
+    const unavailable = r => r.request().method() === 'POST'
+      ? r.fulfill({status:503,body:'Could not save Autofeed settings'}) : r.fallback();
+    await page.route('**/api/autofeed',unavailable);
+    await enable.click();
+    await wizard.getByText('Could not save Autofeed settings',{exact:true}).waitFor();
+    assert.equal(await key.inputValue(),'fixture-only');
+    await page.unroute('**/api/autofeed',unavailable);
+    await enable.click();
+    await feedForm.getByText(/Key saved/).waitFor();
+    assert.deepEqual(autofeed.settings,{...initialFeedSettings,subreddit:'fixture',authorised:true,enabled:true});
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await next.isDisabled(),true);
+    await page.getByRole('link',{name:'Sources',exact:true}).click();
+    await page.getByRole('link',{name:'Autofeed settings'}).click();
+    await page.locator('#autofeed-key-status').getByText(/Key saved/).waitFor();
+    assert.equal(await page.locator('#autofeed-form input[name=subreddit]').inputValue(), 'fixture');
+    await page.getByRole('link',{name:'Overview',exact:true}).click();
+    await page.reload();
+    await wizard.getByText('Checking Redlisten.',{exact:true}).waitFor();
+    assert.equal(await useAutofeed.isChecked(),true);
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await next.isDisabled(),true);
+  }
+  setup = {...setup,has_sources:true};
+  await wizard.getByText(/Accounts are saved/).waitFor({timeout:12000});
   await next.focus();
   await page.keyboard.press('Enter');
   await wizard.getByRole('heading',{name:'Connect your media server'}).waitFor();
@@ -305,8 +408,74 @@ async function run(viewport) {
   await page.locator('#appearance').selectOption('light');
   await page.locator('#queue-pages').getByRole('button',{name:'Next'}).click();
   await page.waitForURL('**/*offset=50');
+  autofeed.settings = {...initialFeedSettings};
+  autofeed.key_set = false;
+  autofeed.status.message = 'Autofeed is disabled.';
   await page.getByRole('link',{name:'Autofeed settings'}).click();
-  await page.locator('#autofeed h2').waitFor();
+  const feed = page.locator('#autofeed');
+  const key = feed.getByLabel('Redlisten API key', {exact:true});
+  const remove = feed.locator('#autofeed-remove-key');
+  const enabled = feed.getByLabel('Enable Autofeed', {exact:true});
+  const save = feed.getByRole('button',{name:'Save changes'});
+  const discard = feed.getByRole('button',{name:'Discard changes'});
+  const savedResult = feed.locator('#autofeed-save-result');
+  const keyStatus = feed.locator('#autofeed-key-status');
+  await keyStatus.getByText('No key saved.').waitFor();
+  if (imageDir) await feed.screenshot({path:join(imageDir,'autofeed-light-'+viewport.width+'.png')});
+  assert.equal(await remove.isDisabled(), true);
+  const keyLink = feed.getByRole('link',{name:/Get a Redlisten API key/});
+  assert.equal(await keyLink.getAttribute('href'), 'https://app.redlisten.com/');
+  assert.equal(await keyLink.getAttribute('target'), '_blank');
+  assert.equal(await feed.getByRole('button',{name:/^Help:/}).count(), 7);
+  const thresholdHelp = feed.getByRole('button',{name:'Help: Refill threshold'});
+  const tooltip = page.getByRole('tooltip');
+  await thresholdHelp.hover();
+  await tooltip.getByText(/across all tuners/).waitFor();
+  await page.keyboard.press('Escape');
+  await tooltip.waitFor({state:'hidden'});
+  await feed.getByLabel('Refill threshold (queued accounts)').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await thresholdHelp.evaluate(button=>button === document.activeElement), true);
+  await tooltip.waitFor();
+  await page.keyboard.press('Escape');
+  await thresholdHelp.click();
+  await tooltip.waitFor();
+  const bubble = await tooltip.boundingBox();
+  assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= viewport.width);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true);
+  const subreddit = feed.getByLabel('Subreddit',{exact:true});
+  const authorised = feed.getByRole('checkbox',{name:/I am authorised/});
+  await subreddit.fill('fixture');
+  await authorised.check();
+  await subreddit.fill('another');
+  assert.equal(await authorised.isChecked(), false);
+  await authorised.check();
+  await key.fill('fixture-only');
+  await enabled.check();
+  await save.click();
+  await keyStatus.getByText(/Key saved/).waitFor();
+  assert.equal(await key.inputValue(), '');
+  assert.equal(await remove.isEnabled(), true);
+  await remove.click();
+  await keyStatus.getByText(/Save changes to remove/).waitFor();
+  assert.equal(autofeed.key_set, true);
+  assert.equal(await enabled.isChecked(), false);
+  assert.equal(await key.isDisabled(), true);
+  await remove.click();
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await discard.click();
+  await savedResult.getByText('Unsaved changes discarded.').waitFor();
+  assert.equal(await remove.textContent(), 'Remove the stored API key');
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await save.click();
+  await savedResult.getByText('Settings saved.').waitFor();
+  await keyStatus.getByText('No key saved.').waitFor();
+  assert.equal(autofeed.key_set, false);
+  assert.equal(await remove.isDisabled(), true);
+  assert.equal(await enabled.isChecked(), false);
   await page.getByRole('link',{name:'Activity',exact:true}).click();
   await page.getByText('Switched playback source').click();
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
@@ -413,6 +582,12 @@ async function runReal(admin) {
     await wizard.locator('#setup-tuner').selectOption('preset:uk-london');
     await wizard.getByRole('button',{name:'Next',exact:true}).click();
     await wizard.getByRole('heading',{name:'Add a source'}).waitFor();
+    await wizard.getByRole('radio',{name:'Use Autofeed',exact:true}).check();
+    await wizard.locator('#setup-feed-key').waitFor();
+    assert.equal(await wizard.locator('#setup-feed-key').inputValue(),'');
+    await wizard.getByRole('radio',{name:/Enter URLs manually/i}).check();
+    await wizard.locator('#import-form textarea').waitFor();
+    if (imageDir) await wizard.screenshot({path:join(imageDir,'setup-manual-'+viewportSizes[1].width+'.png')});
     // The unpopulated tuner is deliberate. A fresh installation should expose
     // its lineup and XMLTV channel IDs before an operator connects a provider.
     await wizard.getByRole('button',{name:'Skip for now'}).click();
@@ -481,8 +656,31 @@ async function runReal(admin) {
     await url.fill('');
     await network.getByRole('button',{name:'Save network settings'}).click();
     await network.getByText('Network settings saved.').waitFor();
+    await page.getByRole('link',{name:'Sources',exact:true}).click();
+    await page.getByRole('link',{name:'Autofeed settings'}).click();
+    const feed = page.locator('#autofeed');
+    const key = feed.getByLabel('Redlisten API key',{exact:true});
+    const keyStatus = feed.locator('#autofeed-key-status');
+    const remove = feed.locator('#autofeed-remove-key');
+    const saveFeed = feed.getByRole('button',{name:'Save changes'});
+    await keyStatus.getByText('No key saved.').waitFor();
+    await key.fill('fixture-only');
+    await saveFeed.click();
+    await keyStatus.getByText(/Key saved/).waitFor();
+    assert.equal(await key.inputValue(), '');
+    assert.equal(await feed.getByLabel('Enable Autofeed',{exact:true}).isChecked(), false);
+    await remove.click();
+    await saveFeed.click();
+    await keyStatus.getByText('No key saved.').waitFor();
+    assert.equal(await remove.isDisabled(), true);
+    const settings = await page.evaluate(async () => {
+      const response = await fetch('/api/autofeed');
+      return response.json();
+    });
+    assert.equal(settings.key_set, false);
+    assert.equal(settings.settings.enabled, false);
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, matching M3U/XMLTV channel IDs, guide actions, network save/discard, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed key save/removal, and responsive layout');
   } finally { await context.close(); }
 }
 

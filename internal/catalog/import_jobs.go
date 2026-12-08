@@ -193,6 +193,12 @@ func (s *Store) LatestImportJob() (ImportJob, error) {
 	return j, err
 }
 
+// LatestImportJobForOrigin also returns unfinished jobs for restart reconciliation.
+func (s *Store) LatestImportJobForOrigin(origin string) (ImportJob, error) {
+	j, _, err := readImportJob(s.DB.QueryRow(importJobSelect+" WHERE coalesce(r.origin,'manual')=? ORDER BY j.id DESC LIMIT 1", origin))
+	return j, err
+}
+
 func (s *Store) ImportHistory(offset int) (ImportPage, error) {
 	out := ImportPage{Items: []ImportJob{}, Offset: offset, Limit: importPageSize}
 	if err := s.DB.QueryRow("SELECT count(*) FROM import_jobs").Scan(&out.Total); err != nil {
