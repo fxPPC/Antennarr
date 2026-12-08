@@ -36,14 +36,6 @@ type Mux struct {
 // timestamp and real forward gaps, and let each encoded frame finish playing.
 const aacTimestamps = "setts=ts='if(eq(N,0),TS,max(TS,PREV_OUTDTS+PREV_OUTDURATION))'"
 
-func Remux(parent context.Context, binary string, emit func([]byte), versions ...int) (*Mux, error) {
-	version := 0
-	if len(versions) > 0 {
-		version = versions[0] % 32
-	}
-	return new(MuxTimeline).Remux(parent, binary, emit, version)
-}
-
 // Remux starts an encoder on this tuner's existing delivery timeline.
 // The previous mux must have finished before its replacement starts.
 func (clock *MuxTimeline) Remux(parent context.Context, binary string, emit func([]byte), version int) (*Mux, error) {

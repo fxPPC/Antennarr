@@ -185,8 +185,13 @@ func TestFullViewerByteBudgetRecoversWhenDrained(t *testing.T) {
 	var v viewer
 	sub := make(chan []byte, subscriberSlots)
 	data := make([]byte, 3<<20)
-	if !v.offer(sub, data) || !v.offer(sub, data) || v.offer(sub, data) {
-		t.Fatal("byte budget exceeded")
+	for i := 0; i < 2; i++ {
+		if !v.offer(sub, data) {
+			t.Fatalf("offer %d should fit the byte budget", i+1)
+		}
+	}
+	if v.offer(sub, data) {
+		t.Fatal("accepted a third block above the byte budget")
 	}
 	<-sub
 	if !v.offer(sub, data) {

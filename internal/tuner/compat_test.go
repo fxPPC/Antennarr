@@ -8,8 +8,8 @@ import (
 )
 
 func TestDefaultPortFallbackUsesSameTunerAndHasNoAdmin(t *testing.T) {
-	s := testServer(t)
-	fallback := httptest.NewServer(s.StreamHandler())
+	fleet, _ := fleetFixture(t)
+	fallback := httptest.NewServer(fleet.FallbackHandler())
 	defer fallback.Close()
 	for _, path := range []string{"/admin", "/api/status", "/api/login", "/auto/v999"} {
 		r, e := http.Get(fallback.URL + path)
@@ -21,7 +21,7 @@ func TestDefaultPortFallbackUsesSameTunerAndHasNoAdmin(t *testing.T) {
 			t.Fatalf("%s: %d", path, r.StatusCode)
 		}
 	}
-	r, e := http.Get(fallback.URL + "/auto/v901")
+	r, e := http.Get(fallback.URL + "/auto/v101")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -34,7 +34,7 @@ func TestDefaultPortFallbackUsesSameTunerAndHasNoAdmin(t *testing.T) {
 }
 
 func TestFallbackSharesTunerLimit(t *testing.T) {
-	s := testServer(t)
+	fleet, _ := fleetFixture(t)
 	var releases []func()
 	defer func() {
 		for _, f := range releases {
@@ -42,15 +42,15 @@ func TestFallbackSharesTunerLimit(t *testing.T) {
 		}
 	}()
 	for i := 0; i < 3; i++ {
-		_, release, e := s.Streams.Subscribe("busy", "720")
+		_, release, e := fleet.Template.Streams.Subscribe("busy", "720")
 		if e != nil {
 			t.Fatal(e)
 		}
 		releases = append(releases, release)
 	}
-	for _, h := range []http.Handler{s.Handler(), s.StreamHandler()} {
+	for _, h := range []http.Handler{fleet.PrimaryHandler(), fleet.FallbackHandler()} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/auto/v901", nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/auto/v101", nil))
 		if w.Code != 503 {
 			t.Fatalf("fallback bypassed shared tuner limit: %d", w.Code)
 		}

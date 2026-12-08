@@ -73,7 +73,7 @@ func TestAccountGuideElementBoundAndLateDescriptor(t *testing.T) {
 
 func TestXMLTVReadTimeoutSurvivesParsing(t *testing.T) {
 	r := io.MultiReader(strings.NewReader("<tv>"), iotest.ErrReader(context.DeadlineExceeded))
-	if _, err := parseSource(r, 0, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := parseSelectedSource(r, 0, nil, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout reported as %v", err)
 	}
 }

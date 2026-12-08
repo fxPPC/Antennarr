@@ -18,6 +18,14 @@ import (
 	"antennarr/internal/ingest"
 )
 
+func resolve(candidates []Candidate, old []Programme, pin string, now int64) ([]Programme, bool) {
+	return resolveContext(context.Background(), candidates, old, pin, now)
+}
+
+func parseXMLTV(r io.Reader, now int64) (map[string]*station, error) {
+	return parseSelectedSource(r, now, nil, nil)
+}
+
 func listing(title string) Programme { return Programme{Start: 1000, Stop: 2000, Title: title} }
 func evidence(origin, title string) Candidate {
 	return Candidate{ID: stationID(origin, title), Source: origin, programmes: []Programme{listing(title)}}
@@ -292,7 +300,7 @@ func TestRosterGuideCollectionAndIndependentOrigins(t *testing.T) {
 func TestDeclaredGuideOriginAndLegacyCharset(t *testing.T) {
 	raw := []byte("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><tv source-info-url=\"https://publisher.example/\" source-data-url=\"https://listings.example/f.xml?private=1\"><channel id=\"test\"><display-name>Caf\xe9</display-name></channel></tv>")
 	origin := "mirror.example"
-	rows, e := parseSource(bytes.NewReader(raw), 0, &origin)
+	rows, e := parseSelectedSource(bytes.NewReader(raw), 0, &origin, nil)
 	if e != nil || origin != "listings.example" || rows["test"].displayName() != "Café" {
 		t.Fatal(origin, rows, e)
 	}
