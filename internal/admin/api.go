@@ -58,7 +58,7 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
-	Autofeed *autofeed.Service
+	Autofeed                *autofeed.Service
 	GuideAdmin              http.HandlerFunc
 	GuidePreferencesChanged func()
 	PortalWork              *PortalWork
