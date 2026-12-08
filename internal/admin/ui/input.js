@@ -6,6 +6,7 @@ import {refreshImport} from './source-import.js';
 let request = 0;
 let signature = '';
 let loadedAt = 0;
+let activeView = null;
 const statusLabels = {ready:'Ready', full:'Full', suspect:'Needs attention', needs_playlist:'Needs subscriber playlist',
   queued:'Queued', inactive:'Inactive', retired:'Retired', manually_blocked:'Blocked'};
 
@@ -61,12 +62,11 @@ function goto(parameters) {
 }
 
 export async function route() {
-  tabs('#input .page-tabs');
   const route = routeParams();
-  const view = route.get('view');
-  $('#account-browser').hidden = !!view;
-  $('#import-history').hidden = view !== 'history';
-  $('#import-api').hidden = view !== 'api';
+  activeView = tabs('#input .page-tabs', route.get('view'));
+  $('#account-browser').hidden = !!activeView;
+  $('#import-history').hidden = activeView !== 'history';
+  $('#import-api').hidden = activeView !== 'api';
   $('#queue-filter').elements.q.value = route.get('q') || '';
   $('#queue-filter').elements.status.value = route.get('status') || '';
   loadedAt = 0;
@@ -76,7 +76,7 @@ export async function refresh() {
   const params = routeParams();
   const route = location.hash;
   const ticket = ++request;
-  const view = params.get('view');
+  const view = activeView;
   await refreshImport().catch(error => { notice(error.message); });
   if (ticket !== request || route !== location.hash || Date.now() - loadedAt < 10000) return;
   if (!view) {

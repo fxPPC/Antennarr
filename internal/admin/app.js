@@ -55,9 +55,8 @@ const admin = {
     adminLoaded = true
   },
   route: async () => {
-    tabs('#admin .page-tabs');
     const route = routeParams();
-    const view = route.has('ports') ? 'network' : route.get('view');
+    const view = tabs('#admin .page-tabs', route.has('ports') ? 'network' : route.get('view'));
     for (const [id, active] of Object.entries({
       'strike-settings': !view, 'scan-controls': view === 'scanning',
       'playback-controls': view === 'playback', 'network-controls': view === 'network',

@@ -38,15 +38,17 @@ export function pageControls(root, data, change) {
     : 'No results'), next);
 }
 
-export function tabs(group) {
+export function tabs(group, requested) {
   function view(hash) {
     const params = new URLSearchParams(hash.split('?')[1]);
     return params.has('ports') ? 'network' : params.get('view');
   }
-  const current = view(location.hash);
-  for (const a of $(group).querySelectorAll('a')) {
-    a.setAttribute('aria-current', view(a.hash) === current ? 'page' : 'false');
+  const links = [...$(group).querySelectorAll('a')];
+  const active = links.find(link => view(link.hash) === requested) || links[0];
+  for (const link of links) {
+    link.setAttribute('aria-current', link === active ? 'page' : 'false');
   }
+  return view(active.hash);
 }
 
 export function bindAppearance() {
