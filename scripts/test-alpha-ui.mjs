@@ -486,6 +486,7 @@ async function run(viewport) {
   await page.locator('#account-detail').getByRole('heading',{name:'Account #12'}).waitFor();
   assert.deepEqual(await page.locator('#input nav [aria-current=page]').allTextContents(), ['Accounts']);
   await page.evaluate(() => { location.hash = '#admin?view=unknown'; });
+  await page.locator('#admin nav a[href="#admin"][aria-current=page]').waitFor();
   await page.locator('#strike-settings').waitFor();
   assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Strike rules']);
   await page.getByRole('link',{name:'Settings',exact:true}).click();
