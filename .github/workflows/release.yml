@@ -1,5 +1,5 @@
 name: Approved release
-run-name: Publish verified v1.3.0-beta.2 artifacts
+run-name: Release ${{ inputs.version }} from ${{ github.sha }}
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: c5c045cd202d776c0a7f1d8e060dc73b8acf32e3
           persist-credentials: false
       - id: version
         env:
@@ -39,7 +38,6 @@ jobs:
           PROMOTE_LATEST: ${{ inputs.promote_latest }}
         run: |
           set -euo pipefail
-          test "$VERSION" = v1.3.0-beta.2
           gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" > /tmp/releases.json
           args=()
           if [ "$PROMOTE_LATEST" = true ]; then args+=(--promote-latest); fi
@@ -49,19 +47,168 @@ jobs:
             exit 1
           fi
           jq -r 'to_entries[] | "\(.key)=\(.value)"' /tmp/release-plan.json >> "$GITHUB_OUTPUT"
-  publish:
+  native-apps:
     needs: preflight
+    if: needs.preflight.outputs.native_apps == 'true'
+    uses: ./.github/workflows/native-downloads.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+  verify-source:
+    needs: preflight
+    uses: ./.github/workflows/source-checks.yml
+    permissions:
+      contents: read
+  candidate:
+    needs: [preflight, verify-source]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Cache signed package index and security updates
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sh packaging/runtime/fetch-updates.sh "$ARCH" /tmp/wolfi-updates
+          cp -R /tmp/wolfi-updates packaging/runtime/wolfi-updates
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          pull: true
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=oci,dest=/tmp/candidate.tar
+          provenance: false
+          sbom: false
+          build-args: |
+            VERSION=${{ needs.preflight.outputs.version }}
+            REVISION=${{ github.sha }}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          skopeo copy oci-archive:/tmp/candidate.tar docker-daemon:antennarr:candidate
+          ANTENNARR_TEST_IMAGE=antennarr:candidate python3 packaging/test-permissions.py
+      - name: Test Docker networking, storage, restart, and failure diagnostics
+        run: ANTENNARR_TEST_IMAGE=antennarr:candidate python3 packaging/test-docker-deployment.py
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+      - run: |
+          sudo apt-get install -y ffmpeg
+          sh scripts/fixtures.sh /tmp/antennarr-fixtures
+          ANTENNARR_TEST_IMAGE=antennarr:candidate ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures sh packaging/test-runtime-media.sh
+      - name: Verify a scheduled Jellyfin recording through a source switch
+        run: python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report "$RUNNER_TEMP/jellyfin-acceptance.json"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: antennarr:candidate
+          format: spdx-json
+          output-file: /tmp/sbom-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Install pinned Grype from the release archive
+        id: scanner
+        run: sh scripts/install-ci-grype.sh
+      - name: Scan runtime packages
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: antennarr:candidate
+          grype-version: ${{ steps.scanner.outputs.version }}
+          fail-build: false
+          output-format: json
+          output-file: /tmp/image-vulnerabilities.json
+      - name: Retain complete vulnerability report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vulnerabilities-${{ matrix.arch }}
+          path: /tmp/image-vulnerabilities.json
+          if-no-files-found: error
+      - name: Check complete vulnerability report against release review
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: python3 scripts/check-image-vulnerabilities.py --require-clean --release-version "$RELEASE_VERSION" < /tmp/image-vulnerabilities.json
+      - name: Package the tested standalone Linux binary
+        if: startsWith(needs.preflight.outputs.version, 'v1.3.')
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          directory="antennarr-$VERSION-linux-$ARCH"
+          work=$(mktemp -d)
+          container=$(docker create antennarr:candidate)
+          cleanup() {
+            if [[ -n ${server:-} ]]; then
+              kill "$server" 2>/dev/null || true
+              wait "$server" 2>/dev/null || true
+            fi
+            docker rm "$container" >/dev/null
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          mkdir -p "release" "$work/$directory"
+          docker cp "$container:/usr/local/bin/antennarr" "$work/$directory/antennarr"
+          test -x "$work/$directory/antennarr"
+          go version -m "$work/$directory/antennarr" | grep -Fx $'\tbuild\tGOOS=linux'
+          go version -m "$work/$directory/antennarr" | grep -Fx "$(printf '\tbuild\tGOARCH=%s' "$ARCH")"
+          cp LICENSE "$work/$directory/"
+          tar -C "$work" -czf "release/$directory.tar.gz" "$directory"
+          mkdir "$work/test"
+          tar -C "$work/test" -xzf "release/$directory.tar.gz"
+          bin="$work/test/$directory/antennarr"
+          export ANTENNARR_DATA="$work/data" ANTENNARR_LISTEN=127.0.0.1:49193 ANTENNARR_ADMIN_LISTEN=127.0.0.1:49192
+          "$bin" >"$work/startup.log" 2>&1 &
+          server=$!
+          for attempt in {1..30}; do
+            if "$bin" healthcheck; then exit 0; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$work/startup.log"
+          exit 1
+      - name: Record candidate identity
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p release
+          cp "$RUNNER_TEMP/jellyfin-acceptance.json" "release/jellyfin-$ARCH.json"
+          go run ./packaging/runtime -arch "$ARCH" -out "release/wolfi-runtime-linux-$ARCH.tar.gz"
+          tar -czf "release/wolfi-updates-linux-$ARCH.tar.gz" -C packaging/runtime wolfi-updates
+          mv /tmp/candidate.tar "release/image-$ARCH.tar"
+          mv "/tmp/sbom-$ARCH.spdx.json" release/
+          cp /tmp/image-vulnerabilities.json "release/vulnerabilities-$ARCH.json"
+          python3 scripts/candidate-digest.py "release/image-$ARCH.tar" > "release/digest-$ARCH.txt"
+          printf '### Verified %s candidate\n\n`%s`\n' "$ARCH" "$(cat "release/digest-$ARCH.txt")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.arch }}
+          path: release/
+          retention-days: 7
+          if-no-files-found: error
+  publish:
+    needs: [preflight, candidate, native-apps]
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' && needs.candidate.result == 'success'
+      && (needs.native-apps.result == 'success' || (needs.preflight.outputs.native_apps == 'false' && needs.native-apps.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
     permissions:
       contents: write
-      actions: read
       id-token: write
       attestations: write
       artifact-metadata: write
     env:
-      VERIFIED_REVISION: c5c045cd202d776c0a7f1d8e060dc73b8acf32e3
       VERSION: ${{ needs.preflight.outputs.version }}
       IMAGE: antennarr/antennarr
       PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
@@ -70,43 +217,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: c5c045cd202d776c0a7f1d8e060dc73b8acf32e3
           persist-credentials: false
           fetch-depth: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github-token: ${{ github.token }}
-          run-id: 48124886221
           pattern: candidate-*
           merge-multiple: true
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.native-apps.result == 'success'
         with:
-          github-token: ${{ github.token }}
-          run-id: 48124886221
           pattern: native-*
           merge-multiple: true
           path: release
-      - name: Verify the original release run and both scans
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$VERIFIED_REVISION"
-          gh api "repos/$REPO/actions/runs/48124886221" |
-            jq -e --arg sha "$VERIFIED_REVISION" '.head_sha == $sha and .path == ".github/workflows/release.yml" and .head_branch == "1.3"'
-          gh api "repos/$REPO/actions/runs/48124886221/jobs?filter=latest&per_page=100" |
-            jq -e '[
-              .jobs[] | select(.name != "publish")
-              | select(.conclusion != "success")
-              | select((.name | startswith("native-apps / Test macos-arm64 on macos-15")) | not)
-            ] | length == 0'
-          for arch in amd64 arm64; do
-            python3 scripts/check-image-vulnerabilities.py --require-clean --release-version "$VERSION" < "release/vulnerabilities-$arch.json"
-          done
       - name: Verify the two tested universal downloads
+        if: needs.native-apps.result == 'success'
         run: |
           shopt -s nullglob
           installers=(release/*.dmg release/*-setup.exe)
@@ -181,7 +306,7 @@ jobs:
           # The changelog keeps earlier releases. Publish only this version's entry.
           awk -v heading="# $VERSION" '/^# / { if (selected) exit; selected = ($0 == heading); next } selected { print }' docs/RELEASE-NOTES.md > /tmp/release-notes.md
           test -s /tmp/release-notes.md
-          gh release create "$VERSION" --target "$VERIFIED_REVISION" --draft --title "Antennarr $VERSION" \
+          gh release create "$VERSION" --target "$GITHUB_SHA" --draft --title "Antennarr $VERSION" \
             "${flags[@]}" \
             --notes-file /tmp/release-notes.md \
             release/antennarr-*-source.tar.gz release/antennarr-*-linux-*.tar.gz release/wolfi-runtime-linux-*.tar.gz release/wolfi-updates-linux-*.tar.gz release/antennarr-*.dmg release/antennarr-*-setup.exe release/sbom-*.spdx.json release/vulnerabilities-*.json release/jellyfin-*.json release/SHA256SUMS release/IMAGE-DIGEST.txt
