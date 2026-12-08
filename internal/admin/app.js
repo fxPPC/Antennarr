@@ -13,6 +13,7 @@ import * as status from './ui/status.js';
 import * as setup from './ui/setup.js';
 import * as overview from './ui/overview.js';
 import * as activity from './ui/activity.js';
+import * as autofeed from './ui/autofeed.js';
 import * as strikes from './ui/strikes.js';
 import {bindAppearance, tabs} from './ui/workspace.js';
 import {bindImport} from './ui/source-import.js';
@@ -80,7 +81,7 @@ const pages = {
   input,
   output,
   activity,
-  autofeed: {init: async () => {}, refresh: async () => {}},
+  autofeed,
   admin
 };
 let current = '',

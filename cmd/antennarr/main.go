@@ -4,6 +4,7 @@ import (
 	"antennarr/internal/access"
 	"antennarr/internal/activity"
 	"antennarr/internal/admin"
+	"antennarr/internal/autofeed"
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
@@ -308,6 +309,8 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		return e
 	}, Store: store, Client: client}, Config: c, Streams: m, BaseURL: base, ReadLogin: login.Current}
+	feed := autofeed.Open(root, autofeedHost{s.Admin})
+	s.Admin.Autofeed = feed
 	fleet := tuner.Fleet{Store: store, Template: &s, Ports: ports}
 	profiles, err := store.Profiles()
 	if err != nil {
@@ -417,6 +420,12 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		checks.Run(ctx)
 	}()
 	defer func() { stop(); <-jobsDone }()
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		feed.Run(ctx)
+	}()
+	defer func() { stop(); <-feedDone }()
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)

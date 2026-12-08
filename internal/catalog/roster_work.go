@@ -81,13 +81,20 @@ func (s *Store) rosterState(profile string, activeOnly bool) (RosterSummary, err
 	return out, rows.Err()
 }
 
+// QueuedAccountCount counts unplaced accounts once across all tuners.
+func (s *Store) QueuedAccountCount() (int, error) {
+	var count int
+	err := s.DB.QueryRow(`SELECT count(*) FROM accounts a WHERE state NOT IN ('inactive','retired','manually_blocked') AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id)`).Scan(&count)
+	return count, err
+}
+
 // Queue totals are for the Input page, not the serial worker's hot path.
 func (s *Store) RosterSummary() (RosterSummary, error) {
 	out, e := s.RosterState()
 	if e != nil {
 		return out, e
 	}
-	e = s.DB.QueryRow(`SELECT count(*) FROM accounts a WHERE state NOT IN ('inactive','retired','manually_blocked') AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id)`).Scan(&out.QueuedAccounts)
+	out.QueuedAccounts, e = s.QueuedAccountCount()
 	if e != nil {
 		return out, e
 	}

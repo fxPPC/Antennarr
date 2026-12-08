@@ -2,6 +2,7 @@ package admin
 
 import (
 	"antennarr/internal/activity"
+	"antennarr/internal/autofeed"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
 	"antennarr/internal/monitor"
@@ -57,6 +58,7 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
+	Autofeed              *autofeed.Service
 	GuideAdmin            http.HandlerFunc
 	PortalWork            *PortalWork
 	PortalBudget          func(int64, string, int, bool) (func(), bool)
@@ -158,6 +160,7 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 		{"POST /api/guide/pin", a.guideRequest}, {"POST /api/guide/feed", a.guideRequest}, {"POST /api/guide/refresh", a.guideRequest},
 		{"POST /api/input/portal", a.portal}, {"POST /api/input/portal/refresh", a.refreshPortal},
 		{"GET /api/input/import/{id}", a.importByID}, {"GET /api/input/import/history", a.importHistory},
+		{"GET /api/autofeed", a.autofeedStatus}, {"POST /api/autofeed", a.saveAutofeed},
 		{"GET /api/setup", a.setup}, {"POST /api/setup", a.saveSetup},
 		{"POST /api/removal-policy/preview", a.previewRemovalPolicy},
 		{"GET /api/input/accounts/{id}", a.inputAccount},

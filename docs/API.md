@@ -101,6 +101,14 @@ An accepted submission returns HTTP 202 with `job_id`, `state`, and a `Location`
 
 External tools can send an `Idempotency-Key` header of up to 200 printable ASCII characters without spaces. A retry with the same key and text returns the original job, with HTTP 200 once it has finished. The same key with different text returns HTTP 409. Use a fresh key for a deliberate resubmission. The queue holds up to eight pending jobs and returns HTTP 429 when full. A restart marks unfinished jobs as interrupted, keeping any accounts already saved. The history receipts exclude the submitted URLs and keys.
 
+### Autofeed
+
+Configure the module at **Sources → Autofeed settings**. It starts disabled. Enabling it requires a Redlisten API key, a subreddit, and confirmation that you are authorised to use the sources. The default refill threshold is 5,000 queued accounts, with at least 63 seconds between submissions and a 10-day post age limit. Redlisten's plan limits may make fewer days available. [Redlisten API documentation](https://redlisten.com/docs)
+
+Autofeed checks the newest posts first. It accepts an external Reddit link post, a body containing just one HTTP(S) URL or its Base64 encoding, or a text post whose only content is a URL in the title. The shared importer receives one URL per job and performs its usual validation. Autofeed checks the global account queue again immediately before submitting each job. At or above the threshold, it waits and then checks again. One import can add enough accounts to exceed the threshold. When no new posts qualify, or Redlisten is temporarily unavailable, Autofeed waits 15 minutes before checking again. The wait doubles after each empty or unsuccessful check, up to six hours. A longer Redlisten retry interval takes precedence. The normal submission pace resumes when it finds a new candidate.
+
+The authenticated `GET /api/autofeed` endpoint returns settings, whether a key is stored, the most recent queue count and import result, the next Redlisten check during backoff, and the recent module log. `POST /api/autofeed` saves the full settings object with the standard mutation header. Its fields are `enabled`, `authorised`, `subreddit`, `refill_threshold`, `pacing_seconds`, and `max_age_days`. Supply `api_key` to replace the key, omit it or leave it blank to keep the saved key, or set `clear_api_key` to remove it. Backups include the saved key. The module log is kept in memory, and import receipts remain in shared import history across restarts.
+
 ## Matching and checking
 
 Aliases and exclusions ignore case. An alias starting with `-` and optional whitespace excludes a whole word or contiguous phrase, even when a name or learned TV ID matches. Region matters. Joined names like `ESPNUHD` count as UHD.

@@ -67,6 +67,11 @@ async function run(viewport) {
   const off = {...profile,id:'off',name:'Sports',enabled:false};
   const savedAccount = {id:12,provider:'fixture.example',kind:'xtream',state:'suspect',status:'full',capacity_strikes:3,consecutive_failures:0};
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
+  const autofeed = {
+    settings:{enabled:false,authorised:false,subreddit:'',refill_threshold:5000,pacing_seconds:63,max_age_days:10},
+    key_set:false,
+    status:{message:'Autofeed is disabled.',queue_count:null,result:null,log:[]}
+  };
   const mutate = (path,body)=>{
     switch(path) {
       case 'guide/pin': assert.equal(body.channel_id,channels[0].id); pin=body.candidate_id; return {};
@@ -74,6 +79,19 @@ async function run(viewport) {
       case 'guide/refresh': return {};
       case 'import': receivedImport=body; return {job_id:7,state:'running'};
       case 'setup': setup={...setup,...body}; return setup;
+      case 'autofeed': {
+        const {api_key,clear_api_key,...settings} = body;
+        if (clear_api_key) {
+          assert.equal(api_key, '');
+          assert.equal(settings.enabled, false);
+          autofeed.key_set = false;
+        } else if (api_key) {
+          assert.equal(api_key, 'fixture-only');
+          autofeed.key_set = true;
+        }
+        autofeed.settings = settings;
+        return autofeed;
+      }
       case 'removal-policy/preview': return {account_capacity:4};
       case 'input/portal/refresh': assert.equal(body.account_id,13); return {channels:42};
       case 'removal-policy': rules={...rules,...body}; return rules;
@@ -87,6 +105,7 @@ async function run(viewport) {
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
       case 'profiles': return v13 ? [profile,second,off] : [profile];
+      case 'autofeed': return autofeed;
       case 'presets': case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
       case 'listeners': return {port_range:'39192-39198',tuner_ports:[39193,39194],available_slots:1};
       case 'channels': return v13 ? [
@@ -306,7 +325,70 @@ async function run(viewport) {
   await page.locator('#queue-pages').getByRole('button',{name:'Next'}).click();
   await page.waitForURL('**/*offset=50');
   await page.getByRole('link',{name:'Autofeed settings'}).click();
-  await page.locator('#autofeed h2').waitFor();
+  const feed = page.locator('#autofeed');
+  const key = feed.getByLabel('Redlisten API key', {exact:true});
+  const remove = feed.locator('#autofeed-remove-key');
+  const enabled = feed.getByLabel('Enable Autofeed', {exact:true});
+  const save = feed.getByRole('button',{name:'Save changes'});
+  const discard = feed.getByRole('button',{name:'Discard changes'});
+  const savedResult = feed.locator('#autofeed-save-result');
+  const keyStatus = feed.locator('#autofeed-key-status');
+  await keyStatus.getByText('No key saved.').waitFor();
+  if (imageDir) await feed.screenshot({path:join(imageDir,'autofeed-light-'+viewport.width+'.png')});
+  assert.equal(await remove.isDisabled(), true);
+  const keyLink = feed.getByRole('link',{name:/Get a Redlisten API key/});
+  assert.equal(await keyLink.getAttribute('href'), 'https://app.redlisten.com/');
+  assert.equal(await keyLink.getAttribute('target'), '_blank');
+  assert.equal(await feed.getByRole('button',{name:/^Help:/}).count(), 7);
+  const thresholdHelp = feed.getByRole('button',{name:'Help: Refill threshold'});
+  const tooltip = page.getByRole('tooltip');
+  await thresholdHelp.hover();
+  await tooltip.getByText(/across all tuners/).waitFor();
+  await page.keyboard.press('Escape');
+  await tooltip.waitFor({state:'hidden'});
+  await feed.getByLabel('Refill threshold (queued accounts)').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await thresholdHelp.evaluate(button=>button === document.activeElement), true);
+  await tooltip.waitFor();
+  await page.keyboard.press('Escape');
+  await thresholdHelp.click();
+  await tooltip.waitFor();
+  const bubble = await tooltip.boundingBox();
+  assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= viewport.width);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true);
+  const subreddit = feed.getByLabel('Subreddit',{exact:true});
+  const authorised = feed.getByRole('checkbox',{name:/I am authorised/});
+  await subreddit.fill('fixture');
+  await authorised.check();
+  await subreddit.fill('another');
+  assert.equal(await authorised.isChecked(), false);
+  await authorised.check();
+  await key.fill('fixture-only');
+  await enabled.check();
+  await save.click();
+  await keyStatus.getByText(/Key saved/).waitFor();
+  assert.equal(await key.inputValue(), '');
+  assert.equal(await remove.isEnabled(), true);
+  await remove.click();
+  await keyStatus.getByText(/Save changes to remove/).waitFor();
+  assert.equal(autofeed.key_set, true);
+  assert.equal(await enabled.isChecked(), false);
+  assert.equal(await key.isDisabled(), true);
+  await remove.click();
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await discard.click();
+  await savedResult.getByText('Unsaved changes discarded.').waitFor();
+  assert.equal(await remove.textContent(), 'Remove the stored API key');
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await save.click();
+  await savedResult.getByText('Settings saved.').waitFor();
+  await keyStatus.getByText('No key saved.').waitFor();
+  assert.equal(autofeed.key_set, false);
+  assert.equal(await remove.isDisabled(), true);
+  assert.equal(await enabled.isChecked(), false);
   await page.getByRole('link',{name:'Activity',exact:true}).click();
   await page.getByText('Switched playback source').click();
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
@@ -481,8 +563,31 @@ async function runReal(admin) {
     await url.fill('');
     await network.getByRole('button',{name:'Save network settings'}).click();
     await network.getByText('Network settings saved.').waitFor();
+    await page.getByRole('link',{name:'Sources',exact:true}).click();
+    await page.getByRole('link',{name:'Autofeed settings'}).click();
+    const feed = page.locator('#autofeed');
+    const key = feed.getByLabel('Redlisten API key',{exact:true});
+    const keyStatus = feed.locator('#autofeed-key-status');
+    const remove = feed.locator('#autofeed-remove-key');
+    const saveFeed = feed.getByRole('button',{name:'Save changes'});
+    await keyStatus.getByText('No key saved.').waitFor();
+    await key.fill('fixture-only');
+    await saveFeed.click();
+    await keyStatus.getByText(/Key saved/).waitFor();
+    assert.equal(await key.inputValue(), '');
+    assert.equal(await feed.getByLabel('Enable Autofeed',{exact:true}).isChecked(), false);
+    await remove.click();
+    await saveFeed.click();
+    await keyStatus.getByText('No key saved.').waitFor();
+    assert.equal(await remove.isDisabled(), true);
+    const settings = await page.evaluate(async () => {
+      const response = await fetch('/api/autofeed');
+      return response.json();
+    });
+    assert.equal(settings.key_set, false);
+    assert.equal(settings.settings.enabled, false);
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, matching M3U/XMLTV channel IDs, guide actions, network save/discard, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed key save/removal, and responsive layout');
   } finally { await context.close(); }
 }
 
