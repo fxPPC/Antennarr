@@ -344,3 +344,46 @@ func TestGuideOutageMatrixPersistsAndRecovers(t *testing.T) {
 		})
 	}
 }
+
+func TestGuidePreferenceExcludesFeedAndXMLTV(t *testing.T) {
+	store, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	profile, err := store.Profile("primary")
+	if err != nil || profile.GuidesDisabled {
+		t.Fatalf("guide should default on: %v", err)
+	}
+	s, err := New(store, http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFeed(ctx, profile.ID, "https://example.test/guide.xml"); err != nil {
+		t.Fatal(err)
+	}
+	input, err := s.inputs(ctx)
+	if err != nil || len(input.jobs) != 1 {
+		t.Fatalf("enabled: %d jobs, %v", len(input.jobs), err)
+	}
+	profile.GuidesDisabled = true
+	if _, err = store.SaveProfile(profile); err != nil {
+		t.Fatal(err)
+	}
+	input, err = s.inputs(ctx)
+	if err != nil || len(input.jobs) != 0 {
+		t.Fatalf("disabled: %d jobs, %v", len(input.jobs), err)
+	}
+	if _, err = s.Programmes(ctx, profile.ID); !errors.Is(err, ErrGuidesDisabled) {
+		t.Fatalf("XMLTV should be disabled: %v", err)
+	}
+	profile.GuidesDisabled = false
+	if _, err = store.SaveProfile(profile); err != nil {
+		t.Fatal(err)
+	}
+	input, err = s.inputs(ctx)
+	if err != nil || len(input.jobs) != 1 {
+		t.Fatalf("re-enabled: %d jobs, %v", len(input.jobs), err)
+	}
+}
