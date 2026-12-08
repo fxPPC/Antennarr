@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -41,14 +40,14 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	var mu sync.Mutex
 	var writeErr error
 	var captured bytes.Buffer
-	mux, e := media.Remux(ctx, binary, func(b []byte) {
+	mux, e := new(media.MuxTimeline).Remux(ctx, binary, func(b []byte) {
 		mu.Lock()
 		defer mu.Unlock()
 		captured.Write(b)
 		if writeErr == nil {
 			_, writeErr = input.Write(b)
 		}
-	})
+	}, 0)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -126,7 +125,7 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	}
 	for _, bad := range []string{"Error parsing ADTS", "AAC bitstream not in ADTS", "Error muxing", "Invalid data found"} {
 		if bytes.Contains(stderr.Bytes(), []byte(bad)) {
-			t.Fatal(fmt.Sprintf("corrupt splice: %s", stderr.String()))
+			t.Fatalf("corrupt splice: %s", stderr.String())
 		}
 	}
 	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height", "-of", "json", "pipe:0")

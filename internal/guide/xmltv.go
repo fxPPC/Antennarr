@@ -108,19 +108,9 @@ func first(ss []string, n int) string {
 	return ""
 }
 
-func parseXMLTV(r io.Reader, now int64) (map[string]*station, error) {
-	return parseSource(r, now, nil)
-}
-
-// The optional XMLTV source-data-url / source-info-url identifies a shared
-// listings origin even when separate IPTV providers serve mirrors. These
-// attributes provide provenance only; they are never fetched.
-func parseSource(r io.Reader, now int64, origin *string) (map[string]*station, error) {
-	return parseSelectedSource(r, now, origin, nil)
-}
-
 type stationSelector func(origin string, s *station) bool
 
+// Source URL attributes identify mirrored listings. Parsing never fetches them.
 func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation stationSelector) (result map[string]*station, err error) {
 	limit := int64(maxGuideBytes)
 	scanLimit := 300000

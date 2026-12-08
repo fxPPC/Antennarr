@@ -58,14 +58,6 @@ func (s *Server) name() string {
 	return "Antennarr"
 }
 
-// StreamHandler supplies the HDHomeRun default-port fallback without adding
-// another administration surface. It shares the same viewer/upstream manager.
-func (s *Server) StreamHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /auto/{channel}", s.watch)
-	return mux
-}
-
 func (s *Server) Handler() http.Handler {
 	if s.Guard == nil {
 		s.Guard, _ = access.New("")
