@@ -166,7 +166,7 @@ jobs:
           mkdir "$work/test"
           tar -C "$work/test" -xzf "release/$directory.tar.gz"
           bin="$work/test/$directory/antennarr"
-          export ANTENNARR_DATA="$work/data" ANTENNARR_LISTEN=127.0.0.1:49193
+          export ANTENNARR_DATA="$work/data" ANTENNARR_LISTEN=127.0.0.1:49193 ANTENNARR_ADMIN_LISTEN=127.0.0.1:49192
           "$bin" >"$work/startup.log" 2>&1 &
           server=$!
           for attempt in {1..30}; do

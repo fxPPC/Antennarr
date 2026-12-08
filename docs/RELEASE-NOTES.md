@@ -4,7 +4,7 @@
 - The updated workspace groups diagnostics and lets you download a tuner’s M3U playlist.
 - Programme guide maintenance can be switched off for each tuner.
 
-Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. The Linux binary requires FFmpeg and FFprobe on your PATH. The Docker image supports both Linux architectures.
+Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. The Linux binary requires FFmpeg and FFprobe on your PATH. The Docker image supports both Linux architectures. Both Docker scan reports record the approved unfixed Low-severity FFmpeg finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr).
 
 ```sh
 docker pull antennarr/antennarr:v1.3.0-beta.2
