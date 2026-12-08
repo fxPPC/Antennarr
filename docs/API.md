@@ -80,7 +80,7 @@ Channel IDs are global. Numbers are unique within a tuner. Disabling a tuner kee
 
 Portable lineups allow 1,000 channels and 2 MiB per JSON file. Export `GET /api/lineup` for the full format. Each channel has `id`, `number`, `name`, `region`, `enabled`, `aliases`, `policy` (`target`, `preference`, `race`), and optional `station`. IDs and numbers must be unique in the lineup. Empty or zero policy values inherit output settings. A station ID accepts up to 32 letters, digits, dots, or hyphens, ignoring case. An empty value removes the requirement. Editing keeps the channel ID and rechecks affected assignments.
 
-POST `/api/restore` takes **multipart/form-data** with the ZIP in a file field named `backup`. Use the request header and Basic authentication. No JSON or `confirmed` field is required. Playback must be idle. Limits are 1 GiB compressed and 2 GiB unpacked. Success returns `restoring`, `restart_required`, and the saved `tuner_url` before restarting.
+POST `/api/restore` takes **multipart/form-data** with the ZIP in a file field named `backup`. Use the request header and Basic authentication. No JSON or `confirmed` field is required. Playback must be idle. A backup can contain up to 10,000 application files and is limited to 1 GiB compressed and 2 GiB unpacked. Success returns `restoring`, `restart_required`, and the saved `tuner_url` before restarting.
 
 POST `/api/backup` needs authentication and the request header, with no JSON body. It returns `backup` (archive name) and `download` (authenticated relative URL). The archive excludes earlier backups and Docker configuration.
 

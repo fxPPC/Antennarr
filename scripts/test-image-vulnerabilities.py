@@ -18,6 +18,13 @@ class GateTests(unittest.TestCase):
                    for state in ['fixed', 'not-fixed', 'unknown']]
         self.assertEqual(gate.blocking_findings({'matches': matches}, require_clean=True), matches)
         self.assertEqual(gate.blocking_findings({'matches': []}, require_clean=True), [])
+    def test_ignored_findings_block_clean_releases_even_without_a_review(self):
+        report = {'matches': [], 'ignoredMatches': [{'appliedIgnoreRules': []}]}
+        with self.assertRaisesRegex(ValueError, 'ignored findings'):
+            gate.blocking_findings(report, require_clean=True)
+        self.assertEqual(gate.blocking_findings({'matches': [], 'ignoredMatches': []}, True), [])
+        self.assertEqual(gate.blocking_findings(report), [])
+
     def test_review_is_exact_and_does_not_hide_new_findings(self):
         approved = {'id': 'CVE-test', 'package': 'ffmpeg', 'version': '1', 'severity': 'High'}
         match = {'vulnerability': {'id': 'CVE-test', 'severity': 'High', 'fix': {'state': ''}},
