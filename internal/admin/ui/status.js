@@ -6,17 +6,8 @@ import {
   el,
   api,
   date,
-  countdown,
-  button
+  countdown
 } from './core.js';
-let names = new Map(),
-  ready = false;
-export async function init() {
-  if (ready) return;
-  const cs = await api('/api/channels');
-  names = new Map(cs.map(c => [c.id, c.name]));
-  ready = true
-}
 const age = t => t ? date(t) : 'No saved result yet';
 const stat = (root, value, label, cls = '', group = '') => {
   const box = el(group?'a':'article', undefined, 'status-metric ' + cls);
@@ -35,23 +26,10 @@ export async function refresh() {
   const { playback: status, live: liveData, work, checker, database: db } = snapshot;
   const live = liveData || [];
   const c = db.coverage, q = db.queue, p = db.progress;
-  for (const [id, name] of Object.entries(db.channels)) names.set(id, name);
   const need = c.vacancies ?? Math.max(0, c.target - c.verified);
-  $('#status-hero').replaceChildren(el('span', status.viewers ? 'PLAYBACK NOW' : 'NO ACTIVE VIEWERS'), el('h3', `${status.viewers} / ${status.max_outgoing_streams} viewers · ${status.active_channels} channel${status.active_channels === 1 ? '' : 's'} streaming`));
-  const root = $('#live-streams'); root.replaceChildren();
-  let unprotected = 0;
-  for (const out of status.outgoing_streams || []) {
-    const v = live.find(v => v.channel_id === out.channel_id) || {}, row = el('div', undefined, 'stream-card');
-    const stop = button('×', async () => { await api('/api/outgoing/' + encodeURIComponent(out.channel_id) + '/stop', 'POST', {}); await refresh() });
-    stop.className = 'stop-stream'; stop.title = 'Stop this channel for all its viewers'; stop.setAttribute('aria-label', 'Stop ' + (names.get(out.channel_id) || 'channel') + ' for all viewers');
-    const backup = v.standby === 'receiving' ? 'Backup receiving media' : v.ghost ? 'Backup connected · checking media' : 'No ready backup · recruiting';
-    if (v.standby !== 'receiving') unprotected++;
-    row.append(stop, el('h4', names.get(out.channel_id) || out.channel_id), el('p', `${out.viewers} viewer${out.viewers === 1 ? '' : 's'} · ${v.primary ? 'Primary connected' : 'Starting / recovering'}`), el('p', backup, v.standby === 'receiving' ? 'good-text' : 'warning-text'), linkedText(`Primary ${v.primary ? 'account #'+v.primary : 'pending'} · backup ${v.ghost ? 'account #'+v.ghost : 'pending'}`), el('small', `${v.codec || 'Connecting'}${v.width ? ' · ' + v.width + '×' + v.height : ''} · ${v.failovers || 0} failovers`));
-    if (v.first_output_ms > 0) row.append(el('small', 'First output in ' + (v.first_output_ms / 1000).toFixed(2) + ' s'));
-    if (v.measured_switches > 0) row.append(el('small', 'Last switch output gap ' + v.switch_gap_ms + ' ms'));
-    if (v.recovery) row.append(el('p', v.recovery)); root.append(row)
-  }
-  if (!root.childNodes.length) root.append(el('p', 'No outgoing streams.'));
+  const unprotected = (status.outgoing_streams || []).filter(out =>
+    live.find(stream => stream.channel_id === out.channel_id)?.standby !== 'receiving'
+  ).length;
   const tasks = $('#current-work'); tasks.replaceChildren();
   const labels = { checks_waiting: 'Remaining roster checks are waiting for provider retry windows or connection slots.', paused: 'Checks paused for an administration operation.', playback_priority: 'Background media checks yield to playback.', probe_cooldown: 'Waiting for the global media-check interval.', rosters_full: 'Rosters full; recruitment paused.', waiting_candidates: 'Waiting for eligible candidates or provider cooldowns.', selecting: 'Selecting the next eligible task.', checking: 'Checking a stream.', discovering: 'Checking an account and its channel catalogue.' };
   for (const j of work.active || []) tasks.append(linkedText(taskLabel(j)));
@@ -82,7 +60,6 @@ export async function refresh() {
   if(checker.state==='checks_waiting' && pass.remaining)attention.append(el('p',`${compactNumber(pass.remaining)} pending checks are waiting for providers.${checker.next?' Earliest retry '+countdown(checker.next)+'.':''}`));
   if (!status.viewers && (db.eligible_media || (need>0 && db.eligible_discovery>0)) && lastResult && snapshot.collected - lastResult > 3600 && !['paused','scans_off'].includes(checker.state)) attention.append(el('p', 'Eligible work remains, but no media result or catalogue discovery has been saved for over an hour. The checker needs investigation.', 'warning-text'));
   if (!attention.childNodes.length) attention.append(el('p', 'No additional operational warnings.'));
-  $('#status-collected').textContent = 'Updated ' + date(snapshot.collected) + ' · catalogue snapshot ' + date(db.collected);
   const next = $('#upcoming'); next.replaceChildren();
   if (need) next.append(el('article', `${compactNumber(need)} roster vacancies. ${compactNumber(db.eligible_discovery)} accounts eligible for initial discovery now. Media auditions retain global and provider pacing.`, 'schedule-card'));
   if (db.next_discovery / 1000 > snapshot.collected) next.append(el('article', 'Earliest initial-discovery provider slot ' + countdown(db.next_discovery / 1000), 'schedule-card'));
