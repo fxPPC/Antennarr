@@ -72,9 +72,10 @@ export function clientConnections(profile, initial = '') {
         pane.append(extra);
       }
     } else {
-      pane.append(el('p','In Jellyfin, open Dashboard → Live TV. Add an M3U tuner, then add an XMLTV guide provider for this tuner.'));
+      pane.append(el('p','In Jellyfin, open Dashboard → Live TV and add an M3U tuner.'));
       address(pane,'M3U playlist URL',urls.playlist);
-      address(pane,'XMLTV guide URL',urls.guide);
+      if (profile.guides_disabled) pane.append(el('p','XMLTV is disabled for this tuner.'));
+      else address(pane,'XMLTV guide URL',urls.guide);
     }
     if (profile.address_error) pane.append(el('p',profile.address_error,'warning-text'));
   }
@@ -86,6 +87,11 @@ export function clientConnections(profile, initial = '') {
     b.onclick = () => show(active === client ? '' : client);
     group.append(b);
     buttons.set(client,b);
+  }
+  if (profile.enabled && urls.playlist) {
+    const download = el('a', 'Download M3U', 'control-link');
+    download.href = urls.playlist + '?download=1';
+    group.append(download);
   }
   if (initial) show(initial);
   return root;

@@ -187,10 +187,20 @@ func (s *Service) records(ctx context.Context, profile string, read func(string,
 	}
 	return rows.Err()
 }
+
+var ErrGuidesDisabled = errors.New("programme guides are disabled for this tuner")
+
 func (s *Service) Programmes(ctx context.Context, profile string) (map[string][]Programme, error) {
+	p, err := s.store.Profile(profile)
+	if err != nil {
+		return nil, err
+	}
+	if p.GuidesDisabled {
+		return nil, ErrGuidesDisabled
+	}
 	out := map[string][]Programme{}
 	now := time.Now().Unix()
-	err := s.records(ctx, profile, func(id, pin string, snap snapshot) {
+	err = s.records(ctx, profile, func(id, pin string, snap snapshot) {
 		for _, p := range snap.Schedule {
 			if p.Stop > now {
 				out[id] = append(out[id], p)
@@ -309,8 +319,14 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			case "/api/guide/pin":
 				e = s.SetPin(r.Context(), v.Profile, v.Channel, v.Candidate)
 			case "/api/guide/refresh":
-				if _, e = s.store.Profile(v.Profile); e == nil {
-					s.requestRefresh(true)
+				p, err := s.store.Profile(v.Profile)
+				e = err
+				if e == nil {
+					if p.GuidesDisabled {
+						e = ErrGuidesDisabled
+					} else {
+						s.requestRefresh(true)
+					}
 				}
 			default:
 				e = sql.ErrNoRows
@@ -326,7 +342,11 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNotFound
 		}
 		w.WriteHeader(status)
-		result = map[string]string{"error": "Guide request failed. Check the tuner, station, or feed URL."}
+		message := "Guide request failed. Check the tuner, station, or feed URL."
+		if errors.Is(e, ErrGuidesDisabled) {
+			message = ErrGuidesDisabled.Error()
+		}
+		result = map[string]string{"error": message}
 	}
 	_ = json.NewEncoder(w).Encode(result)
 }

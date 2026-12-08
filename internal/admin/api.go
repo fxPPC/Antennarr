@@ -58,39 +58,40 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
-	Autofeed              *autofeed.Service
-	GuideAdmin            http.HandlerFunc
-	PortalWork            *PortalWork
-	PortalBudget          func(int64, string, int, bool) (func(), bool)
-	TunerPorts            config.TunerPorts
-	PrimaryDeviceID       string
-	PrimaryListen         string
-	AdminListen           string
-	CompatListen          string
-	PortRange             string
-	Desktop               bool
-	SystemInfo            func() systeminfo.Snapshot
-	Monitor               func(context.Context) (monitor.Snapshot, error)
-	WithIdle              func(func() error) error
-	settingsMu            sync.Mutex
-	WithChecksPaused      func(func() error) error
-	WithProtectedAccounts func(func([]int64) error) error
-	DataRoot, BaseURL     string
-	ReadLogin             func() config.AdminCredentials
-	ChangeLogin           func(string, string, string) error
-	Idle                  func() bool
-	StopStream            func(string) bool
-	Restart               func()
-	operations            sync.RWMutex
-	importQueue           importQueue
-	importing             atomic.Bool
-	backingUp             atomic.Bool
-	maintenance           atomic.Bool
-	Activity              *activity.Tracker
-	ReadSettings          func() (config.Settings, error)
-	SaveSettings          func(config.Settings) error
-	Store                 *catalog.Store
-	Client                *http.Client
+	Autofeed *autofeed.Service
+	GuideAdmin              http.HandlerFunc
+	GuidePreferencesChanged func()
+	PortalWork              *PortalWork
+	PortalBudget            func(int64, string, int, bool) (func(), bool)
+	TunerPorts              config.TunerPorts
+	PrimaryDeviceID         string
+	PrimaryListen           string
+	AdminListen             string
+	CompatListen            string
+	PortRange               string
+	Desktop                 bool
+	SystemInfo              func() systeminfo.Snapshot
+	Monitor                 func(context.Context) (monitor.Snapshot, error)
+	WithIdle                func(func() error) error
+	settingsMu              sync.Mutex
+	WithChecksPaused        func(func() error) error
+	WithProtectedAccounts   func(func([]int64) error) error
+	DataRoot, BaseURL       string
+	ReadLogin               func() config.AdminCredentials
+	ChangeLogin             func(string, string, string) error
+	Idle                    func() bool
+	StopStream              func(string) bool
+	Restart                 func()
+	operations              sync.RWMutex
+	importQueue             importQueue
+	importing               atomic.Bool
+	backingUp               atomic.Bool
+	maintenance             atomic.Bool
+	Activity                *activity.Tracker
+	ReadSettings            func() (config.Settings, error)
+	SaveSettings            func(config.Settings) error
+	Store                   *catalog.Store
+	Client                  *http.Client
 }
 
 func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
