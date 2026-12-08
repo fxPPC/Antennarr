@@ -98,7 +98,7 @@ docker image save -o antennarr-v1.2.0-image.tar antennarr-rollback:v1.2.0
 
 Antennarr takes a consistent SQLite snapshot and copies the configuration, then releases the admin lock before compressing. You can check status or tune during compression. Allow up to 2 GiB of staging space plus the database snapshot and archive on `/data`. Finished archives stay in `/data/backups` until you remove them. Each archive excludes earlier backups.
 
-Stop viewing before restoring. A restore replaces the app data and restarts Antennarr. The ZIP limit is **1 GiB compressed and 2 GiB unpacked**. Keep the same Plex server and tuner URL to preserve Plex’s Live TV setup.
+Stop viewing before restoring. A restore replaces the app data and restarts Antennarr. A backup can contain up to **10,000 application files**, totalling at most **1 GiB compressed and 2 GiB unpacked**. Keep the same Plex server and tuner URL to preserve Plex’s Live TV setup.
 
 To share channel definitions, use **Channel lineup export & import** on the selected tuner. Import replaces that tuner’s channels and rebuilds its rosters. Other tuners keep their channels. Use a full backup if you also need accounts, passwords, streams, or rosters.
 
