@@ -204,7 +204,7 @@ test('setup retries a failed return to Status and leaves completed setup idle', 
   });
   const settled = ()=>new Promise(resolve=>setImmediate(resolve));
   visit('status'); await settled();
-  assert.equal(node('#setup-source-hint').textContent,'Use Redlisten to import lists automatically, or paste list URLs yourself.');
+  assert.equal(node('#setup-source-hint').textContent,'Import an authorised source to continue.');
   visit('output'); visit('status'); await settled();
   assert.equal(node('#setup-guide').hidden,true);
   assert.match(node('#setup-outcome').textContent,/Temporarily unavailable/);
