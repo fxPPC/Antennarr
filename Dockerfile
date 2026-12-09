@@ -9,9 +9,9 @@ RUN --mount=type=bind,source=packaging/runtime,target=/cache \
 RUN --mount=type=bind,source=packaging/runtime,target=/cache \
     sh /cache/fetch-updates.sh "$TARGETARCH" /packages
 
-# Apply the original package-installation layer to its original Wolfi base.
-# The layer contains ordinary filesystem entries and retains the APK database.
-FROM cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709 AS runtime-base
+# The saved layer restores its APK database. Pin changed base packages in
+# updates.lock so installed files and the scanner's package inventory agree.
+FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS runtime-base
 ARG VERSION=v1.3.0-beta.2
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Antennarr" org.opencontainers.image.version="${VERSION}" org.opencontainers.image.licenses="GPL-3.0-or-later" org.opencontainers.image.source="https://github.com/fxPPC/Antennarr" org.opencontainers.image.revision="${REVISION}"
