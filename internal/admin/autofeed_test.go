@@ -1,21 +1,24 @@
 package admin
 
 import (
-	"antennarr/internal/autofeed"
 	"antennarr/internal/config"
-	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestAutofeedAPIKeyRemoval(t *testing.T) {
+func TestAutofeedModuleLifecycle(t *testing.T) {
 	root := t.TempDir()
 	if _, err := config.Load(root); err != nil {
 		t.Fatal(err)
 	}
-	api := API{Autofeed: autofeed.Open(root, nil)}
+	if err := os.WriteFile(filepath.Join(root, "config", "autofeed.json"), []byte(`{"enabled":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	api := API{DataRoot: root}
 	mux := http.NewServeMux()
 	api.Register(mux, func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -26,62 +29,42 @@ func TestAutofeedAPIKeyRemoval(t *testing.T) {
 			next(w, r)
 		}
 	})
-
-	const key = "fixture-redlisten-key"
-	update := autofeed.SettingsUpdate{AutofeedSettings: api.Autofeed.View().Settings}
-	call := func(method string, authenticated, requestHeader bool, wantCode int) autofeed.View {
+	call := func(method, body string, auth, header bool, want int) {
 		t.Helper()
-		payload, err := json.Marshal(update)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(method, "/api/autofeed", bytes.NewReader(payload))
-		if authenticated {
+		req := httptest.NewRequest(method, "/api/autofeed", strings.NewReader(body))
+		if auth {
 			req.Header.Set("X-Test-Auth", "yes")
 		}
-		if requestHeader {
+		if header {
 			req.Header.Set("X-Antennarr-Request", "1")
 		}
 		res := httptest.NewRecorder()
 		mux.ServeHTTP(res, req)
-		if res.Code != wantCode {
-			t.Fatalf("%s: got %d, want %d: %s", method, res.Code, wantCode, res.Body.String())
+		if res.Code != want {
+			t.Fatalf("%s: got %d, want %d: %s", method, res.Code, want, res.Body.String())
 		}
-		if bytes.Contains(res.Body.Bytes(), []byte(key)) {
-			t.Fatal("API response exposed the saved key")
+	}
+	state := func(installed, enabled bool) {
+		t.Helper()
+		s, err := config.LoadAutofeedModule(root)
+		if err != nil || (s.Module != nil) != installed || s.Enabled != enabled {
+			t.Fatalf("Unexpected persisted module state: %#v %v", s, err)
 		}
-		var view autofeed.View
-		if wantCode == http.StatusOK {
-			if err := json.Unmarshal(res.Body.Bytes(), &view); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return view
 	}
-
-	call(http.MethodGet, false, false, http.StatusUnauthorized)
-	update.Enabled, update.Authorised, update.Subreddit = true, true, "fixture"
-	call(http.MethodPost, true, true, http.StatusBadRequest)
-	update.APIKey = key
-	if view := call(http.MethodPost, true, true, http.StatusOK); !view.KeySet || !view.Settings.Enabled {
-		t.Fatal("key should be saved and Autofeed enabled")
-	}
-	update.APIKey = ""
-	if view := call(http.MethodPost, true, true, http.StatusOK); !view.KeySet {
-		t.Fatal("a blank key field should keep the stored key")
-	}
-	update.ClearAPIKey = true
-	call(http.MethodPost, true, true, http.StatusBadRequest)
-	update.Enabled = false
-	call(http.MethodPost, true, false, http.StatusForbidden)
-	if view := call(http.MethodGet, true, false, http.StatusOK); !view.KeySet || !view.Settings.Enabled {
-		t.Fatal("failed removal should preserve the enabled settings and key")
-	}
-	if view := call(http.MethodPost, true, true, http.StatusOK); view.KeySet || view.Settings.Enabled {
-		t.Fatal("key should be removed and Autofeed disabled")
-	}
-	persisted, err := config.LoadAutofeed(root)
-	if err != nil || persisted.APIKey != "" || persisted.Enabled || persisted.Subreddit != "fixture" {
-		t.Fatalf("expected removal to persist and preserve the subreddit, load error: %v", err)
-	}
+	state(false, false)
+	call("GET", "", false, false, 401)
+	call("GET", "", true, false, 200)
+	call("POST", `{"action":"enable","enabled":true}`, true, true, 400)
+	const install = `{"action":"install","module":{"schema_version":1,"name":"Demo","provider":"Example","version":"1.0","notices":[{"title":"Maintenance","message":"Synthetic notice"}]}}`
+	call("POST", install, true, false, 403)
+	call("POST", install, true, true, 200)
+	state(true, false)
+	call("POST", `{"action":"enable","enabled":true}`, true, true, 200)
+	state(true, true)
+	call("POST", `{"action":"install","module":{"schema_version":1,"name":"Bad","provider":"Example","version":"1","endpoint":"https://example.invalid"}}`, true, true, 400)
+	state(true, true)
+	call("POST", install, true, true, 200)
+	state(true, false)
+	call("POST", `{"action":"remove"}`, true, true, 200)
+	state(false, false)
 }

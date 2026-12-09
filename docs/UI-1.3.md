@@ -2,7 +2,7 @@
 
 | Earlier control | Destination |
 | --- | --- |
-| First-run tuner, Autofeed or manual URL import, and Plex or Jellyfin setup | Overview setup wizard. Settings → Login & backups opens it again. |
+| First-run tuner, manual URL import, and Plex or Jellyfin setup | Overview setup wizard. Settings → Login & backups opens it again. |
 | Playback controls and viewers | Overview on-air cards. |
 | Roster coverage, queue stages, pacing, next work, and operational warnings | Overview channel health, Background work, Up next, and Needs attention. Transfers are in Sources. |
 | Manual account import and MAC playlist refresh | Sources → Import list or the selected source account. |
@@ -16,4 +16,4 @@
 
 The setup wizard, tuner URLs, account IDs and channel IDs continue to use the same underlying application state. The new appearance selection is local to the browser.
 
-On the wizard’s **Add a source** step, choose **Use Autofeed** to configure Redlisten or **Skip Autofeed and enter URLs manually** to paste list URLs. The wizard can continue once either method saves an account. While Autofeed checks for lists, you can switch to manual import.
+On the wizard’s **Add a source** step, import an authorised source manually. Optional provider notice modules can be installed from the Autofeed page.

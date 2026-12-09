@@ -5,65 +5,81 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-type AutofeedSettings struct {
-	Enabled         bool   `json:"enabled"`
-	Authorised      bool   `json:"authorised"`
-	Subreddit       string `json:"subreddit"`
-	RefillThreshold int    `json:"refill_threshold"`
-	PacingSeconds   int    `json:"pacing_seconds"`
-	MaxAgeDays      int    `json:"max_age_days"`
+// AutofeedModule is declarative provider information. It cannot execute code,
+// issue network requests, or submit accounts to the importer.
+type AutofeedModule struct {
+	SchemaVersion int              `json:"schema_version"`
+	Name          string           `json:"name"`
+	Provider      string           `json:"provider"`
+	Version       string           `json:"version"`
+	Notices       []AutofeedNotice `json:"notices,omitempty"`
 }
 
-type Autofeed struct {
-	AutofeedSettings
-	APIKey string `json:"api_key,omitempty"`
+type AutofeedNotice struct {
+	Title   string `json:"title"`
+	Message string `json:"message"`
 }
 
-const autofeedConfigFile = "autofeed.json"
-
-var subredditName = regexp.MustCompile(`^[A-Za-z0-9_]{1,21}$`)
-
-func LoadAutofeed(root string) (Autofeed, error) {
-	c := Autofeed{AutofeedSettings: AutofeedSettings{RefillThreshold: 5000, PacingSeconds: 63, MaxAgeDays: 10}}
-	b, err := os.ReadFile(filepath.Join(root, "config", autofeedConfigFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
-	}
-	if err != nil {
-		return c, err
-	}
-	if err = json.Unmarshal(b, &c); err != nil {
-		return c, errors.New("Autofeed settings contain invalid JSON")
-	}
-	return c, c.Validate()
+type AutofeedModuleState struct {
+	Module  *AutofeedModule `json:"module"`
+	Enabled bool            `json:"enabled"`
 }
 
-func (c Autofeed) Validate() error {
-	if c.RefillThreshold < 1 || c.RefillThreshold > 1000000 {
-		return errors.New("Enter a refill threshold between 1 and 1,000,000")
+// Use a different filename so legacy settings are never automatically loaded.
+const autofeedModuleFile = "autofeed-module.json"
+
+func (m AutofeedModule) Validate() error {
+	if m.SchemaVersion != 1 {
+		return errors.New("Unsupported Autofeed module schema version")
 	}
-	if c.PacingSeconds < 1 || c.PacingSeconds > 86400 || c.MaxAgeDays < 1 || c.MaxAgeDays > 365 {
-		return errors.New("Enter pacing between 1 and 86,400 seconds and a maximum age between 1 and 365 days")
+	for _, field := range []string{m.Name, m.Provider, m.Version} {
+		if strings.TrimSpace(field) == "" || len(field) > 120 {
+			return errors.New("Name, provider and version are required (maximum 120 bytes each)")
+		}
 	}
-	if c.Subreddit != "" && !subredditName.MatchString(c.Subreddit) {
-		return errors.New("Enter a single subreddit name")
+	if len(m.Notices) > 100 {
+		return errors.New("A module may contain at most 100 notices")
 	}
-	if len(c.APIKey) > 1024 || strings.ContainsFunc(c.APIKey, func(r rune) bool { return r < '!' || r > '~' }) {
-		return errors.New("Enter a valid Redlisten API key")
-	}
-	if c.Enabled && (!c.Authorised || c.Subreddit == "" || c.APIKey == "") {
-		return errors.New("Enabling Autofeed requires a subreddit, a Redlisten API key, and authorisation")
+	for _, notice := range m.Notices {
+		if strings.TrimSpace(notice.Title) == "" || len(notice.Title) > 200 ||
+			strings.TrimSpace(notice.Message) == "" || len(notice.Message) > 2000 {
+			return errors.New("Invalid module notice")
+		}
 	}
 	return nil
 }
 
-func SaveAutofeed(root string, c Autofeed) error {
-	if err := c.Validate(); err != nil {
+func (s AutofeedModuleState) Validate() error {
+	if s.Module == nil {
+		if s.Enabled {
+			return errors.New("Install an Autofeed module first")
+		}
+		return nil
+	}
+	return s.Module.Validate()
+}
+
+func LoadAutofeedModule(root string) (AutofeedModuleState, error) {
+	var state AutofeedModuleState
+	b, err := os.ReadFile(filepath.Join(root, "config", autofeedModuleFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return state, nil
+	}
+	if err != nil {
+		return state, err
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		return AutofeedModuleState{}, err
+	}
+	return state, state.Validate()
+}
+
+func SaveAutofeedModule(root string, state AutofeedModuleState) error {
+	if err := state.Validate(); err != nil {
 		return err
 	}
-	return saveConfigJSON(root, autofeedConfigFile, c)
+	return saveConfigJSON(root, autofeedModuleFile, state)
 }

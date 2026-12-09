@@ -1,6 +1,6 @@
 # v1.3.0-beta.2
 
-- Redlisten Autofeed is available in Sources and in the first-run setup wizard.
+- Draft: replace built-in Autofeed with optional JSON provider notice modules; no module is installed by default.
 - The updated workspace groups diagnostics and lets you download a tuner’s M3U playlist.
 - Programme guide maintenance can be switched off for each tuner.
 
