@@ -546,28 +546,26 @@ async function runReal(admin) {
     await page.getByRole('link',{name:'Sources',exact:true}).click();
     await page.getByRole('link',{name:'Autofeed settings'}).click();
     const feed = page.locator('#autofeed');
-    const key = feed.getByLabel('Redlisten API key',{exact:true});
-    const keyStatus = feed.locator('#autofeed-key-status');
-    const remove = feed.locator('#autofeed-remove-key');
-    const saveFeed = feed.getByRole('button',{name:'Save changes'});
-    await keyStatus.getByText('No key saved.').waitFor();
-    await key.fill('fixture-only');
-    await saveFeed.click();
-    await keyStatus.getByText(/Key saved/).waitFor();
-    assert.equal(await key.inputValue(), '');
-    assert.equal(await feed.getByLabel('Enable Autofeed',{exact:true}).isChecked(), false);
-    await remove.click();
-    await saveFeed.click();
-    await keyStatus.getByText('No key saved.').waitFor();
-    assert.equal(await remove.isDisabled(), true);
+    await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
+    assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);
+    const demo = {schema_version:1,name:'Example notices',provider:'Example',version:'1.0',notices:[{title:'Maintenance',message:'Synthetic service update'}]};
+    await feed.locator('#autofeed-file').setInputFiles({name:'demo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo))});
+    await feed.getByRole('heading',{name:demo.name}).waitFor();
+    const enabled = feed.getByLabel('Enable Autofeed',{exact:true});
+    assert.equal(await enabled.isChecked(), false);
+    await enabled.check();
+    await feed.getByText('Synthetic service update',{exact:true}).waitFor();
+    await feed.getByRole('button',{name:'Uninstall module'}).click();
+    await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
+    assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);
     const settings = await page.evaluate(async () => {
       const response = await fetch('/api/autofeed');
       return response.json();
     });
-    assert.equal(settings.key_set, false);
-    assert.equal(settings.settings.enabled, false);
+    assert.equal(settings.module, null);
+    assert.equal(settings.enabled, false);
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed key save/removal, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed module lifecycle, and responsive layout');
   } finally { await context.close(); }
 }
 
