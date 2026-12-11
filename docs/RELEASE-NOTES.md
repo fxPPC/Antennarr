@@ -1,6 +1,14 @@
+# v1.3.0-beta.3
+
+- Autofeed accepts optional declarative JSON modules that describe provider notices. No module is installed by default. [Autofeed setup](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.3/docs/AUTOFEED.md)
+- Docker builds use a refreshed Wolfi base and a verified package inventory for AMD64 and ARM64, including FFmpeg 9.1-r1, OpenSSL 4.0.4-r4, and zlib 1.4-r1.
+
+Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. The Linux binary requires FFmpeg and FFprobe on your PATH. Docker users can pull `antennarr/antennarr:v1.3.0-beta.3`. The Docker scan reports record one unfixed Low-severity FFmpeg finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr).
+
+Back up your data and deployment settings before upgrading. The beta uses catalogue schema 12. To return to stable v1.2.3 after upgrading in place, restore the pre-upgrade backup with v1.2.3. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.3/docs/INSTALL.md)
+
 # v1.3.0-beta.2
 
-- Redlisten Autofeed is available in Sources and in the first-run setup wizard.
 - The updated workspace groups diagnostics and lets you download a tuner’s M3U playlist.
 - Programme guide maintenance can be switched off for each tuner.
 

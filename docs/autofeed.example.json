@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "Example service notices",
+  "provider": "Example provider",
+  "version": "1.0.0",
+  "notices": [
+    {
+      "title": "Scheduled maintenance",
+      "message": "Synthetic example only. No network access is required."
+    }
+  ]
+}

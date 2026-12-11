@@ -97,69 +97,14 @@ Conflicting operations or active playback when idle is required return 409. A co
 
 Send list URLs in `text`, one per line. Each URL can be plain text or Base64. The dashboard and external tools use the same authenticated endpoint. Confirm that you are authorised to use the submitted sources by setting `authorised` to `true`.
 
-An accepted submission returns HTTP 202 with `job_id`, `state`, and a `Location` header for its status URL. Poll that URL through `queued` and `running` until it reports `imported`, `failed`, or `interrupted`. A result includes `processed`, `accounts_added`, `accounts_existing`, `failed_items`, `pages`, `duplicates`, and `warnings`. An import can add accounts while reporting a failed page or record. The `origin` field indicates manual URL submission or a submission by the bundled Autofeed integration.
+An accepted submission returns HTTP 202 with `job_id`, `state`, and a `Location` header for its status URL. Poll that URL through `queued` and `running` until it reports `imported`, `failed`, or `interrupted`. A result includes `processed`, `accounts_added`, `accounts_existing`, `failed_items`, `pages`, `duplicates`, and `warnings`. An import can add accounts while reporting a failed page or record. The `origin` field indicates manual URL submission or a historical submission by the former Autofeed integration.
 
 External tools can send an `Idempotency-Key` header of up to 200 printable ASCII characters without spaces. A retry with the same key and text returns the original job, with HTTP 200 once it has finished. The same key with different text returns HTTP 409. Use a fresh key for a deliberate resubmission. The queue holds up to eight pending jobs and returns HTTP 429 when full. A restart marks unfinished jobs as interrupted, keeping any accounts already saved. The history receipts exclude the submitted URLs and keys.
 
 ### Autofeed
 
-Configure the module at **Sources → Autofeed settings**. It starts disabled. Enabling it requires a Redlisten API key, a subreddit, and confirmation that you are authorised to use the sources. The default refill threshold is 5,000 queued accounts, with at least 63 seconds between submissions and a 10-day post age limit. Redlisten's plan limits may make fewer days available. [Redlisten API documentation](https://redlisten.com/docs)
+See [the JSON module specification](AUTOFEED.md). Authenticated GET /api/autofeed returns the installed module and enabled flag. POST /api/autofeed accepts an action: install (with module), enable (with enabled boolean), or remove. The standard mutation header is required. Installation and replacement always disable the module. No network requests or automated imports are performed.
 
-Autofeed checks the newest posts first. It accepts an external Reddit link post, a body containing just one HTTP(S) URL or its Base64 encoding, or a text post whose only content is a URL in the title. The shared importer receives one URL per job and performs its usual validation. Autofeed checks the global account queue again immediately before submitting each job. At or above the threshold, it waits and then checks again. One import can add enough accounts to exceed the threshold. When no new posts qualify, or Redlisten is temporarily unavailable, Autofeed waits 15 minutes before checking again. The wait doubles after each empty or unsuccessful check, up to six hours. A longer Redlisten retry interval takes precedence. The normal submission pace resumes when it finds a new candidate.
-
-The authenticated `GET /api/autofeed` endpoint returns settings, whether a key is stored, the most recent queue count and import result, the next Redlisten check during backoff, and the recent module log. `POST /api/autofeed` saves the full settings object with the standard mutation header. Its fields are `enabled`, `authorised`, `subreddit`, `refill_threshold`, `pacing_seconds`, and `max_age_days`. Supply `api_key` to replace the key, omit it or leave it blank to keep the saved key, or set `clear_api_key` to remove it. Backups include the saved key. The module log is kept in memory, and import receipts remain in shared import history across restarts.
-
-## Matching and checking
-
-Aliases and exclusions ignore case. An alias starting with `-` and optional whitespace excludes a whole word or contiguous phrase, even when a name or learned TV ID matches. Region matters. Joined names like `ESPNUHD` count as UHD.
-
-Saved check passes retain stream order and per-account validation. Pacing leaves work pending. A failed account releases its roster places and returns to the random queue. The configured failure threshold retires it. A successful usable-account check resets the streak. HTTP 429 and cancellation add no strikes. Deletion waits until reservations end. `check_pass.released` counts memberships removed for replacement separately from completed media checks.
-
-
-## Search navigation
-
-Use `account:42` or `stream:42` for one exact ID. `account #42` and `stream #42` also work. A plain number can match either ID or, in Output, a channel number. ASCII name search ignores case and treats `%` and `_` literally. Queries allow 120 bytes. Searches return redacted metadata without opening a source.
-
-Filters stay in the URL, for example `#input?q=account%3A42`, `#input?q=provider&offset=50`, and `#output?q=stream%3A42`. A missing explicit ID shows as removed or unavailable. Output searches saved candidates outside rosters and can expand channels. The cap applies to stream details. All matching channel IDs are returned.
-
-A valid but full account releases roster places and returns to the queue with its ordinary failure count intact. Consecutive checks confirming external occupancy can add one capacity strike at least six hours after the previous strike. A confirmed free slot resets the capacity streak. Unknown occupancy leaves the streak intact. Antennarr excludes its own connections when checking provider capacity. Imports can reintroduce capacity-retired accounts with zero account strikes. Saved configs may contain the retired `count_full_connections_as_failures` setting. Antennarr ignores it. Lowering a roster target preserves existing eligible members.
-
-Imports validate endpoints before the first write and commit in small batches so playback can write health updates. A database error rolls back the current batch. Earlier batches stay committed, and a retry deduplicates their entries.
-
-## v1.0.0 additions
-
-- `GET /api/lineup`: download version-1 channel JSON; no accounts or rosters.
-- `POST /api/lineup`: `{ "confirmed": true, "lineup": { "version": 1, "channels": [...] } }`; 2 MiB maximum, strict portable fields, idle playback required. Replacement is atomic; sources/settings/device identity remain.
-- Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
-- Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
-
-## 1.2 guide and portal endpoints
-
-Each private tuner serves `GET /playlist.m3u` and `GET /guide.xml`. Absolute `/stream/{id}` links use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of the same channel share a controller and capacity limits.
-
-Read listings with `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, or `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` for an XMLTV URL, `POST /api/guide/pin` to set or clear a station, and `POST /api/guide/refresh` to queue a refresh. Admin authentication and the usual request header apply.
-
-**Finding a station.** Antennarr reads XMLTV advertised by an imported M3U playlist. It matches rostered Xtream and portal stations by guide ID or name. A recent successful decode on another checked subscription can identify a station. Provider-local IDs stay with that provider. A named, country-qualified ID can cross providers when two independently checked providers agree. A unique station in the tuner’s account feed can supply listings when identity and market match.
-
-National station IDs must confirm the country, and all display names must identify the same service after quality and country tags are removed. A new US callsign match requires the country-qualified ID and all station labels to agree on the affiliate.
-
-If an Xtream stream lacks coverage, Antennarr uses the subscription’s stream ID to request short or extended schedules. Live tuning has priority, and provider pacing and connection limits apply. Account XMLTV scans can read 256 MiB and retain up to 64 MiB for relevant stations. External XMLTV feeds have a 64 MiB limit.
-
-**Guide windows.** Xtream XMLTV requests ask for eight days ahead and one day back to catch broadcasts crossing midnight. If the panel rejects the window or returns an unreadable or oversized feed, Antennarr retries the standard request under the same access, rate, and parser limits. Each panel determines what it supplies.
-
-Short or full station schedules target the next three days plus 12 hours. Current and next-day gaps come first. After 36 continuous hours are covered, a station is checked for more depth at most once every six hours. A pending full-schedule request may finish sooner. The last subscription to supply listings is tried first, then eligible alternatives. Each refresh allows up to 48 station requests.
-
-**Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
-
-**Guide refreshes.** Automatic refreshes reuse parsed bulk listings for up to two hours per feed. Antennarr checks the current subscription for account guides and applies current channel and station rules when matching cached listings. A changed feed address or a newly selected station can trigger an earlier download for that feed. Failed bulk feeds wait 15 minutes between attempts. Busy feeds stay eligible for the one-minute retry. An automatic pass stops starting new bulk reads after 512 MiB of response data and continues pending work on the next pass. Cached listings and individual station refills can still cover gaps. **Refresh listings** requests fresh data. The cache is kept in memory and starts empty after a restart. Guide logs distinguish fresh reads, failed reads, reuse, and HTTP response body bytes consumed, including fallback requests.
-
-A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
-
-Queued requests recheck the subscription, credentials, and capacity before contacting the provider. If the account changed during playback or a pacing delay, the old request is discarded and a fresh check queued.
-
-Title comparison and cached output strip trailing `ᴺᵉʷ` and `ᴸᶦᵛᵉ` airing labels.
-
-`POST /api/input/portal` configures a subscriber portal source. `POST /api/input/portal/refresh` refreshes a configured account by its numeric account ID.
 
 ### Import MAC-based accounts
 

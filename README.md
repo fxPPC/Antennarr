@@ -26,7 +26,7 @@ docker pull antennarr/antennarr:1.2
 
 The beta adds a redesigned web interface, an import API for account-list URLs, independent rules for full accounts, and live thumbnails from the existing playback stream. It is available for Docker, Mac, and Windows.
 
-Use a separate data directory and ports while you try it, or make a full backup before upgrading. [Beta release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.2) · [Where to find things in the new interface](docs/UI-1.3.md)
+Use a separate data directory and ports while you try it, or make a full backup before upgrading. [Beta release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.3) · [Where to find things in the new interface](docs/UI-1.3.md)
 
 ## How playback works
 

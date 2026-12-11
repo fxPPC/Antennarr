@@ -4,7 +4,7 @@
 
 | Package | Responsibility |
 | --- | --- |
-| `autofeed` | Read eligible Redlisten posts, check the shared account queue, and submit one URL per job through the shared importer. Owns Autofeed settings, polling, and status. [Autofeed API](API.md#autofeed) |
+| Autofeed modules | Validate, store and display declarative provider notices. No network or import access. [Module specification](AUTOFEED.md) |
 | `ingest` | Parse lists and pages and read Xtream metadata into normalised `Entry` records. `Resolver.ResolveLists` handles manual imports. Future inputs such as RSS should return the same entries and provenance. Ingestion opens no viewing sessions. |
 | `catalog` | Own SQLite, schema migration, channel matching, rosters, leases, health, and stored credentials. Credentials leave only for an explicitly authenticated operation. |
 | `roster` | Schedule background work in `service.go`. The catalogue saves passes in `check_pass.go`. `checks.go` runs account and media checks, `recruit.go` fills thin rosters, and `health.go` reports status. Playback has priority over checks. |
