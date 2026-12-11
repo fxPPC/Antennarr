@@ -1,0 +1,79 @@
+name: Latest dependency compatibility
+on:
+  push:
+    branches: [refactor/autofeed-module-json]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: latest-dependency-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  latest:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: stable
+          check-latest: true
+      - name: Resolve latest Go dependencies
+        run: |
+          go version
+          go get -u ./...
+          go mod tidy
+          go mod verify
+          go list -m all
+          git diff -- go.mod go.sum
+          mkdir -p "$RUNNER_TEMP/latest-inputs"
+          cp go.mod go.sum "$RUNNER_TEMP/latest-inputs/"
+      - name: Verify updated Go dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          sh scripts/fixtures.sh /tmp/antennarr-fixtures
+          go vet ./...
+          ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...
+      - name: Build candidate using latest Wolfi packages
+        run: |
+          docker buildx imagetools inspect cgr.dev/chainguard/wolfi-base:latest | tee "$RUNNER_TEMP/latest-inputs/wolfi-base.txt"
+          # Keep the archived release recipe unchanged. This temporary recipe
+          # upgrades the runtime after applying the historic layer.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('Dockerfile')
+          text = p.read_text()
+          text, count = re.subn(r'FROM cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]+ AS runtime-base', 'FROM cgr.dev/chainguard/wolfi-base:latest AS runtime-base', text)
+          assert count == 1
+          anchor = 'WORKDIR /opt/antennarr'
+          assert text.count(anchor) == 1
+          # Remove old exact-version constraints from the package world before
+          # asking apk to resolve supported upgrades from its signed repository.
+          upgrade = 'RUN sed -i "s/=.*$//" /etc/apk/world && apk upgrade --no-cache --available && ffmpeg -version && ffprobe -version && setpriv --version\n'
+          Path('Dockerfile.latest-ci').write_text(text.replace(anchor, upgrade + anchor))
+          PY
+          docker build --pull --no-cache -f Dockerfile.latest-ci -t antennarr:latest-ci .
+          docker run --rm --entrypoint apk antennarr:latest-ci info -v | sort | tee "$RUNNER_TEMP/latest-inputs/runtime-packages.txt"
+      - name: Verify updated runtime
+        env:
+          ANTENNARR_TEST_IMAGE: antennarr:latest-ci
+          ANTENNARR_TEST_FIXTURES: /tmp/antennarr-fixtures
+        run: |
+          python3 packaging/test-permissions.py
+          python3 packaging/test-docker-deployment.py
+          sh packaging/test-runtime-media.sh
+      - name: Preserve resolved dependency inventory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: latest-inputs-${{ matrix.runner }}
+          path: ${{ runner.temp }}/latest-inputs
+          if-no-files-found: warn
