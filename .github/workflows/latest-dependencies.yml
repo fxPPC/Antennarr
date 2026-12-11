@@ -44,8 +44,7 @@ jobs:
       - name: Build candidate using latest Wolfi packages
         run: |
           docker buildx imagetools inspect cgr.dev/chainguard/wolfi-base:latest | tee "$RUNNER_TEMP/latest-inputs/wolfi-base.txt"
-          # Keep the archived release recipe unchanged. This temporary recipe
-          # upgrades the runtime after applying the historic layer.
+          # Exercise current packages without changing the production lock.
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -53,12 +52,14 @@ jobs:
           text = p.read_text()
           text, count = re.subn(r'FROM cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]+ AS runtime-base', 'FROM cgr.dev/chainguard/wolfi-base:latest AS runtime-base', text)
           assert count == 1
-          anchor = 'WORKDIR /opt/antennarr'
-          assert text.count(anchor) == 1
-          # Remove old exact-version constraints from the package world before
-          # asking apk to resolve supported upgrades from its signed repository.
-          upgrade = 'RUN sed -i "s/=.*$//" /etc/apk/world && apk upgrade --no-cache --available && ffmpeg -version && ffprobe -version && setpriv --version\n'
-          Path('Dockerfile.latest-ci').write_text(text.replace(anchor, upgrade + anchor))
+          start = text.index('RUN --network=none')
+          end = text.index('WORKDIR /opt/antennarr', start)
+          upgrade = (
+              'RUN apk upgrade --no-cache && '
+              'apk add --no-cache ffmpeg-9.1 glibc-2.44-iconv-common setpriv shadow tini && '
+              'ffmpeg -version && ffprobe -version && setpriv --version\n'
+          )
+          Path('Dockerfile.latest-ci').write_text(text[:start] + upgrade + text[end:])
           PY
           docker build --pull --no-cache -f Dockerfile.latest-ci -t antennarr:latest-ci .
           docker run --rm --entrypoint apk antennarr:latest-ci info -v | sort | tee "$RUNNER_TEMP/latest-inputs/runtime-packages.txt"

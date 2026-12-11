@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify upgrades from stable 1.1 releases and earlier 1.2 previews on disposable data copies."""
 from pathlib import Path
+from contextlib import closing
 import argparse
 import importlib.util
 import json
@@ -44,7 +45,8 @@ def exercise(root, old, new, schema=11):
         check_saved(app.snapshot(), expected)
         app.request("/api/settings", {"roster_target": 18})
     db = live / "database" / "antennarr.db"
-    with sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
+    # The migration commit can still be in the WAL after the process exits.
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         compat.check(conn.execute("pragma user_version").fetchone()[0], schema, "migrated schema")
     with subprocess.Popen([old], env=app.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         try:
