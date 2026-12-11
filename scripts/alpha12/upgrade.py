@@ -45,8 +45,8 @@ def exercise(root, old, new, schema=11):
         check_saved(app.snapshot(), expected)
         app.request("/api/settings", {"roster_target": 18})
     db = live / "database" / "antennarr.db"
-    # The migration commit can still be in the WAL after the process exits.
-    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+    # Let SQLite recover WAL state on this disposable copy after shutdown.
+    with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as conn:
         compat.check(conn.execute("pragma user_version").fetchone()[0], schema, "migrated schema")
     with subprocess.Popen([old], env=app.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         try:
