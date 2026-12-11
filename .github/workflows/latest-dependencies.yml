@@ -54,9 +54,10 @@ jobs:
           assert count == 1
           start = text.index('RUN --network=none')
           end = text.index('WORKDIR /opt/antennarr', start)
+          packages = ' '.join(line.split()[0] for line in Path('packaging/runtime/updates.lock').read_text().splitlines() if line and not line.startswith('#'))
           upgrade = (
               'RUN apk upgrade --no-cache && '
-              'apk add --no-cache ffmpeg-9.1 glibc-2.44-iconv-common setpriv shadow tini && '
+              f'apk add --no-cache {packages} && '
               'ffmpeg -version && ffprobe -version && setpriv --version\n'
           )
           Path('Dockerfile.latest-ci').write_text(text[:start] + upgrade + text[end:])
