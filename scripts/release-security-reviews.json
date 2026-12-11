@@ -2884,5 +2884,22 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.3.0-beta.3": {
+    "reviewed_on": "2026-12-11",
+    "decision": "The maintainer approved publication of v1.3.0-beta.3 only if both final Docker scans (AMD64 and ARM64) contain exactly the single unfixed Low finding previously reviewed for beta.2.",
+    "references": [
+      "https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
   }
 }
