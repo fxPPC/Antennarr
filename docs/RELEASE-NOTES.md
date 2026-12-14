@@ -1,3 +1,11 @@
+# v1.3.0-beta.4
+
+Autofeed uses schema 2. Install a module with local service notices, or save a feed configuration for future use. Automated provider feeds require authenticated provider connections and remain disabled in this beta. Earlier schema 1 modules appear as uninstalled. [Autofeed specification](AUTOFEED.md)
+
+The Linux containers use refreshed Go 1.27.5 and Wolfi base images, with glibc 2.44-r35 and the OpenSSL legacy provider 4.1.1-r1. The Go module updates for `x/sys` and `x/text` are included.
+
+Catalogue schema remains 12. Save a backup before upgrading, especially before moving from stable v1.2.3. Download the universal Windows or macOS installer, the standalone Linux archive, or the Docker image for AMD64 or ARM64. [Installation and recovery](INSTALL.md)
+
 # v1.3.0-beta.3
 
 - Autofeed accepts optional declarative JSON modules that describe provider notices. No module is installed by default. [Autofeed setup](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.3/docs/AUTOFEED.md)
