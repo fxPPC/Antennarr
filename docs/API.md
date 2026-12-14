@@ -103,7 +103,7 @@ External tools can send an `Idempotency-Key` header of up to 200 printable ASCII
 
 ### Autofeed
 
-See [the JSON module specification](AUTOFEED.md). Authenticated GET /api/autofeed returns the installed module and enabled flag. POST /api/autofeed accepts an action: install (with module), enable (with enabled boolean), or remove. The standard mutation header is required. Installation accepts schema 2 modules and starts them disabled. Only notice-only modules can be enabled. Provider feed activation requires authenticated provider connections and a scoped importer handoff.
+See [the JSON module specification](AUTOFEED.md). Authenticated GET /api/autofeed returns the installed module and enabled flag. POST /api/autofeed accepts install, enable, remove, bind, unbind, and retry actions. The standard mutation header is required. Installation accepts schema 2 modules and starts them disabled. Feed activation requires an approved, authenticated provider connection. The API returns feed status and import counts while keeping connection tokens private.
 
 
 ### Import MAC-based accounts

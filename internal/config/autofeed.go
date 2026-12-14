@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // AutofeedModule is declarative provider information. It cannot execute code,
@@ -57,8 +58,55 @@ type AutofeedNotice struct {
 }
 
 type AutofeedModuleState struct {
-	Module  *AutofeedModule `json:"module"`
-	Enabled bool            `json:"enabled"`
+	Module     *AutofeedModule     `json:"module"`
+	Enabled    bool                `json:"enabled"`
+	Connection *AutofeedConnection `json:"connection,omitempty"`
+	FeedState  *AutofeedRuntime    `json:"feed_state,omitempty"`
+}
+
+// The connection and scheduler data are private on-disk state. The admin API
+// returns a separate status view and never serialises this structure.
+type AutofeedConnection struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Origin   string `json:"origin"`
+	Token    string `json:"token"`
+	Approved bool   `json:"approved"`
+}
+
+type AutofeedList struct {
+	ID        string    `json:"id"`
+	Revision  int       `json:"revision"`
+	URL       string    `json:"url"`
+	Encoding  string    `json:"url_encoding,omitempty"`
+	Published time.Time `json:"published_at"`
+}
+
+type AutofeedRevision struct {
+	Revision int    `json:"revision"`
+	Digest   string `json:"digest"`
+}
+
+type AutofeedAttempt struct {
+	List AutofeedList `json:"list"`
+	Key  string       `json:"key"`
+}
+
+type AutofeedRuntime struct {
+	Index          []AutofeedList              `json:"index"`
+	ETag           string                      `json:"etag,omitempty"`
+	Refreshed      time.Time                   `json:"refreshed"`
+	Next           time.Time                   `json:"next"`
+	Queue          *int                        `json:"queue"`
+	Reason         string                      `json:"reason,omitempty"`
+	AuthPaused     bool                        `json:"auth_paused,omitempty"`
+	Failures       int                         `json:"failures,omitempty"`
+	LatestID       string                      `json:"latest_list_id,omitempty"`
+	LatestRevision int                         `json:"latest_revision,omitempty"`
+	JobID          int64                       `json:"job_id,omitempty"`
+	Seen           map[string]AutofeedRevision `json:"seen,omitempty"`
+	Completed      map[string]int              `json:"completed,omitempty"`
+	Pending        *AutofeedAttempt            `json:"pending,omitempty"`
 }
 
 // Use a different filename so legacy settings are never automatically loaded.
@@ -95,8 +143,9 @@ func (s AutofeedModuleState) Validate() error {
 		}
 		return nil
 	}
-	if s.Enabled && s.Module.Feed != nil {
-		return errors.New("Provider feeds cannot be enabled until authenticated provider connections are supported")
+	if s.Enabled && s.Module.Feed != nil &&
+		(s.Connection == nil || !s.Connection.Approved || s.Connection.Token == "") {
+		return errors.New("Approve an authenticated provider connection before enabling this feed")
 	}
 	return s.Module.Validate()
 }

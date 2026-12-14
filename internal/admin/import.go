@@ -319,6 +319,10 @@ func (a *API) importHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) importListPortals(ctx context.Context, accounts []ingest.PortalAccount, counts *catalog.ImportCounts) (int, []string, error) {
+	return a.importScopedListPortals(ctx, accounts, counts, "", nil)
+}
+
+func (a *API) importScopedListPortals(ctx context.Context, accounts []ingest.PortalAccount, counts *catalog.ImportCounts, provenance string, persist func() (func(), bool)) (int, []string, error) {
 	processed := 0
 	warn := map[string]int{}
 	for i, cfg := range accounts {
@@ -343,16 +347,37 @@ func (a *API) importListPortals(ctx context.Context, accounts []ingest.PortalAcc
 			needsPlaylist = needsPlaylist && saved.NeedsPlaylist()
 		}
 		if needsPlaylist {
-			if id == 0 {
-				if err := a.Store.RememberPortal(cfg); err != nil {
+			if id == 0 || provenance != "" {
+				if persist == nil {
+					err = a.Store.RememberPortalFrom(cfg, provenance)
+				} else {
+					unlock, ok := persist()
+					if !ok {
+						return processed, nil, context.Canceled
+					}
+					err = a.Store.RememberPortalFrom(cfg, provenance)
+					unlock()
+				}
+				if err != nil {
 					return processed, nil, err
 				}
 			}
 			warn["Supply an operator playlist URL or subscriber REST credentials in the list to load channels."]++
 		} else if !cfg.NeedsPlaylist() {
-			if _, problem := a.savePortal(ctx, id, cfg); problem != nil {
+			if _, problem := a.saveScopedPortal(ctx, id, cfg, provenance, persist); problem != nil {
 				warn[problem.message]++
 				continue
+			}
+		}
+		if !needsPlaylist && cfg.NeedsPlaylist() && provenance != "" {
+			unlock, ok := persist()
+			if !ok {
+				return processed, nil, context.Canceled
+			}
+			err = a.Store.RememberPortalFrom(cfg, provenance)
+			unlock()
+			if err != nil {
+				return processed, nil, err
 			}
 		}
 		processed++

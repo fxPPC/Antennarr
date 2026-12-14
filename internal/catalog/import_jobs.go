@@ -125,6 +125,12 @@ func (s *Store) FindImportReplay(key, payload string) (ImportJob, bool, error) {
 	return j, true, nil
 }
 
+// ImportJobForKey reconciles an internal scheduler attempt after restart.
+func (s *Store) ImportJobForKey(key string) (ImportJob, error) {
+	j, _, err := readImportJob(s.DB.QueryRow(importJobSelect+" WHERE r.key_hash=?", s.importHash("import-key", key)))
+	return j, err
+}
+
 func (s *Store) CreateImportJob(origin, state, key, payload string) (ImportJob, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {

@@ -113,6 +113,10 @@ type portalFailure struct {
 }
 
 func (a *API) savePortal(parent context.Context, id int64, cfg ingest.PortalAccount) (portalResult, *portalFailure) {
+	return a.saveScopedPortal(parent, id, cfg, "", nil)
+}
+
+func (a *API) saveScopedPortal(parent context.Context, id int64, cfg ingest.PortalAccount, provenance string, persist func() (func(), bool)) (portalResult, *portalFailure) {
 	if cfg.NeedsPlaylist() {
 		return portalResult{}, &portalFailure{400, "Supply a subscriber playlist or REST credentials in the source list."}
 	}
@@ -136,7 +140,14 @@ func (a *API) savePortal(parent context.Context, id int64, cfg ingest.PortalAcco
 	if err != nil {
 		return portalResult{}, &portalFailure{502, err.Error()}
 	}
-	id, err = a.Store.SavePortalCatalogue(cfg, channels)
+	if persist != nil {
+		unlock, ok := persist()
+		if !ok {
+			return portalResult{}, &portalFailure{409, "Provider import interrupted"}
+		}
+		defer unlock()
+	}
+	id, err = a.Store.SavePortalCatalogueFrom(cfg, channels, provenance)
 	if err != nil {
 		return portalResult{}, &portalFailure{500, "Could not save portal catalogue"}
 	}

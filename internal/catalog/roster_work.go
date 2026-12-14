@@ -88,6 +88,16 @@ func (s *Store) QueuedAccountCount() (int, error) {
 	return count, err
 }
 
+// QueuedAutofeedAccounts scopes the low-water mark to accounts imported
+// through one approved connection.
+func (s *Store) QueuedAutofeedAccounts(provenance string) (int, error) {
+	var count int
+	err := s.DB.QueryRow(`SELECT count(*) FROM provenance p JOIN accounts a ON a.id=p.account_id
+		WHERE p.fingerprint=? AND a.state NOT IN ('inactive','retired','manually_blocked')
+		AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id)`, fingerprint(provenance)).Scan(&count)
+	return count, err
+}
+
 // Queue totals are for the Input page, not the serial worker's hot path.
 func (s *Store) RosterSummary() (RosterSummary, error) {
 	out, e := s.RosterState()

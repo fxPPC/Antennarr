@@ -50,9 +50,16 @@ func (r Resolver) ResolveLists(ctx context.Context, input string) (ImportReport,
 	if invalid {
 		return ImportReport{}, ImportProblem("enter list URLs or Base64-encoded URLs, one per line")
 	}
-	return r.resolve(ctx, input)
+	return r.resolve(ctx, input, false)
 }
-func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, error) {
+
+// ResolveProviderList retrieves the exact authorised revision URL. A provider
+// list cannot delegate retrieval to other list URLs.
+func (r Resolver) ResolveProviderList(ctx context.Context, input string) (ImportReport, error) {
+	return r.resolve(ctx, input, true)
+}
+
+func (r Resolver) resolve(ctx context.Context, input string, exact bool) (ImportReport, error) {
 	report := ImportReport{Warnings: []string{}}
 	seenPages := map[string]bool{}
 	seenEntries := map[string]bool{}
@@ -122,7 +129,9 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 		}
 		var rows []Entry
 		var err error
-		if depth == 0 {
+		if depth == 0 && exact {
+			rows = []Entry{{URL: input}}
+		} else if depth == 0 {
 			rows = nil
 			err = nil
 			for _, raw := range urlToken.FindAllString(DecodeLines(text), -1) {
@@ -158,9 +167,16 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 				}
 				continue
 			}
+			if exact && depth > 0 {
+				report.FailedItems++
+				continue
+			}
 			// Recover the fragment from the original supplied text, before Canonical strips it.
 			raw := entry.URL
 			for _, token := range urlToken.FindAllString(DecodeLines(text), -1) {
+				if exact {
+					break
+				}
 				token = strings.TrimRight(token, ")],;")
 				base, _ := Canonical(token)
 				if base == entry.URL {
@@ -194,9 +210,11 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			fragment := u.Fragment
 			u.Fragment = ""
 			u.RawFragment = ""
-			paste := strings.EqualFold(u.Hostname(), "paste.sh")
+			paste := !exact && strings.EqualFold(u.Hostname(), "paste.sh")
 			id := strings.Trim(u.Path, "/")
-			rawPage(u)
+			if !exact {
+				rawPage(u)
+			}
 			if paste {
 				if strings.Contains(id, "/") || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`).MatchString(id) {
 					return ImportProblem("invalid paste.sh link")

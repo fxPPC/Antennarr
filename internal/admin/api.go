@@ -72,6 +72,8 @@ type API struct {
 	Monitor                 func(context.Context) (monitor.Snapshot, error)
 	WithIdle                func(func() error) error
 	settingsMu              sync.Mutex
+	autofeedGeneration      uint64
+	autofeedCancel          context.CancelFunc
 	WithChecksPaused        func(func() error) error
 	WithProtectedAccounts   func(func([]int64) error) error
 	DataRoot, BaseURL       string

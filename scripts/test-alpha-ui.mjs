@@ -570,6 +570,14 @@ async function runReal(admin) {
     await feed.getByRole('heading',{name:indexModule.name}).waitFor();
     assert.equal(await enabled.isDisabled(), true);
     assert.equal(await enabled.isChecked(), false);
+    assert.equal(await feed.getByLabel('Approved HTTPS origin').inputValue(),'https://inventory.example.com');
+    await feed.getByLabel('Provider connection',{exact:true}).fill('Browser fixture');
+    await feed.getByLabel('Provider access token',{exact:true}).fill('test-token-not-for-network-use');
+    await feed.getByRole('button',{name:'Approve provider connection'}).click();
+    await feed.getByRole('button',{name:'Remove provider connection'}).waitFor();
+    assert.equal(await enabled.isEnabled(), true);
+    assert.equal(await enabled.isChecked(), false);
+    assert.equal(await feed.getByLabel('Provider access token',{exact:true}).inputValue(),'');
     await feed.getByRole('button',{name:'Uninstall module'}).click();
     await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
     assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);

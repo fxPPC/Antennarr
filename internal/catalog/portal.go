@@ -30,6 +30,10 @@ func (s *Store) PortalAccountID(a ingest.PortalAccount) (int64, error) {
 // A bare registered device stays pending until its subscriber export arrives.
 // Re-importing it cannot replace an existing account's working configuration.
 func (s *Store) RememberPortal(a ingest.PortalAccount) error {
+	return s.RememberPortalFrom(a, "")
+}
+
+func (s *Store) RememberPortalFrom(a ingest.PortalAccount, provenance string) error {
 	if err := a.NormaliseListRecord(); err != nil {
 		return err
 	}
@@ -60,6 +64,9 @@ func (s *Store) RememberPortal(a ingest.PortalAccount) error {
 		return err
 	}
 	if _, err = reviveCapacityRetirement(tx, id, time.Now()); err != nil {
+		return err
+	}
+	if err = recordAutofeedProvenance(tx, id, provenance); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -96,6 +103,10 @@ func portalStationKey(c ingest.PortalChannel) string {
 // An entire authorised catalogue is replaced in one transaction. Published
 // candidate identifiers survive refreshes and rotating signed media links.
 func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.PortalChannel) (int64, error) {
+	return s.SavePortalCatalogueFrom(a, channels, "")
+}
+
+func (s *Store) SavePortalCatalogueFrom(a ingest.PortalAccount, channels []ingest.PortalChannel, provenance string) (int64, error) {
 	if err := a.Normalise(); err != nil {
 		return 0, err
 	}
@@ -176,7 +187,19 @@ func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.Po
 	if _, err = tx.Exec("DROP TABLE portal_imported_streams"); err != nil {
 		return 0, err
 	}
+	if err = recordAutofeedProvenance(tx, id, provenance); err != nil {
+		return 0, err
+	}
 	return id, tx.Commit()
+}
+
+func recordAutofeedProvenance(tx *sql.Tx, id int64, label string) error {
+	if label == "" {
+		return nil
+	}
+	_, err := tx.Exec(`INSERT INTO provenance VALUES(?,?,?,unixepoch(),unixepoch())
+		ON CONFLICT(account_id,fingerprint) DO UPDATE SET last_seen=excluded.last_seen`, id, fingerprint(label), label)
+	return err
 }
 
 // Resolution runs after the caller has reserved the account's connection.
