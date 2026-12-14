@@ -20,7 +20,7 @@ export async function api(path, method = 'GET', body) {
   let payload = body;
   if (body && !(body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
-    payload = JSON.stringify(body)
+    payload = body instanceof Blob ? body : JSON.stringify(body)
   }
   let r;
   try {

@@ -349,7 +349,7 @@ async function run(viewport) {
   const feed = page.locator('#autofeed');
   await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
   assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);
-  const demo = {schema_version:1,name:'Example service notices',provider:'Example',version:'1.0',notices:[{title:'Maintenance',message:'Synthetic notice'}]};
+  const demo = {schema_version:2,name:'Example service notices',provider:'Example',version:'1.0',notices:[{title:'Maintenance',message:'Synthetic notice'}]};
   await feed.locator('#autofeed-file').setInputFiles({name:'demo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo))});
   await feed.getByRole('heading',{name:demo.name}).waitFor();
   const enabled = feed.getByLabel('Enable Autofeed',{exact:true});
@@ -548,13 +548,27 @@ async function runReal(admin) {
     const feed = page.locator('#autofeed');
     await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
     assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);
-    const demo = {schema_version:1,name:'Example notices',provider:'Example',version:'1.0',notices:[{title:'Maintenance',message:'Synthetic service update'}]};
+    const demo = {schema_version:2,name:'Example notices',provider:'Example',version:'1.0',notices:[{title:'Maintenance',message:'Synthetic service update'}]};
     await feed.locator('#autofeed-file').setInputFiles({name:'demo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo))});
     await feed.getByRole('heading',{name:demo.name}).waitFor();
     const enabled = feed.getByLabel('Enable Autofeed',{exact:true});
     assert.equal(await enabled.isChecked(), false);
     await enabled.check();
     await feed.getByText('Synthetic service update',{exact:true}).waitFor();
+    await feed.locator('#autofeed-file').setInputFiles({
+      name:'duplicate.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify(demo).replace('"name":','"name":"Duplicate","name":'))
+    });
+    await feed.getByText('Invalid Autofeed request or duplicate property',{exact:true}).waitFor();
+    assert.equal(await enabled.isChecked(), true);
+    const indexModule = {
+      ...demo,name:'Example provider feed',
+      feed:{url:'https://inventory.example.com/index.json',format:'antennarr-account-list-index-v1',refill_threshold:100}
+    };
+    await feed.locator('#autofeed-file').setInputFiles({name:'feed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(indexModule))});
+    await feed.getByRole('heading',{name:indexModule.name}).waitFor();
+    assert.equal(await enabled.isDisabled(), true);
+    assert.equal(await enabled.isChecked(), false);
     await feed.getByRole('button',{name:'Uninstall module'}).click();
     await feed.getByRole('button',{name:'Upload Autofeed Module'}).waitFor();
     assert.equal(await feed.locator('#autofeed-installed').isVisible(), false);

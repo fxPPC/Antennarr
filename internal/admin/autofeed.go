@@ -2,7 +2,13 @@ package admin
 
 import (
 	"antennarr/internal/config"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 )
 
 type moduleUpdate struct {
@@ -25,6 +31,12 @@ func (a *API) autofeedStatus(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) saveAutofeed(w http.ResponseWriter, r *http.Request) {
 	var update moduleUpdate
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<10))
+	if err != nil || !utf8.Valid(body) || checkModuleJSON(json.NewDecoder(bytes.NewReader(body)), 0) != nil {
+		failure(w, http.StatusBadRequest, "Invalid Autofeed request or duplicate property")
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	if !decode(w, r, &update) {
 		return
 	}
@@ -69,4 +81,44 @@ func (a *API) saveAutofeed(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	response(w, state)
+}
+
+// checkModuleJSON checks property uniqueness before the typed decoder checks
+// field names and types. Eight levels is more than the module document needs.
+func checkModuleJSON(d *json.Decoder, depth int) error {
+	if depth > 8 {
+		return errors.New("Autofeed JSON is too deeply nested")
+	}
+	token, err := d.Token()
+	if err != nil {
+		return err
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := make(map[string]bool)
+		for d.More() {
+			key, err := d.Token()
+			if err != nil {
+				return err
+			}
+			name := strings.ToUpper(key.(string))
+			if seen[name] {
+				return errors.New("Duplicate Autofeed JSON property")
+			}
+			seen[name] = true
+			if err := checkModuleJSON(d, depth+1); err != nil {
+				return err
+			}
+		}
+	case json.Delim('['):
+		for d.More() {
+			if err := checkModuleJSON(d, depth+1); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = d.Token()
+	return err
 }

@@ -17,6 +17,8 @@ function render(view) {
   $('#autofeed-installed').hidden = !module;
   $('#autofeed-upload').textContent = module ? 'Replace Autofeed Module' : 'Upload Autofeed Module';
   $('#autofeed-enabled').checked = !!view.enabled;
+  $('#autofeed-enabled').disabled = busy || !!module?.feed;
+  $('#autofeed-feed-pending').hidden = !module?.feed;
   $('#autofeed-name').textContent = module?.name || '';
   $('#autofeed-provider').textContent = module ? module.provider + ' · ' + module.version : '';
   const notices = $('#autofeed-notices');
@@ -30,7 +32,8 @@ function render(view) {
 
 function lock(value) {
   busy = value;
-  for (const id of ['autofeed-upload','autofeed-enabled','autofeed-remove']) $('#' + id).disabled = value;
+  $('#autofeed-enabled').disabled = busy || !!state.module?.feed;
+  for (const id of ['autofeed-upload','autofeed-remove']) $('#' + id).disabled = value;
 }
 
 async function mutate(action) {
@@ -61,8 +64,9 @@ export async function init() {
       return;
     }
     try {
-      const module = JSON.parse(await selected.text());
-      await mutate({action:'install', module});
+      const text = new TextDecoder('utf-8', {fatal:true}).decode(await selected.arrayBuffer());
+      JSON.parse(text);
+      await mutate(new Blob(['{"action":"install","module":', text, '}']));
     } catch {
       message('Select a valid JSON module file.');
     }
