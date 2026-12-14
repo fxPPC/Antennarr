@@ -2,14 +2,14 @@
 
 Install the current stable 1.2 series. Choose the installer for your operating system from [the latest stable release](https://github.com/fxPPC/Antennarr/releases/latest). The Mac app runs on Apple silicon and Intel, and Windows Setup selects x64 or ARM64 automatically. Both include FFmpeg and FFprobe.
 
-[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-windows-universal-setup.exe)
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.3/antennarr-v1.2.3-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.3/antennarr-v1.2.3-windows-universal-setup.exe)
 
 ## Install and set up
 
 - **Mac.** Open the disk image, drag **Antennarr** to **Applications**, eject the image, and open the app from Applications. Look for its menu bar icon.
 - **Windows.** Run the installer and open **Antennarr** from Start. Its icon appears in the notification area, sometimes under hidden icons.
 
-The Mac app is signed locally and hasn’t been notarised by Apple. The Windows installers are unsigned. Check your download against the SHA-256 checksum for that release. [1.2.2 checksums](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/SHA256SUMS)
+The Mac app is signed locally and hasn’t been notarised by Apple. The Windows installers are unsigned. Check your download against the SHA-256 checksum for that release. [1.2.3 checksums](https://github.com/fxPPC/Antennarr/releases/download/v1.2.3/SHA256SUMS)
 
 Sign in to the web interface with `admin/admin` and change the password under **Admin**. Open **Status**, choose a tuner in the setup wizard, import your list, and copy the address into Plex. **Connect to Jellyfin** gives you the M3U playlist and XMLTV guide URLs.
 

@@ -1,9 +1,9 @@
 # Build Antennarr
 
-Build v1.2.2 from the same tag on every machine. Keep output outside the checkout so Docker doesn’t include it in the build.
+Build v1.2.3 from the same tag on every machine. Keep output outside the checkout so Docker doesn’t include it in the build.
 
 ```sh
-git clone --branch v1.2.2 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.3 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.2.2 has the Docker tags `v1.2.2`, `1.2`, and `latest`. The `testing` tag follows published previews. [Release procedure](RELEASING.md)
+The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.2.3 has the Docker tags `v1.2.3`, `1.2`, and `latest`. The `testing` tag follows published previews. [Release procedure](RELEASING.md)
 
 ## Universal macOS disk image
 

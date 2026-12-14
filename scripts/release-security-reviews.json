@@ -2833,5 +2833,23 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.3": {
+    "reviewed_on": "2026-12-08",
+    "decision": "The maintainer approved v1.2.3 only if the final Linux AMD64 and ARM64 scans each contain exactly the single unfixed Low finding below, with no ignored findings, and all other release checks pass. A fix or a change to either scan requires a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/48149808356",
+      "https://osv.dev/vulnerability/CGA-96vr-fj4q-wmvj",
+      "https://osv.dev/vulnerability/CGA-cfvw-xgpp-hc52"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
   }
 }
