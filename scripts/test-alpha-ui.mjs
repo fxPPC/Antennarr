@@ -560,6 +560,7 @@ async function runReal(admin) {
       buffer:Buffer.from(JSON.stringify(demo).replace('"name":','"name":"Duplicate","name":'))
     });
     await feed.getByText('Invalid Autofeed request or duplicate property',{exact:true}).waitFor();
+    assert.deepEqual(errors.splice(0), ['400 /api/autofeed']);
     assert.equal(await enabled.isChecked(), true);
     const indexModule = {
       ...demo,name:'Example provider feed',
