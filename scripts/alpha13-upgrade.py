@@ -65,7 +65,7 @@ def web_snapshot(app, profile):
 
 def read_schema(data):
     db_path = data / "database" / "antennarr.db"
-    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=rw", uri=True)) as db:
         return db.execute("PRAGMA user_version").fetchone()[0]
 
 

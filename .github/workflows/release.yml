@@ -75,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Cache signed package index and security updates
+      - name: Cache signed runtime packages and index
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -182,7 +182,6 @@ jobs:
         run: |
           mkdir -p release
           cp "$RUNNER_TEMP/jellyfin-acceptance.json" "release/jellyfin-$ARCH.json"
-          go run ./packaging/runtime -arch "$ARCH" -out "release/wolfi-runtime-linux-$ARCH.tar.gz"
           tar -czf "release/wolfi-updates-linux-$ARCH.tar.gz" -C packaging/runtime wolfi-updates
           mv /tmp/candidate.tar "release/image-$ARCH.tar"
           mv "/tmp/sbom-$ARCH.spdx.json" release/
@@ -288,7 +287,7 @@ jobs:
           if [[ "$VERSION" == v1.3.* ]]; then
             for arch in amd64 arm64; do test -s "antennarr-$VERSION-linux-$arch.tar.gz"; done
           fi
-          sha256sum antennarr-*-source.tar.gz antennarr-*-linux-*.tar.gz wolfi-runtime-linux-*.tar.gz wolfi-updates-linux-*.tar.gz antennarr-*.dmg antennarr-*-setup.exe sbom-*.spdx.json vulnerabilities-*.json jellyfin-*.json IMAGE-DIGEST.txt > SHA256SUMS
+          sha256sum antennarr-*-source.tar.gz antennarr-*-linux-*.tar.gz wolfi-updates-linux-*.tar.gz antennarr-*.dmg antennarr-*-setup.exe sbom-*.spdx.json vulnerabilities-*.json jellyfin-*.json IMAGE-DIGEST.txt > SHA256SUMS
         id: publication
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -309,7 +308,7 @@ jobs:
           gh release create "$VERSION" --target "$GITHUB_SHA" --draft --title "Antennarr $VERSION" \
             "${flags[@]}" \
             --notes-file /tmp/release-notes.md \
-            release/antennarr-*-source.tar.gz release/antennarr-*-linux-*.tar.gz release/wolfi-runtime-linux-*.tar.gz release/wolfi-updates-linux-*.tar.gz release/antennarr-*.dmg release/antennarr-*-setup.exe release/sbom-*.spdx.json release/vulnerabilities-*.json release/jellyfin-*.json release/SHA256SUMS release/IMAGE-DIGEST.txt
+            release/antennarr-*-source.tar.gz release/antennarr-*-linux-*.tar.gz release/wolfi-updates-linux-*.tar.gz release/antennarr-*.dmg release/antennarr-*-setup.exe release/sbom-*.spdx.json release/vulnerabilities-*.json release/jellyfin-*.json release/SHA256SUMS release/IMAGE-DIGEST.txt
           # Attach every asset before publishing an immutable release.
           gh release edit "$VERSION" --draft=false --latest="$PROMOTE_LATEST"
           cat release/IMAGE-DIGEST.txt >> "$GITHUB_STEP_SUMMARY"
