@@ -271,7 +271,11 @@ func programmeOrder(a, b Programme) bool {
 	return a.Episode < b.Episode
 }
 
-// Count each listings origin once per broadcast. An origin with conflicting votes abstains.
+// Votes are evaluated per broadcast. Multiple stations/qualities on an origin
+// contribute at most one vote, and an internally divided origin abstains.
+func resolve(candidates []Candidate, old []Programme, pin string, now int64) ([]Programme, bool) {
+	return resolveContext(context.Background(), candidates, old, pin, now)
+}
 func resolveContext(ctx context.Context, candidates []Candidate, old []Programme, pin string, now int64) ([]Programme, bool) {
 	var proposed []proposal
 	var disputed []int64

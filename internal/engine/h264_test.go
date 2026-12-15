@@ -73,7 +73,7 @@ func TestH264HandoffPrefersIDROverOpenGOP(t *testing.T) {
 	}
 	buffer(to)
 	var output bytes.Buffer
-	mux, err := new(media.MuxTimeline).Remux(ctx, "ffmpeg", func(b []byte) { output.Write(b) }, 0)
+	mux, err := media.Remux(ctx, "ffmpeg", func(b []byte) { output.Write(b) })
 	if err != nil {
 		t.Fatal(err)
 	}

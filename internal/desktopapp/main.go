@@ -6,7 +6,6 @@ package desktopapp
 import (
 	"antennarr/internal/config"
 	"antennarr/internal/desktopstats"
-	"antennarr/internal/media"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,6 +56,14 @@ func (s *session) update(status int, detail string) {
 	defer s.mu.Unlock()
 	s.state, s.detail = status, detail
 }
+func defaultEnv(name, value string) string {
+	if existing := os.Getenv(name); existing != "" {
+		return existing
+	}
+	os.Setenv(name, value)
+	return value
+}
+
 func privateAddress(listen string) (string, error) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -74,25 +81,23 @@ func (s *session) start(headless bool, serve Server) error {
 		return err
 	}
 	dir := filepath.Dir(self)
-	mediaDir := filepath.Join(dir, "media", "bin")
+	media := filepath.Join(dir, "media", "bin")
 	ext := ".exe"
 	if runtime.GOOS == "darwin" {
-		mediaDir = filepath.Join(dir, "..", "Resources", "media", "bin")
+		media = filepath.Join(dir, "..", "Resources", "media", "bin")
 		ext = ""
 	}
 	// Give the packaged DLLs and tools precedence over unrelated installations.
-	if err := os.Setenv("PATH", mediaDir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+	if err := os.Setenv("PATH", media+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		return err
 	}
-	configured := os.Getenv("ANTENNARR_FFMPEG")
-	if configured == "" {
-		configured = filepath.Join(mediaDir, "ffmpeg"+ext)
-	}
-	ffmpeg, err := media.ResolveFFmpeg(configured)
+	ffmpeg := defaultEnv("ANTENNARR_FFMPEG", filepath.Join(media, "ffmpeg"+ext))
+	ffmpeg, err = exec.LookPath(ffmpeg)
 	if err != nil {
-		return fmt.Errorf("Check the media tools in the Antennarr download or correct ANTENNARR_FFMPEG: %w", err)
+		return fmt.Errorf("FFmpeg could not be found. Extract the complete Antennarr download or correct ANTENNARR_FFMPEG: %w", err)
 	}
-	for _, tool := range []string{ffmpeg, media.ProbeBinary(ffmpeg)} {
+	probe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe"+ext)
+	for _, tool := range []string{ffmpeg, probe} {
 		// First launch can involve macOS code verification or Rosetta translation.
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		cmd := exec.CommandContext(ctx, tool, "-version")

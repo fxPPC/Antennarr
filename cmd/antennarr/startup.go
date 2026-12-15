@@ -6,18 +6,33 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
+// A deployment may select its installed FFmpeg directory. Only the named media
+// binaries from that directory are executable through this setting.
+var mediaToolPath = regexp.MustCompile(`(?i)^(?:[^[:cntrl:]]*[/\\])?ffmpeg(?:\.exe)?$`)
+
 func ffmpegBinary() (string, error) {
 	configured := os.Getenv("ANTENNARR_FFMPEG")
-	if configured == "" && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") {
+	if configured != "" {
+		name := filepath.Base(configured)
+		if len(configured) > 4096 || !mediaToolPath.MatchString(configured) ||
+			(!strings.EqualFold(name, "ffmpeg") && !strings.EqualFold(name, "ffmpeg.exe")) ||
+			(!filepath.IsAbs(configured) && configured != name) {
+			return "", errors.New("FFmpeg unavailable: use the full path to the FFmpeg executable")
+		}
+	} else if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		self, err := os.Executable()
 		if err != nil {
 			return "", err
@@ -26,11 +41,22 @@ func ffmpegBinary() (string, error) {
 		if _, err := os.Stat(filepath.Dir(configured)); os.IsNotExist(err) {
 			configured = "ffmpeg"
 		}
-	} else if configured == "" {
+	} else {
 		// Containers use the packaged tools on PATH when no override is set.
 		return "ffmpeg", nil
 	}
-	return media.ResolveFFmpeg(configured)
+	binary, err := exec.LookPath(configured)
+	if err != nil {
+		return "", fmt.Errorf("FFmpeg unavailable: %w", err)
+	}
+	binary, err = filepath.Abs(binary)
+	if err != nil {
+		return "", err
+	}
+	if _, err := exec.LookPath(media.ProbeBinary(binary)); err != nil {
+		return "", fmt.Errorf("FFprobe unavailable beside FFmpeg: %w", err)
+	}
+	return binary, nil
 }
 
 func bundledFFmpeg(server string) string {

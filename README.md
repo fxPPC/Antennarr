@@ -8,9 +8,9 @@ Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city
 
 Use 1.2 for new installations. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
 
-[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.3/antennarr-v1.2.3-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.3/antennarr-v1.2.3-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.2.2/antennarr-v1.2.2-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
 
-On Linux amd64 or ARM64, use `1.2` to follow the stable 1.2 series, `v1.2.3` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.3)
+On Linux amd64 or ARM64, use `1.2` to follow the stable 1.2 series, `v1.2.2` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.2)
 
 ```sh
 docker pull antennarr/antennarr:1.2
@@ -26,7 +26,7 @@ docker pull antennarr/antennarr:1.2
 
 The beta adds a redesigned web interface, an import API for account-list URLs, independent rules for full accounts, and live thumbnails from the existing playback stream. It is available for Docker, Mac, and Windows.
 
-Use a separate data directory and ports while you try it, or make a full backup before upgrading. [Beta release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.3) · [Where to find things in the new interface](docs/UI-1.3.md)
+Use a separate data directory and ports while you try it, or make a full backup before upgrading. [Beta release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0-beta.2) · [Where to find things in the new interface](docs/UI-1.3.md)
 
 ## How playback works
 

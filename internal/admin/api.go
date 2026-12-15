@@ -2,6 +2,7 @@ package admin
 
 import (
 	"antennarr/internal/activity"
+	"antennarr/internal/autofeed"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
 	"antennarr/internal/monitor"
@@ -57,6 +58,7 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
+	Autofeed                *autofeed.Service
 	GuideAdmin              http.HandlerFunc
 	GuidePreferencesChanged func()
 	PortalWork              *PortalWork

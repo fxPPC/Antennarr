@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepare an offline Wolfi repository containing the pinned runtime packages.
+# Prepare an offline Wolfi repository containing only the pinned package updates.
 set -eu
 case "${1:?expected amd64 or arm64}" in
     amd64) arch=x86_64 ;;

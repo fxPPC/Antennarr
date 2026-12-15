@@ -20,7 +20,6 @@ import (
 
 const MaxArchive = 1 << 30
 const MaxExpanded = 2 << 30
-const maxBackupFiles = 10_000 // Excludes manifest.json.
 
 var dirs = []string{"config", "database", "secrets", "sources", "logs"}
 
@@ -31,17 +30,13 @@ type Manifest struct {
 	Files    map[string]string `json:"files"`
 }
 
-func databaseSidecar(name string) bool {
-	return name == "database/antennarr.db-wal" || name == "database/antennarr.db-shm"
-}
-
 func allowed(name string) bool {
 	if strings.Contains(name, "\\") || strings.Contains(name, "\x00") || filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name {
 		return false
 	}
 	for _, d := range dirs {
 		if strings.HasPrefix(name, d+"/") {
-			return !databaseSidecar(name)
+			return name != "database/antennarr.db-wal" && name != "database/antennarr.db-shm"
 		}
 	}
 	return false
@@ -50,10 +45,10 @@ func allowed(name string) bool {
 // Create stages an immutable copy before compression. An optional callback lets
 // the caller release its administration lock once all input files are captured.
 func Create(root, base string, store *catalog.Store, captured ...func()) (string, error) {
-	return create(root, base, store, MaxExpanded, maxBackupFiles, captured...)
+	return create(root, base, store, MaxExpanded, captured...)
 }
 
-func create(root, base string, store *catalog.Store, maxExpanded int64, maxFiles int, captured ...func()) (string, error) {
+func create(root, base string, store *catalog.Store, maxExpanded int64, captured ...func()) (string, error) {
 	// VACUUM INTO produces a consistent SQLite snapshot while WAL writers continue.
 	snapshot, e := store.Backup()
 	if e != nil {
@@ -66,7 +61,6 @@ func create(root, base string, store *catalog.Store, maxExpanded int64, maxFiles
 	}
 	defer os.RemoveAll(stage)
 	var stagedBytes int64
-	var stagedFiles int
 	for _, d := range dirs {
 		e = filepath.WalkDir(filepath.Join(root, d), func(path string, entry os.DirEntry, err error) error {
 			if os.IsNotExist(err) {
@@ -90,10 +84,6 @@ func create(root, base string, store *catalog.Store, maxExpanded int64, maxFiles
 			}
 			if !allowed(filepath.ToSlash(rel)) {
 				return nil
-			}
-			stagedFiles++
-			if stagedFiles > maxFiles {
-				return errors.New("too many files for a backup")
 			}
 			if filepath.ToSlash(rel) == "database/antennarr.db" {
 				path = filepath.Join(root, "backups", snapshot)
@@ -241,9 +231,6 @@ func Stage(root string, input io.ReaderAt, size int64) (Manifest, error) {
 	if e != nil {
 		return m, errors.New("not an Antennarr ZIP backup")
 	}
-	if len(z.File) > maxBackupFiles+1 {
-		return m, errors.New("too many files for a backup")
-	}
 	temp, e := os.MkdirTemp(root, "restore-upload-")
 	if e != nil {
 		return m, e
@@ -259,7 +246,7 @@ func Stage(root string, input io.ReaderAt, size int64) (Manifest, error) {
 	hashes := map[string]string{}
 	var total int64
 	for _, f := range z.File {
-		if f.Mode()&os.ModeSymlink != 0 || !f.Mode().IsRegular() || (f.Name != "manifest.json" && !allowed(f.Name)) {
+		if len(hashes) > 10000 || f.Mode()&os.ModeSymlink != 0 || !f.Mode().IsRegular() || (f.Name != "manifest.json" && !allowed(f.Name)) {
 			return m, errors.New("unsafe backup entry")
 		}
 		if _, ok := hashes[f.Name]; ok {
@@ -389,7 +376,7 @@ func ApplyPending(root string) error {
 				return errors.New("unsafe staged file")
 			}
 			// SQLite sidecars were checkpointed when validation closed the staged DB.
-			if databaseSidecar(filepath.ToSlash(rel)) {
+			if strings.HasSuffix(rel, "antennarr.db-wal") || strings.HasSuffix(rel, "antennarr.db-shm") {
 				return nil
 			}
 			in, e := os.Open(path)

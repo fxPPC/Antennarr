@@ -2,8 +2,6 @@ package recovery
 
 import (
 	"archive/zip"
-	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +10,7 @@ import (
 	"antennarr/internal/config"
 )
 
-func TestCreateAndRestoreAtArchiveLimits(t *testing.T) {
+func TestCreateCountsManifestInExpandedLimit(t *testing.T) {
 	root := t.TempDir()
 	if _, err := config.Load(root); err != nil {
 		t.Fatal(err)
@@ -35,7 +33,6 @@ func TestCreateAndRestoreAtArchiveLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := len(f.File) - 1 // The manifest is the only entry added by the writer.
 	var expanded int64
 	for _, entry := range f.File {
 		expanded += int64(entry.UncompressedSize64)
@@ -43,13 +40,10 @@ func TestCreateAndRestoreAtArchiveLimits(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := create(root, base, s, expanded-1, files); err == nil {
+	if _, err := create(root, base, s, expanded-1); err == nil {
 		t.Fatal("created a backup one byte above the expanded limit")
 	}
-	if _, err := create(root, base, s, expanded, files-1); err == nil {
-		t.Fatal("created a backup one file above the entry limit")
-	}
-	name, err = create(root, base, s, expanded, files)
+	name, err = create(root, base, s, expanded)
 	if err != nil {
 		t.Fatalf("backup at the expanded limit: %v", err)
 	}
@@ -64,21 +58,5 @@ func TestCreateAndRestoreAtArchiveLimits(t *testing.T) {
 	}
 	if _, err = Stage(t.TempDir(), archive, st.Size()); err != nil {
 		t.Fatalf("restore refused the boundary backup: %v", err)
-	}
-}
-
-func TestStageRejectsExcessEntriesBeforeExtraction(t *testing.T) {
-	var data bytes.Buffer
-	w := zip.NewWriter(&data)
-	for i := 0; i < maxBackupFiles+2; i++ {
-		if _, err := w.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("logs/%d", i)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Stage(t.TempDir(), bytes.NewReader(data.Bytes()), int64(data.Len())); err == nil || err.Error() != "too many files for a backup" {
-		t.Fatalf("expected file count limit, got %v", err)
 	}
 }

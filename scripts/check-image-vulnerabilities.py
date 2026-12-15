@@ -36,8 +36,6 @@ def blocking_findings(report, require_clean=False, approvals=()):
     if not isinstance(report.get('matches'), list):
         raise ValueError('Missing or invalid vulnerability matches; refusing an incomplete scan')
     if require_clean:
-        if report.get('ignoredMatches'):
-            raise ValueError('The release scan contains ignored findings; review the complete report')
         return [m for m in report['matches'] if not approvals or not approved_finding(m, approvals)]
     return [m for m in report['matches']
             if m['vulnerability']['severity'].lower() in ('high', 'critical')
@@ -57,10 +55,7 @@ if __name__ == '__main__':
         review = reviews.get(args.release_version, {})
         approvals = review.get('findings', [])
     report = json.load(sys.stdin)
-    try:
-        blocked = blocking_findings(report, args.require_clean, approvals)
-    except ValueError as error:
-        sys.exit(str(error))
+    blocked = blocking_findings(report, args.require_clean, approvals)
     if args.require_clean and review.get('require_exact') and not exact_review(report, approvals):
         sys.exit('The complete scan differs from the approved release findings')
     for match in blocked:

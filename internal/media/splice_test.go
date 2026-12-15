@@ -113,7 +113,7 @@ func TestRemuxSwitchesWithReorderedPictures(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var output bytes.Buffer
-	mux, e := new(MuxTimeline).Remux(ctx, "ffmpeg", func(data []byte) { output.Write(data) }, 0)
+	mux, e := Remux(ctx, "ffmpeg", func(data []byte) { output.Write(data) })
 	if e != nil {
 		t.Fatal(e)
 	}

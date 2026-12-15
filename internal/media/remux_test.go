@@ -35,7 +35,7 @@ func TestRealMuxStandbyBurst(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	var output atomic.Int64
-	m, e := new(MuxTimeline).Remux(ctx, binary, func(b []byte) { output.Add(int64(len(b))) }, 0)
+	m, e := Remux(ctx, binary, func(b []byte) { output.Add(int64(len(b))) })
 	if e != nil {
 		t.Fatal(e)
 	}

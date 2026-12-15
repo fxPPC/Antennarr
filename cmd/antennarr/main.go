@@ -4,6 +4,7 @@ import (
 	"antennarr/internal/access"
 	"antennarr/internal/activity"
 	"antennarr/internal/admin"
+	"antennarr/internal/autofeed"
 	"antennarr/internal/budget"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
@@ -308,6 +309,8 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		return e
 	}, Store: store, Client: client}, Config: c, Streams: m, BaseURL: base, ReadLogin: login.Current}
+	feed := autofeed.Open(root, autofeedHost{s.Admin})
+	s.Admin.Autofeed = feed
 	fleet := tuner.Fleet{Store: store, Template: &s, Ports: ports}
 	profiles, err := store.Profiles()
 	if err != nil {
@@ -417,6 +420,12 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		checks.Run(ctx)
 	}()
 	defer func() { stop(); <-jobsDone }()
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		feed.Run(ctx)
+	}()
+	defer func() { stop(); <-feedDone }()
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -438,7 +447,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.3.0-beta.3", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.3.0-beta.2", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped
