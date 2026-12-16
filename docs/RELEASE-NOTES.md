@@ -1,3 +1,15 @@
+# v1.3.0
+
+Antennarr 1.3 introduces the redesigned workspace, account-list imports and Redlisten Autofeed, separate account and stream failure rules, and live thumbnails. Guide maintenance can be switched off for individual tuners, and each tuner’s M3U playlist can be downloaded.
+
+This release includes the v1.2.3 backup and restore fixes, FFmpeg and FFprobe validation, and refreshed dependencies. Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. Linux requires FFmpeg and FFprobe on your PATH. The Docker image supports both architectures.
+
+Back up your data and deployment settings before upgrading. Version 1.3 uses database schema 12. To return to 1.2, restore a backup made with the previous release. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.0/docs/INSTALL.md)
+
+```sh
+docker pull antennarr/antennarr:v1.3.0
+```
+
 # v1.3.0-beta.2
 
 - Redlisten Autofeed is available in Sources and in the first-run setup wizard.
