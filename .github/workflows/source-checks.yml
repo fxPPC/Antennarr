@@ -104,7 +104,7 @@ jobs:
             for file in $overlays; do args+=(-f "$file"); done
             docker compose "${args[@]}" config --format json | jq -e '
               .services.antennarr
-              | .image == "antennarr/antennarr:1.2"
+              | .image == "antennarr/antennarr:1.3"
                 and .environment.ANTENNARR_PORT_RANGE == "41000-41006"
                 and (.environment.ANTENNARR_ADMIN_LISTEN // "") == ""
                 and (.environment.ANTENNARR_TUNER_PORTS // "") == ""
