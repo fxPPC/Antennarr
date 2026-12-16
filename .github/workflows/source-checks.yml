@@ -1,11 +1,23 @@
 name: Source and media checks
 on:
   workflow_call:
+    inputs:
+      allow_docs_only:
+        description: Use lightweight checks for eligible documentation and template changes
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  docs:
+    if: inputs.allow_docs_only && (github.event_name == 'pull_request' || github.event_name == 'push')
+    uses: ./.github/workflows/docs-settings.yml
   native:
     name: Native source and media tests
+    needs: docs
+    if: >-
+      ${{ !cancelled() && (needs.docs.result == 'skipped' ||
+      (needs.docs.result == 'success' && needs.docs.outputs.docs_only == 'false')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -147,11 +159,21 @@ jobs:
 
   test:
     name: Source and media tests
-    needs: native
+    needs: [docs, native]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Require both architectures
+      - name: Require the checks for the selected scope
         env:
-          RESULT: ${{ needs.native.result }}
-        run: test "$RESULT" = success
+          DOCS_RESULT: ${{ needs.docs.result }}
+          DOCS_ONLY: ${{ needs.docs.outputs.docs_only }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$DOCS_RESULT" == success && "$DOCS_ONLY" == true ]]; then
+            test "$NATIVE_RESULT" = skipped
+          elif [[ "$DOCS_RESULT" == skipped || ( "$DOCS_RESULT" == success && "$DOCS_ONLY" == false ) ]]; then
+            test "$NATIVE_RESULT" = success
+          else
+            exit 1
+          fi
