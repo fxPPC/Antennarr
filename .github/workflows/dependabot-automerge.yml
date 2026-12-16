@@ -1,32 +1,38 @@
 name: Dependabot auto-merge
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: '43 11 * * 1-5'
+  workflow_dispatch:
 permissions: {}
 concurrency:
-  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  group: dependabot-automerge
   cancel-in-progress: false
 jobs:
   enable:
     if: >-
       github.repository == 'fxPPC/Antennarr' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.user.type == 'Bot' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
     steps:
-      # Use only PR metadata from the trusted base workflow. Never check out or
-      # execute pull-request code with this write-capable token.
+      # Run on main and use only PR metadata. Do not check out PR code with
+      # this write-capable token.
       - name: Enable squash auto-merge
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: gh pr merge "$PR_NUMBER" --auto --squash --match-head-commit "$PR_HEAD"
+        run: |
+          set -euo pipefail
+          prs="$RUNNER_TEMP/dependabot-prs"
+          gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" |
+            jq -r --arg repo "$GH_REPO" '
+              .[] | select(.user.login == "dependabot[bot]" and .user.type == "Bot"
+                and .head.repo.full_name == $repo and .draft == false)
+              | [.number, .head.sha] | @tsv
+            ' > "$prs"
+          while IFS=$'\t' read -r number head; do
+            gh pr merge "$number" --auto --squash --match-head-commit "$head"
+          done < "$prs"

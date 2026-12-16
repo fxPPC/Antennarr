@@ -41,4 +41,4 @@ Changes limited to documentation, documentation images, and issue or PR template
 
 GitHub deletes merged PR branches automatically. If a combined PR replaces several others, check which changes landed, link the combined PR from each one it supersedes, then close those PRs and delete their branches.
 
-PRs use squash merges. Dependabot opens weekday updates against `main`, including major versions, and rebases stale branches on its own schedule. Auto-merge waits for an up-to-date branch, source and media checks, and CodeQL. The workflow reads PR metadata and never runs dependency code with write access. Merged updates go into builds from `main`. Publishing a release requires separate approval.
+PRs use squash merges. Dependabot opens weekday updates against `main`, including major versions, and rebases stale branches on its own schedule. A weekday workflow enables auto-merge for Dependabot PRs. GitHub waits for an up-to-date branch, source and media checks, and CodeQL. The workflow reads PR metadata and never runs dependency code with write access. Merged updates go into builds from `main`. Publishing a release requires separate approval.
