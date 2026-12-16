@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>Antennarr</Name>
-  <Repository>antennarr/antennarr:1.3</Repository>
+  <Repository>antennarr/antennarr:latest</Repository>
   <Registry>https://hub.docker.com/r/antennarr/antennarr</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
@@ -9,7 +9,7 @@
   <Support>https://github.com/fxPPC/Antennarr/discussions</Support>
   <Project>https://github.com/fxPPC/Antennarr</Project>
   <ReadMe>https://github.com/fxPPC/Antennarr/blob/v1.3.0/docs/INSTALL.md</ReadMe>
-  <Overview>Use posted sources with Plex and Jellyfin Live TV and DVR. Enter this Unraid server's private LAN URL under Tuner Base URL before applying. Open the WebUI, sign in with admin/admin, and change the login under Admin. Keep the web and tuner ports private.</Overview>
+  <Overview>Use posted sources with Plex or Jellyfin Live TV and DVR. Enter this Unraid server's private LAN URL under Tuner Base URL before applying. Open the WebUI, sign in with admin/admin, and change the login under Admin. Keep the web and tuner ports private.</Overview>
   <TemplateURL>https://raw.githubusercontent.com/fxPPC/Antennarr/main/templates/antennarr.xml</TemplateURL>
   <Category>MediaApp:Video</Category>
   <WebUI>http://[IP]:[PORT:39192]/</WebUI>
