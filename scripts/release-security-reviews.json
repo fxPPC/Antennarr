@@ -2817,6 +2817,23 @@
       }
     ]
   },
+  "v1.3.0-alpha.1": {
+    "reviewed_on": "2026-12-04",
+    "decision": "For this Linux ARM64 alpha only, accept the single unfixed Low FFmpeg finding observed in the candidate scan. Thumbnail captures each run in a fresh FFmpeg process, so they do not share a decoder context between captures. Any published fix or difference in the final scan requires a new review.",
+    "references": [
+      "https://github.com/fxPPC/Antennarr/actions/runs/47414324348",
+      "https://access.redhat.com/security/cve/cve-2026-137076"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
+  },
   "v1.2.2": {
     "reviewed_on": "2026-12-06",
     "decision": "The maintainer approved publication of v1.2.2 only if both final Linux scans (AMD64 and ARM64) contain exactly the single unfixed Low finding below. A fix or any difference requires a new review.",
@@ -2834,13 +2851,29 @@
       }
     ]
   },
-  "v1.2.3": {
-    "reviewed_on": "2026-12-08",
-    "decision": "The maintainer approved v1.2.3 only if the final Linux AMD64 and ARM64 scans each contain exactly the single unfixed Low finding below, with no ignored findings, and all other release checks pass. A fix or a change to either scan requires a new review.",
+  "v1.3.0-beta.1": {
+    "reviewed_on": "2026-12-07",
+    "decision": "The maintainer approved publication of v1.3.0-beta.1 only if both final Docker scans (AMD64 and ARM64) contain exactly this unfixed Low finding. This approval applies to beta.1 only.",
     "references": [
-      "https://github.com/fxPPC/Antennarr/actions/runs/48149808356",
-      "https://osv.dev/vulnerability/CGA-96vr-fj4q-wmvj",
-      "https://osv.dev/vulnerability/CGA-cfvw-xgpp-hc52"
+      "https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
+    ],
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      }
+    ]
+  },
+  "v1.3.0-beta.2": {
+    "reviewed_on": "2026-12-08",
+    "decision": "The maintainer approved publication of v1.3.0-beta.2 only if both final Docker scans (AMD64 and ARM64) contain exactly this unfixed Low finding. This approval applies to beta.2 only.",
+    "references": [
+      "https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26211"
     ],
     "require_exact": true,
     "findings": [

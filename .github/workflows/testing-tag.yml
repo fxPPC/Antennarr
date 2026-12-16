@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   workflow_run:
     workflows: ["Approved release"]
+    branches: [main]
     types: [completed]
 permissions:
   contents: read

@@ -123,6 +123,7 @@ func (a *API) addProfile(w http.ResponseWriter, r *http.Request) {
 func (a *API) saveProfile(w http.ResponseWriter, r *http.Request) {
 	// Partial updates prevent an enable checkbox from clearing market metadata.
 	var v struct {
+		GuidesDisabled  *bool   `json:"guides_disabled"`
 		PreferredHeight *int    `json:"preferred_height"`
 		Name            *string `json:"name"`
 		Enabled         *bool   `json:"enabled"`
@@ -138,6 +139,9 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		failure(w, 404, "Tuner not found")
 		return
+	}
+	if v.GuidesDisabled != nil {
+		p.GuidesDisabled = *v.GuidesDisabled
 	}
 	if v.PreferredHeight != nil {
 		p.PreferredHeight = *v.PreferredHeight
@@ -175,6 +179,9 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		failure(w, 400, err.Error())
 		return
+	}
+	if v.GuidesDisabled != nil && a.GuidePreferencesChanged != nil {
+		a.GuidePreferencesChanged()
 	}
 	p.DeviceID = p.EffectiveDeviceID(a.PrimaryDeviceID)
 	response(w, p)

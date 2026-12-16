@@ -20,6 +20,7 @@ type CoverageSnapshot struct {
 	Overdue   int `json:"overdue"`
 }
 type QueueSnapshot struct {
+	SavedAccounts     int   `json:"saved_accounts"`
 	Access            int   `json:"access"`
 	Discovery         int   `json:"discovery"`
 	Available         int   `json:"available"`
@@ -68,6 +69,9 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 		return out, e
 	}
 	defer tx.ExecContext(context.Background(), "ROLLBACK")
+	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM accounts").Scan(&out.Queue.SavedAccounts); e != nil {
+		return out, e
+	}
 	target := 30
 	if p := s.rosterPolicy.Load(); p != nil {
 		target = p.Target

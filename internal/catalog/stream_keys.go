@@ -23,7 +23,7 @@ func (s *Store) loadStreamKey() error {
 	}
 	var encoded string
 	err = tx.QueryRow("SELECT value FROM settings WHERE name='stream_identity_key'").Scan(&encoded)
-	if version == 11 {
+	if version >= 11 {
 		if err != nil {
 			return err
 		}
