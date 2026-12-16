@@ -22,10 +22,10 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Series | Status |
 | --- | --- |
-| 1.3 | Current stable series and default for new installations. |
-| 1.2 | Previous stable series. Its latest image remains available for rollback. |
-| 1.1 | Deprecated. v1.1.4 is its final backport. |
-| 1.0 | Unsupported. v1.0.9 was its last release. |
+| 1.3 | Current stable series, default for new installations, and the focus of development. |
+| 1.2 | Previous stable series. One or two bug-fix backports may follow. |
+| 1.1 | Unmaintained. v1.1.4 is its final release. |
+| 1.0 | Unmaintained. v1.0.9 is its final release. |
 
 - `main` is the default development branch, including the current download and installation guidance.
 - `stable` is the release branch for the current stable series. Backport fixes here by PR. The `RELEASE_LINE` file identifies the series in each checkout.
