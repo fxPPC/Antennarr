@@ -2,7 +2,7 @@
 
 I welcome bug fixes, documentation, UI improvements, and tests. Contributions use **GPL-3.0-or-later**. You don’t need a CLA or DCO sign-off. Keep third-party notices and credit the source and licence of any code you reuse.
 
-## Find the right place
+## Find the right place to ask
 
 Use [Issues](https://github.com/fxPPC/Antennarr/issues) for bugs and agreed work, [Discussions](https://github.com/fxPPC/Antennarr/discussions) for questions and ideas, and [private security reports](https://github.com/fxPPC/Antennarr/security/advisories/new) for vulnerabilities.
 
