@@ -23,4 +23,4 @@ Version 1.3 adds a redesigned interface, account-list imports, Redlisten Autofee
 | Final 1.1 release | `v1.1.4` | `1.1` |
 | Final 1.0 release | `v1.0.9` | `1.0` |
 
-Docker Hub retains the newest stable image per series. Save your current image and back up your data before upgrading if you need an exact rollback. Older source and release downloads remain in [GitHub Releases](https://github.com/fxPPC/Antennarr/releases).
+Development and maintenance focus on 1.3. The 1.2 series may receive one or two bug-fix backports. The 1.0 and 1.1 releases are unmaintained. Docker Hub retains the newest stable image per series. Save your current image and back up your data before upgrading if you need an exact rollback. Older source and release downloads remain in [GitHub Releases](https://github.com/fxPPC/Antennarr/releases).
