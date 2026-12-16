@@ -86,7 +86,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_beta_1_3_builds_all_platforms_without_promoting_stable(self):
         version = "v1.3.0-beta.1"
-        ref = "refs/heads/1.3"
+        ref = "refs/heads/main"
         stable = [released("v1.2.2")]
         beta = policy.plan(version, ref, "1.3", stable)
         self.assertTrue(beta["native_apps"])
@@ -94,7 +94,7 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertFalse(beta["promote_latest"])
         self.assertEqual(beta["minor_tag"], "")
         with self.assertRaises(ValueError):
-            policy.plan(version, "refs/heads/main", "1.3", stable)
+            policy.plan(version, "refs/heads/1.3", "1.3", stable)
 
     def test_numeric_precedence(self):
         result = policy.plan("v1.10.0", "refs/heads/stable", "1.10", [released("v1.9.9")], True)
