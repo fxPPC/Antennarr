@@ -37,6 +37,10 @@ docker pull antennarr/antennarr:v1.3.0-beta.1
 
 The Docker image includes FFmpeg 9.1. Both Docker scan reports document the approved unfixed Low-severity finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr).
 
+# v1.2.3
+
+This stable patch enforces the 10,000-file backup limit during creation and preserves files with SQLite sidecar names outside the catalogue directory on restore. The desktop launcher checks FFmpeg and FFprobe before running either. Release scans reject ignored findings. The catalogue stays on schema 11. [Stable release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.3)
+
 # v1.2.2
 
 Automatic guide refreshes reuse current XMLTV listings per feed. Busy or failing sources no longer force healthy feeds to download again. Bulk transfers have a per-pass budget, repeated failures back off, and targeted station lookups still fill gaps in the published XMLTV schedule.

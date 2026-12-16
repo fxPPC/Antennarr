@@ -56,7 +56,12 @@ func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
 	if e = config.Save(root, c); e != nil {
 		t.Fatal(e)
 	}
-	os.WriteFile(filepath.Join(root, "sources/imports/saved.txt"), []byte("fixture source"), 0600)
+	sourceFiles := []string{"sources/imports/saved.txt", "sources/imports/antennarr.db-wal", "logs/old-antennarr.db-shm"}
+	for _, name := range sourceFiles {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	base := "http://172.17.0.6:9192"
 	capture := func(c config.Config, s *catalog.Store) map[string]string {
 		server := tuner.Server{Config: c, BaseURL: base, ChannelList: func() []config.Channel {
@@ -139,9 +144,11 @@ func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
 	if pw2 != pw {
 		t.Fatal("admin state lost")
 	}
-	b, _ := os.ReadFile(filepath.Join(target, "sources/imports/saved.txt"))
-	if string(b) != "fixture source" {
-		t.Fatal("source files lost")
+	for _, name := range sourceFiles {
+		b, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil || string(b) != name {
+			t.Fatalf("restored file %s: %q, %v", name, b, err)
+		}
 	}
 	s.Close()
 }
