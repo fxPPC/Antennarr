@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Antennarr brings authorised IPTV sources into Plex Live TV &amp; DVR and Jellyfin Live TV. Use GitHub Discussions for setup and support.</Profile>
+  <Icon>https://raw.githubusercontent.com/fxPPC/Antennarr/v1.3.0/internal/admin/favicon.png</Icon>
+  <WebPage>https://github.com/fxPPC/Antennarr</WebPage>
+  <Forum>https://github.com/fxPPC/Antennarr/discussions</Forum>
+</CommunityApplications>
