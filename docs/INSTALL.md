@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.2 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.2.3`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.3 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.3.0`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -13,7 +13,7 @@ docker run -d --name antennarr --restart unless-stopped \
   -e ANTENNARR_BASE_URL=http://YOUR_SERVER_LAN_IP \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
   -v /YOUR/APPDATA/antennarr:/data \
-  antennarr/antennarr:1.2
+  antennarr/antennarr:1.3
 ```
 
 Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Admin**. In **Status**, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. For Jellyfin, open **Connect to Jellyfin** in Antennarr and enter the M3U and XMLTV URLs in **Dashboard → Live TV**. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
@@ -28,7 +28,7 @@ cd Antennarr
 cp portable.env.example .env
 ```
 
-In `.env`, set `ANTENNARR_DATA_DIR` to your data directory. The example selects `antennarr/antennarr:1.2`. Set `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address, then pull and start the image.
+In `.env`, set `ANTENNARR_DATA_DIR` to your data directory. The example selects `antennarr/antennarr:1.3`. Set `ANTENNARR_BIND` and `ANTENNARR_PLEX_HOST` to the server’s private LAN address, then pull and start the image.
 
 ```sh
 docker compose -f compose.portable.yaml -f compose.range.yaml pull
@@ -52,7 +52,7 @@ docker run -d --name antennarr --network YOUR_PLEX_NETWORK --restart unless-stop
   -p 127.0.0.1:39192:39192 \
   -e ANTENNARR_PORT_RANGE=39192-39198 -e ANTENNARR_BASE_URL=http://antennarr \
   --log-driver json-file --log-opt max-size=5m --log-opt max-file=2 \
-  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:1.2
+  -v /YOUR/APPDATA/antennarr:/data antennarr/antennarr:1.3
 ```
 
 ## NAS permissions
@@ -68,18 +68,16 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 ## Upgrade
 
 1. Download a full backup under **Admin → Backup & restore**. Save your deployment configuration separately. For Docker, also save the image you currently run if you want to roll back to that exact patch.
-2. Stop playback. Change only the image tag to `antennarr/antennarr:1.2`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
+2. Stop playback. Change only the image tag to `antennarr/antennarr:1.3`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
 3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex or Jellyfin.
 
-Stable 1.2 uses schema 11, introduced in beta 3. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
+Stable 1.3 uses schema 12. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
 
-### Try the 1.3 beta
+### Standalone Linux
 
-For a standalone Linux install, download the archive for AMD64 or ARM64 from the beta release. Extract `antennarr`, install `ffmpeg` and `ffprobe` on your PATH, and run Antennarr as an unprivileged user with `ANTENNARR_DATA` set to a writable directory.
+Download the Linux archive for AMD64 or ARM64 from the release. Extract `antennarr`, install `ffmpeg` and `ffprobe` on your PATH, and run Antennarr as an unprivileged user with `ANTENNARR_DATA` set to a writable directory.
 
-Prefer a separate data directory and seven unused ports if you want to keep stable running. Use `antennarr/antennarr:v1.3.0-beta.2` to pin the beta. If you upgrade in place, save a full backup from 1.2 first. To return to 1.2, stop the beta, set aside its schema 12 data, and use the 1.2 image with your original data or restore the 1.2 backup into an empty data directory.
-
-In the beta, backups are under **Settings → Login & backups**. **Settings → Network** can save the tuner URL and an application-managed port range for the next restart. When Compose supplies listener settings, edit its port mappings and environment together.
+Before upgrading from 1.2, save a full backup. To return to 1.2, stop 1.3, set aside its schema 12 data, and restore the 1.2 backup. Backups are under **Settings → Login & backups**. **Settings → Network** can save the tuner URL and an application-managed port range for the next restart. When Compose supplies listener settings, edit its port mappings and environment together.
 
 **Save the current Docker image.** For a container named `antennarr` running v1.2.2, run these commands before upgrading. Substitute your container name and current version as needed. Keep the archive with your deployment backup.
 
