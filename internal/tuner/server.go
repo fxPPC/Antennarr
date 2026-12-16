@@ -79,6 +79,7 @@ func (s *Server) Handler() http.Handler {
 		reply(w, map[string]string{"status": "ok", "stage": "ready"})
 	})
 	mux.HandleFunc("GET /api/status", s.auth(func(w http.ResponseWriter, r *http.Request) { reply(w, s.Streams.Status()) }))
+	mux.HandleFunc("GET /api/outgoing/{id}/thumbnail", s.auth(s.thumbnail))
 	mux.HandleFunc("GET /{$}", s.auth(s.page))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

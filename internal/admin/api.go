@@ -2,6 +2,7 @@ package admin
 
 import (
 	"antennarr/internal/activity"
+	"antennarr/internal/autofeed"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
 	"antennarr/internal/monitor"
@@ -11,6 +12,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -56,36 +58,40 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
-	GuideAdmin            http.HandlerFunc
-	PortalWork            *PortalWork
-	PortalBudget          func(int64, string, int, bool) (func(), bool)
-	TunerPorts            config.TunerPorts
-	PrimaryDeviceID       string
-	PrimaryListen         string
-	AdminListen           string
-	CompatListen          string
-	PortRange             string
-	SystemInfo            func() systeminfo.Snapshot
-	Monitor               func(context.Context) (monitor.Snapshot, error)
-	WithIdle              func(func() error) error
-	settingsMu            sync.Mutex
-	WithChecksPaused      func(func() error) error
-	WithProtectedAccounts func(func([]int64) error) error
-	DataRoot, BaseURL     string
-	ReadLogin             func() config.AdminCredentials
-	ChangeLogin           func(string, string, string) error
-	Idle                  func() bool
-	StopStream            func(string) bool
-	Restart               func()
-	operations            sync.RWMutex
-	importing             atomic.Bool
-	backingUp             atomic.Bool
-	maintenance           atomic.Bool
-	Activity              *activity.Tracker
-	ReadSettings          func() (config.Settings, error)
-	SaveSettings          func(config.Settings) error
-	Store                 *catalog.Store
-	Client                *http.Client
+	Autofeed                *autofeed.Service
+	GuideAdmin              http.HandlerFunc
+	GuidePreferencesChanged func()
+	PortalWork              *PortalWork
+	PortalBudget            func(int64, string, int, bool) (func(), bool)
+	TunerPorts              config.TunerPorts
+	PrimaryDeviceID         string
+	PrimaryListen           string
+	AdminListen             string
+	CompatListen            string
+	PortRange               string
+	Desktop                 bool
+	SystemInfo              func() systeminfo.Snapshot
+	Monitor                 func(context.Context) (monitor.Snapshot, error)
+	WithIdle                func(func() error) error
+	settingsMu              sync.Mutex
+	WithChecksPaused        func(func() error) error
+	WithProtectedAccounts   func(func([]int64) error) error
+	DataRoot, BaseURL       string
+	ReadLogin               func() config.AdminCredentials
+	ChangeLogin             func(string, string, string) error
+	Idle                    func() bool
+	StopStream              func(string) bool
+	Restart                 func()
+	operations              sync.RWMutex
+	importQueue             importQueue
+	importing               atomic.Bool
+	backingUp               atomic.Bool
+	maintenance             atomic.Bool
+	Activity                *activity.Tracker
+	ReadSettings            func() (config.Settings, error)
+	SaveSettings            func(config.Settings) error
+	Store                   *catalog.Store
+	Client                  *http.Client
 }
 
 func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
@@ -154,8 +160,13 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 		{"GET /api/guide", a.guideRequest}, {"GET /api/guide/channel", a.guideRequest}, {"GET /api/guide/stations", a.guideRequest},
 		{"POST /api/guide/pin", a.guideRequest}, {"POST /api/guide/feed", a.guideRequest}, {"POST /api/guide/refresh", a.guideRequest},
 		{"POST /api/input/portal", a.portal}, {"POST /api/input/portal/refresh", a.refreshPortal},
+		{"GET /api/input/import/{id}", a.importByID}, {"GET /api/input/import/history", a.importHistory},
+		{"GET /api/autofeed", a.autofeedStatus}, {"POST /api/autofeed", a.saveAutofeed},
 		{"GET /api/setup", a.setup}, {"POST /api/setup", a.saveSetup},
-		{"GET /api/listeners", a.listeners}, {"GET /api/profiles", a.profiles}, {"POST /api/profiles", a.addProfile}, {"POST /api/profiles/{id}", a.saveProfile}, {"DELETE /api/profiles/{id}", a.deleteProfile}, {"GET /api/presets", a.presets},
+		{"POST /api/removal-policy/preview", a.previewRemovalPolicy},
+		{"GET /api/input/accounts/{id}", a.inputAccount},
+		{"GET /api/timeline", a.timeline},
+		{"GET /api/listeners", a.listeners}, {"GET /api/network", a.networkSettings}, {"POST /api/network", a.saveNetworkSettings}, {"GET /api/profiles", a.profiles}, {"POST /api/profiles", a.addProfile}, {"POST /api/profiles/{id}", a.saveProfile}, {"DELETE /api/profiles/{id}", a.deleteProfile}, {"GET /api/presets", a.presets},
 		{"GET /api/lineup", a.exportLineup}, {"POST /api/lineup", a.importLineup}, {"GET /api/output/search", a.outputSearch}, {"GET /api/system", a.systemStatus}, {"POST /api/channels/bulk", a.bulkChannels}, {"POST /api/reset", a.resetApplication}, {"GET /api/monitor", a.monitorStatus}, {"POST /api/outgoing/{id}/stop", a.stopOutgoing}, {"POST /api/input/clear", a.clearQueue}, {"GET /api/roster", a.rosterSummary}, {"GET /api/roster/{id}", a.rosterEntries}, {"GET /api/channels/{id}/excluded", a.excludedStreams}, {"POST /api/roster/{id}/policy", a.rosterPolicy}, {"GET /api/input/accounts", a.inputAccounts}, {"GET /api/input/import", a.importStatus}, {"GET /api/events", a.events}, {"GET /api/login", a.login}, {"POST /api/login", a.saveLogin}, {"GET /api/settings", a.settings}, {"POST /api/settings", a.saveSettings}, {"GET /api/removal-policy", a.removalPolicy}, {"POST /api/removal-policy", a.saveRemovalPolicy}, {"POST /api/import", a.importSources}, {"GET /api/channels", a.channels}, {"POST /api/channels", a.saveChannel}, {"DELETE /api/channels/{id}", a.deleteChannel}, {"POST /api/mappings", a.mapping}, {"POST /api/backup", a.fullBackup}, {"GET /api/backups/{name}", a.downloadBackup}, {"POST /api/restore", a.restoreBackup},
 	} {
 		fn := route.fn
@@ -352,15 +363,36 @@ func (a *API) removalPolicy(w http.ResponseWriter, r *http.Request) {
 	response(w, v)
 }
 func (a *API) saveRemovalPolicy(w http.ResponseWriter, r *http.Request) {
-	var v catalog.RemovalPolicy
+	var v catalog.RemovalPolicyPatch
 	if !decode(w, r, &v) {
 		return
 	}
-	if e := a.Store.SaveRemovalPolicy(v); e != nil {
-		failure(w, 400, e.Error())
+	if e := a.Store.PatchRemovalPolicy(v); e != nil {
+		if errors.Is(e, catalog.ErrInvalidRemovalPolicy) {
+			failure(w, 400, e.Error())
+		} else {
+			failure(w, 500, "Strike rules could not be saved")
+		}
 		return
 	}
 	response(w, map[string]bool{"saved": true})
+}
+
+func (a *API) previewRemovalPolicy(w http.ResponseWriter, r *http.Request) {
+	var v catalog.RemovalPolicyPatch
+	if !decode(w, r, &v) {
+		return
+	}
+	result, err := a.Store.PolicyImpact(r.Context(), v)
+	if errors.Is(err, catalog.ErrInvalidRemovalPolicy) {
+		failure(w, 400, err.Error())
+		return
+	}
+	if err != nil {
+		failure(w, 500, "Strike preview unavailable")
+		return
+	}
+	response(w, result)
 }
 
 func (a *API) stopOutgoing(w http.ResponseWriter, r *http.Request) {

@@ -136,9 +136,9 @@ export function guideInspector(channel, onChange) {
   return root;
 }
 
-export function guideSettings(profile, onChange) {
-  const root = el('details',undefined,'guide-settings');
-  root.append(el('summary','Programme guide settings'));
+export function guideSettings(profile, onChange, flat) {
+  const root = el(flat ? 'section' : 'details',undefined,'guide-settings');
+  root.append(el(flat ? 'h3' : 'summary','Programme guide settings'));
   const feed = el('p','Loading guide settings…','muted');
   const form = el('form',undefined,'guide-feed');
   const label = el('label','External XMLTV URL');
@@ -174,6 +174,8 @@ export function guideSettings(profile, onChange) {
     finally { busy = save.disabled = clear.disabled = false; }
   }
   form.onsubmit = event=>{event.preventDefault();void update(input.value.trim());};
-  root.addEventListener('toggle',()=>{if(root.open) read().catch(e=>{feed.textContent=e.message;});});
+  const load = () => read().catch(error => {feed.textContent = error.message;});
+  if (flat) root.addEventListener('guide:shown', load);
+  else root.addEventListener('toggle', () => {if (root.open) load();});
   return root;
 }

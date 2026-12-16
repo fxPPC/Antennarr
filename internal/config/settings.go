@@ -104,7 +104,11 @@ func Save(root string, c Config) error {
 	if e := c.Settings.Validate(); e != nil {
 		return e
 	}
-	b, e := json.MarshalIndent(c, "", "  ")
+	return saveConfigJSON(root, "config.json", c)
+}
+
+func saveConfigJSON(root, name string, value any) error {
+	b, e := json.MarshalIndent(value, "", "  ")
 	if e != nil {
 		return e
 	}
@@ -127,7 +131,7 @@ func Save(root string, c Config) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(path, filepath.Join(root, "config/config.json"))
+	return os.Rename(path, filepath.Join(root, "config", name))
 }
 
 // Increasing viewers should also make room for distinct-channel hot standbys.

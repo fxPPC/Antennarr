@@ -45,6 +45,10 @@ func TestJellyfinGuideUsesStableScopedChannelIDs(t *testing.T) {
 	})
 	uk := f.Handler(london.PortOffset)
 	m3u := tunerRequest(uk, "GET", "/playlist.m3u")
+	download := tunerRequest(uk, "GET", "/playlist.m3u?download=1")
+	if download.Header().Get("Content-Disposition") != `attachment; filename="antennarr.m3u"` || download.Body.String() != m3u.Body.String() {
+		t.Fatal("download should serve the same tuner playlist as an attachment")
+	}
 	lines := strings.Split(strings.TrimSpace(m3u.Body.String()), "\n")
 	if len(lines) != 3 || lines[0] != "#EXTM3U" || !strings.Contains(lines[1], `tvg-chno="101",UK fixture`) {
 		t.Fatalf("bad playlist: %s", lines)

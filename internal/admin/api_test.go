@@ -3,6 +3,7 @@ package admin
 import (
 	"antennarr/internal/catalog"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,8 +87,44 @@ func TestManualPageImportAndImmediatePolicy(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	p, e := store.RemovalPolicy()
-	if e != nil || p.AccountFailures != 3 || p.StreamFailures != 5 {
+	if e != nil || p.AccountFailures != 3 || p.StreamFailures != 5 || p.AccountCapacity != 5 {
 		t.Fatal(p, e)
+	}
+	var aid int64
+	if e = store.DB.QueryRow("SELECT id FROM accounts").Scan(&aid); e != nil {
+		t.Fatal(e)
+	}
+	if outcome, e := store.ObserveAccountAccess(aid, 1, 0, 1, 0, true, time.Now()); outcome != catalog.AccessFull || e != nil {
+		t.Fatal(outcome, e)
+	}
+	w = call("POST", "/api/removal-policy/preview", `{"account_capacity":1}`)
+	var preview catalog.RemovalPolicy
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.AccountCapacity != 1 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	p, e = store.RemovalPolicy()
+	if e != nil || p.AccountCapacity != 5 {
+		t.Fatal(p, e)
+	}
+	w = call("GET", "/api/input/accounts?q=provider&status=full", "")
+	var page catalog.AccountPage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Total != 1 || page.Items[0].CapacityStrikes != 1 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = call("GET", fmt.Sprintf("/api/input/accounts/%d", aid), "")
+	var detail catalog.InputAccountDetail
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &detail) != nil || detail.Account.Status != "full" ||
+		len(detail.Checks) != 1 || detail.Checks[0].Kind != "account_capacity_strike" || strings.Contains(w.Body.String(), "unit-password") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = call("POST", "/api/removal-policy", `{"account_capacity":0}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = call("POST", "/api/removal-policy", `{"account_failures":2,"stream_failures":2}`)
+	p, e = store.RemovalPolicy()
+	if w.Code != 200 || e != nil || p.AccountCapacity != 0 {
+		t.Fatal(w.Code, p, e)
 	}
 	w = call("GET", "/api/input/accounts", "")
 	if strings.Contains(w.Body.String(), "unit-password") {

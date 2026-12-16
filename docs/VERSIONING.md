@@ -22,31 +22,25 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Series | Status |
 | --- | --- |
-| 1.2 | Current stable series and default for new installations. |
-| 1.1 | Deprecated. 1.1.4 is its final backport of fixes. |
-| 1.0 | Unsupported. 1.0.9 was its last release. |
-| 1.3 | Next development series. |
+| 1.3 | Current stable series, default for new installations, and the focus of development. |
+| 1.2 | Previous stable series. One or two bug-fix backports may follow. |
+| 1.1 | Unmaintained. v1.1.4 is its final release. |
+| 1.0 | Unmaintained. v1.0.9 is its final release. |
 
-- `main` is the development branch for new features and previews. The next cycle is 1.3.
-- `stable` is for the current stable series (1.2). Backport fixes here by PR. When the next series is ready, bring the tested changes into `stable` and update its version. The `RELEASE_LINE` file identifies the series in each checkout.
-- `release/1.1` holds the final 1.1 backports. Its release updates the Docker `1.1` tag.
-- `release/1.0` archives the final US-only release at `v1.0.9`. Historical releases keep their Git tags.
-- I plan to keep future alpha milestones on GitHub. Betas get Docker images and Mac and Windows installers. [Release procedure](RELEASING.md)
+- `main` is the default development branch, including the current download and installation guidance.
+- `stable` is the release branch for the current stable series. Backport fixes here by PR. The `RELEASE_LINE` file identifies the series in each checkout.
+- The protected `release/1.1` branch records the final 1.1 backport. Historical releases are preserved as Git tags.
 
 ## Release tags
 
-| Tag | Meaning |
-| --- | --- |
-| `v1.2.3` | Current 1.2 release on GitHub and Docker Hub |
-| `1.2` | Most recent stable 1.2 patch |
-| `v1.1.4` | Final 1.1 release on GitHub and Docker Hub |
-| `v1.0.9` | Final US-only release |
-| `1.0` | Final 1.0 patch (v1.0.9) |
-| `testing` | Preview alias while a Docker beta or release candidate is available |
-| `1.1` | Most recent stable 1.1 patch |
-| `latest` | Highest published stable version (also GitHub Latest) |
+| Series | Published version | Docker alias |
+| --- | --- | --- |
+| 1.3 | `v1.3.0` | `1.3`, `latest` |
+| 1.2 | `v1.2.3` | `1.2` |
+| 1.1 | `v1.1.4` | `1.1` |
+| 1.0 | `v1.0.9` | `1.0` |
 
-Docker Hub keeps the latest stable patch from each of the 1.0, 1.1, and 1.2 series. GitHub keeps older tagged source and release downloads. [Save a Docker image for rollback](INSTALL.md#upgrade). Previews have their own tags, and an older maintenance release cannot replace a newer stable release as `latest`. Installations update when their operator upgrades them.
+Docker Hub retains the most recent stable image in each series. The highest published stable version is both Docker `latest` and GitHub Latest. GitHub keeps older tagged source and release downloads. [Save your current Docker image for rollback](INSTALL.md#upgrade).
 
 ## 1.2 data format
 
@@ -55,3 +49,7 @@ Stable 1.2 and 1.2 beta 3 use schema 11. Stable 1.1 uses schema 9. The migration
 Channel numbers are local to a tuner. Editing a channel keeps its internal ID. All enabled markets share account and provider limits. To estimate a full roster check, add the targets for enabled channels. At 500 channels with 15 entries each, a full pass needs 7,500 successful checks. Pacing, response times, playback, and retries affect how long that takes.
 
 Before promoting a beta, test empty, single-market, and multi-market installs, direct 1.0 upgrade, full backup and restore, and reopening saved data after adding a preset. Any beta format change needs a migration, a preservation test, and a release note.
+
+## 1.3 data format
+
+Version 1.3 upgrades the catalogue to schema 12. To go back to 1.2, use the 1.2 image or installer and restore a backup made in 1.2. Keep the original ports and tuner addresses. [Upgrade and rollback](INSTALL.md#upgrade)

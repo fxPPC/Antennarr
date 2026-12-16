@@ -209,6 +209,14 @@ func (f *transportFrames) startTables() []byte {
 }
 
 func videoPayload(frame []byte) []byte {
+	return collectVideoPayload(frame, 0)
+}
+
+func videoPrefix(frame []byte) []byte {
+	return collectVideoPayload(frame, thumbnailPrefix)
+}
+
+func collectVideoPayload(frame []byte, limit int) []byte {
 	var elementary []byte
 	for i := 0; i+tsPacket <= len(frame); i += tsPacket {
 		p := frame[i : i+tsPacket]
@@ -221,6 +229,9 @@ func videoPayload(frame []byte) []byte {
 				return nil
 			}
 			b = b[9+int(b[8]):]
+		}
+		if limit > 0 && len(elementary)+len(b) >= limit {
+			return append(elementary, b[:limit-len(elementary)]...)
 		}
 		elementary = append(elementary, b...)
 	}

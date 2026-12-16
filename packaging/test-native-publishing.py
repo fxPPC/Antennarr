@@ -29,7 +29,8 @@ class ReleaseOutputTests(unittest.TestCase):
         self.assertEqual(builder.release_version("v1.1.18-beta.12"), "v1.1.18-beta.12")
         self.assertEqual(builder.release_version("v1.2.0-beta.1"), "v1.2.0-beta.1")
         self.assertEqual(builder.release_version("v1.2.0-beta.2"), "v1.2.0-beta.2")
-        for bad in ("v1.2.0-beta.01", "v1.3.0", "v1.1.00", "v1.1.0/", "v1.1.1-rc.1", "v1.1.0-beta.0", "v1.1.00-beta.2", "v1.1.2-beta.01",
+        self.assertEqual(builder.release_version("v1.3.0-beta.1"), "v1.3.0-beta.1")
+        for bad in ("v1.2.0-beta.01", "v1.4.0", "v1.1.00", "v1.1.0/", "v1.1.1-rc.1", "v1.1.0-beta.0", "v1.1.00-beta.2", "v1.1.2-beta.01",
                     "v1.1.2-beta.３", "v1.0.7", "v1.1.0-beta.1/other", "../v1.1.0-beta.1"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 builder.release_version(bad)

@@ -210,7 +210,7 @@ func TestFreshRemovalPolicyDoesNotOverwriteSavedPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy, err := s.RemovalPolicy()
-	if err != nil || policy != (RemovalPolicy{2, 3}) {
+	if err != nil || policy != (RemovalPolicy{AccountFailures: 2, StreamFailures: 2, AccountCapacity: 5}) {
 		t.Fatal(policy, err)
 	}
 	if err = s.SaveRemovalPolicy(RemovalPolicy{}); err != nil {

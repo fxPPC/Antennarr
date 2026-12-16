@@ -26,7 +26,7 @@ func (t *discoveryTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	if t.mode == "network" {
 		return nil, moderation.DeferredError{Failure: true}
 	}
-	b := `{"user_info":{"auth":1,"status":"Active","max_connections":2}}`
+	b := `{"user_info":{"auth":1,"status":"Active","max_connections":2,"active_cons":0}}`
 	if r.URL.Query().Get("action") == "get_live_streams" {
 		t.lists++
 		b = "not a catalogue"
@@ -176,9 +176,9 @@ func TestAccessAndCatalogueTimeoutsReachStatus(t *testing.T) {
 	}
 }
 
-func TestFullAccountDefaultPreservesAccountAndFailureStreak(t *testing.T) {
+func TestFullAccountPreservesOrdinaryStrikesAndCountsOnlyOnceWithinSixHours(t *testing.T) {
 	s, _, _, _, _ := fixture(t)
-	s.Store.SaveRemovalPolicy(catalog.RemovalPolicy{AccountFailures: 2, StreamFailures: 2})
+	s.Store.SaveRemovalPolicy(catalog.RemovalPolicy{AccountFailures: 2, StreamFailures: 2, AccountCapacity: 5})
 	entry, _ := ingest.FromURL("https://full.example/live/fixture/fixture/1.ts", "MTV", "")
 	s.Store.Import([]ingest.Entry{entry}, "fixture")
 	var id, sid int64
@@ -195,10 +195,10 @@ func TestFullAccountDefaultPreservesAccountAndFailureStreak(t *testing.T) {
 			t.Fatal(ok, outcome)
 		}
 		s.pruneFailedAccounts()
-		var failures, members int
+		var failures, capacity, members int
 		var checked int64
-		if e := s.Store.DB.QueryRow("SELECT failures,catalogue_checked FROM accounts WHERE id=?", id).Scan(&failures, &checked); e != nil || failures != 1 || checked == 0 {
-			t.Fatal(failures, checked, e)
+		if e := s.Store.DB.QueryRow("SELECT failures,capacity_strikes,catalogue_checked FROM accounts WHERE id=?", id).Scan(&failures, &capacity, &checked); e != nil || failures != 1 || capacity != 1 || checked == 0 {
+			t.Fatal(failures, capacity, checked, e)
 		}
 		s.Store.DB.QueryRow("SELECT count(*) FROM roster WHERE account_id=?", id).Scan(&members)
 		if members != 0 {
@@ -218,10 +218,10 @@ func TestFullAccountDefaultPreservesAccountAndFailureStreak(t *testing.T) {
 	v := config.Settings{}
 	v.Defaults()
 	s.discover(context.Background(), v, false)
-	var failures int
-	s.Store.DB.QueryRow("SELECT failures FROM accounts WHERE id=?", id).Scan(&failures)
-	if failures != 0 || tr.lists != 0 {
-		t.Fatal(failures, tr)
+	var failures, capacity int
+	s.Store.DB.QueryRow("SELECT failures,capacity_strikes FROM accounts WHERE id=?", id).Scan(&failures, &capacity)
+	if failures != 0 || capacity != 0 || tr.lists != 0 {
+		t.Fatal(failures, capacity, tr)
 	}
 }
 
