@@ -1,0 +1,69 @@
+name: Documentation and repository settings
+on:
+  workflow_call:
+    outputs:
+      docs_only:
+        description: The diff contains only validated documentation and repository templates
+        value: ${{ jobs.validate.outputs.docs_only }}
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Check documentation and repository templates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate eligible changes
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Treat renames as a deletion and an addition so moving source into
+          # the docs tree still requires the full suite.
+          paths="$RUNNER_TEMP/docs-settings-paths"
+          git diff --name-only --no-renames -z "$BASE" HEAD -- > "$paths"
+          if [[ ! -s "$paths" ]]; then
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              docs/licenses/*)
+                # The Docker build copies these files into the runtime image.
+                echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+              README.md|CONTRIBUTING.md|SECURITY.md|packaging/README.md|docs/*.md|docs/images/*.png|docs/images/*.svg|docs/images/*.jpg|docs/images/*.jpeg|docs/images/*.webp|.github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*.md|.github/ISSUE_TEMPLATE/*.yml|.github/FUNDING.yml)
+                ;;
+              *)
+                echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+            esac
+          done < "$paths"
+
+          git diff --check "$BASE" HEAD --
+          while IFS= read -r -d '' path; do
+            test ! -L "$path"
+            if [[ ! -e "$path" ]]; then
+              continue
+            fi
+            case "$path" in
+              *.md|*.svg) iconv -f UTF-8 -t UTF-8 "$path" > /dev/null ;;
+              *.yml)
+                ruby -ryaml -e 'abort("Expected a YAML mapping") unless YAML.safe_load(File.read(ARGV.fetch(0))).is_a?(Hash)' -- "$path" ;;
+            esac
+          done < "$paths"
+          echo 'Only documentation or repository templates changed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'docs_only=true' >> "$GITHUB_OUTPUT"
