@@ -8,10 +8,44 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined, headless:true});
-const viewportSizes = [{width:1280,height:900},{width:375,height:812}];
+const viewportSizes = [{width:1280,height:900},{width:375,height:812},{width:2280,height:1000}];
 const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
   ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
   : null;
+
+async function assertNavigationContrast(page) {
+  const links = await page.locator('.masthead nav a, .page-tabs a').evaluateAll(nodes => {
+    function values(colour) { return colour.match(/[\d.]+/g).map(Number); }
+    function luminance(rgb) {
+      return rgb.slice(0,3).map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum, value, i) => sum + value * [.2126,.7152,.0722][i], 0);
+    }
+    return nodes.filter(node => node.getClientRects().length).map(node => {
+      const ink = luminance(values(getComputedStyle(node).color));
+      let surface = node;
+      let background;
+      while (surface) {
+        const rgb = values(getComputedStyle(surface).backgroundColor);
+        if (rgb.length === 3 || rgb[3] === 1) { background = luminance(rgb); break; }
+        surface = surface.parentElement;
+      }
+      return [node.textContent, (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)];
+    });
+  });
+  assert.ok(links.length >= 5);
+  for (const [label, ratio] of links) assert.ok(ratio >= 4.5, label + ' contrast is ' + ratio.toFixed(2));
+}
+
+async function assertPageLayout(page, section) {
+  const bounds = await page.locator(section).evaluate(node => {
+    const box = selector => node.querySelector(selector).getBoundingClientRect().toJSON();
+    return {header:box('.page-heading'), tabs:box('.page-tabs'), actions:box('.page-actions')};
+  });
+  assert.ok(bounds.tabs.top >= bounds.header.bottom, 'Subsections follow the heading');
+  assert.ok(bounds.actions.top >= bounds.tabs.bottom, 'Page actions follow the subsections');
+  assert.equal(bounds.actions.left, bounds.header.left, 'Page actions are left aligned');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
 
 async function run(viewport) {
   const page = await browser.newPage({viewport});
@@ -27,33 +61,84 @@ async function run(viewport) {
   const transfers = {since:1700000000, total_body_bytes:1500, transport_decoded_bytes:100, body_bytes:{guide:100, catalogue_access:200, media_probe:300, live_candidate:100, live_primary:500, live_standby:300, other:0}};
   const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
-  let pin = '',externalURL = '',receivedImport = null;
+  let pin = '',externalURL = '',receivedImport = null, v13 = false;
+  let importID = 6, manualJob = {state:'idle'};
+  let rules = {account_failures:2, account_capacity:5, stream_failures:2};
+  const second = {...profile,id:'second',name:'New York'};
+  const off = {...profile,id:'off',name:'Sports',enabled:false};
+  const savedAccount = {id:12,provider:'fixture.example',kind:'xtream',state:'suspect',status:'full',capacity_strikes:3,consecutive_failures:0};
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
+  const initialFeedSettings = {enabled:false,authorised:false,subreddit:'',refill_threshold:5000,pacing_seconds:63,max_age_days:10};
+  const autofeed = {
+    settings:{...initialFeedSettings},
+    key_set:false,
+    status:{message:'Autofeed is disabled.',queue_count:null,result:null,log:[]}
+  };
   const mutate = (path,body)=>{
     switch(path) {
       case 'guide/pin': assert.equal(body.channel_id,channels[0].id); pin=body.candidate_id; return {};
       case 'guide/feed': externalURL=body.url; return {};
       case 'guide/refresh': return {};
-      case 'import': receivedImport=body; return {job_id:7,state:'running'};
+      case 'import':
+        receivedImport=body;
+        manualJob={job_id:++importID,state:'running',origin:'manual'};
+        return manualJob;
       case 'setup': setup={...setup,...body}; return setup;
+      case 'autofeed': {
+        const {api_key,clear_api_key,...settings} = body;
+        if (clear_api_key) {
+          assert.equal(api_key, '');
+          assert.equal(settings.enabled, false);
+          autofeed.key_set = false;
+        } else if (api_key) {
+          assert.equal(api_key, 'fixture-only');
+          autofeed.key_set = true;
+        }
+        autofeed.settings = settings;
+        autofeed.status.message = settings.enabled ? 'Checking Redlisten.' : 'Autofeed is disabled.';
+        return autofeed;
+      }
+      case 'removal-policy/preview': return {account_capacity:4};
+      case 'input/portal/refresh': assert.equal(body.account_id,13); return {channels:42};
+      case 'removal-policy': rules={...rules,...body}; return rules;
       default: throw Error('Unexpected POST /api/' + path);
     }
   };
-  const read = path=>{
+  const read = (path,query)=>{
+    if (path === 'input/import/' + manualJob.job_id) return manualJob;
     switch(path) {
       case 'guide': return {feed_configured:!!externalURL,feed_host:externalURL?'epg.example':'',channels:{
         [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',coverage_seconds:0,first_gap:1700000000,next:programmes.next}}};
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
-      case 'profiles': return [profile];
+      case 'profiles': return v13 ? [profile,second,off] : [profile];
+      case 'autofeed': return autofeed;
       case 'presets': case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
       case 'listeners': return {port_range:'39192-39198',tuner_ports:[39193,39194],available_slots:1};
-      case 'channels': return channels;
+      case 'channels': return v13 ? [
+        ...Array.from({length:32}, (_,i)=>({...channels[0],id:'channel-'+i,number:String(i+1),name:'London '+(i+1)})),
+        {...channels[0],id:'new-york',profile_id:second.id,name:'New York One'}
+      ] : channels;
       case 'monitor': return monitor;
-      case 'roster': return roster;
+      case 'roster': return v13 && query.get('profile_id') === second.id
+        ? {channels:[{channel_id:'new-york',count:7,policy:{target:10}}]} : roster;
       case 'setup': return setup;
-      case 'settings': case 'removal-policy': case 'input/import': return {};
-      case 'input/accounts':return {items:[],offset:0,limit:50,total:0,has_next:false};
+      case 'input/import': return query.get('origin') === 'manual'
+        ? manualJob : {job_id:31,state:'running',origin:'autofeed'};
+      case 'settings': return {};
+      case 'login': return {username:'admin'};
+      case 'removal-policy': return rules;
+      case 'input/accounts': return v13 ? {items:[savedAccount], offset:Number(query.get('offset')),limit:50,total:2486,has_next:true}
+        : {items:[],offset:0,limit:50,total:0,has_next:false};
+      case 'input/accounts/12': return {account:savedAccount,checks:[{kind:'account_capacity_strike',reason:'Account was full',happened:1700000000}],streams:{items:[{id:5,name:'Fixture channel',state:'ready',consecutive_failures:1}],total:1,offset:0,limit:50,has_next:false}};
+      case 'input/accounts/13': case 'input/accounts/14': {
+        const id = Number(path.split('/').at(-1));
+        return {account:{id,provider:'fixtures.example',kind:'portal',status:id === 13 ? 'ready' : 'needs_playlist',
+          state:id === 13 ? 'healthy' : 'needs_playlist'},checks:[],streams:{items:[],total:0,offset:0,limit:50,has_next:false}};
+      }
+      case 'input/import/history': return {items:[],offset:0,limit:50,total:0,has_next:false};
+      case 'input/import/31': return {job_id:31,state:'imported',origin:'autofeed',accounts_added:8};
+      case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'promoted live ghost',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
       default: throw Error('Unexpected GET /api/' + path);
     }
   };
@@ -62,7 +147,7 @@ async function run(viewport) {
       const url=new URL(route.request().url()), path=url.pathname;
       if(path.startsWith('/api/')) {
         const key=path.slice(5);
-        const data=route.request().method()==='POST'?mutate(key,route.request().postDataJSON()):read(key);
+        const data=route.request().method()==='POST'?mutate(key,route.request().postDataJSON()):read(key,url.searchParams);
         return await route.fulfill({json:data});
       }
       const file = path === '/' ? 'index.html' : path.replace(/^\/admin\//,'');
@@ -95,10 +180,12 @@ async function run(viewport) {
   assert.equal(await dismiss.evaluate(e=>document.activeElement===e),true);
   if (imageDir) await completion.screenshot({path:join(imageDir,'setup-complete-'+viewport.width+'.png')});
   await completion.getByRole('link',{name:'Open Sources'}).click();
+  await page.locator('#open-import').click();
   await page.locator('#source-import textarea').waitFor();
+  await page.locator('#import-dialog').getByRole('button',{name:'Close'}).click();
   assert.equal(new URL(page.url()).hash,'#input');
   assert.equal(await completion.isVisible(),false);
-  await Promise.all([page.waitForResponse('**/api/setup'),page.getByRole('link',{name:'Status',exact:true}).click()]);
+  await Promise.all([page.waitForResponse('**/api/setup'),page.getByRole('link',{name:'Overview',exact:true}).click()]);
   await Promise.all([page.waitForResponse('**/api/setup'),page.reload()]);
   assert.equal(await completion.isVisible(),false);
   assert.equal(await wizard.isVisible(),false);
@@ -138,7 +225,31 @@ async function run(viewport) {
   assert.equal(await term.evaluate(e=>document.activeElement===e),true);
   await row.getByRole('button',{name:'Find station',exact:true}).click();
   await row.locator('.guide-candidates').last().getByText('BBC One London',{exact:true}).waitFor();
-  await output.getByText('Programme guide settings',{exact:true}).click();
+  const channelFilter = output.getByRole('searchbox',{name:'Find a channel'});
+  const visibleChannels = output.locator('.tuner-channels > details:visible > summary .channel-identity strong');
+  await channelFilter.fill('BBC Two');
+  await health.selectOption('missing');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC Two']);
+
+  const currentTab = tab => output.locator(`[data-tuner-tab="${tab}"][aria-current="page"]`);
+  await output.getByRole('link',{name:'Guide',exact:true}).click();
+  await currentTab('guide').waitFor();
+  assert.equal(await channelFilter.inputValue(),'');
+  assert.equal(await health.inputValue(),'');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC One','BBC Two']);
+
+  await page.goBack();
+  await currentTab('lineup').waitFor();
+  assert.equal(await channelFilter.inputValue(),'BBC Two');
+  assert.equal(await health.inputValue(),'missing');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC Two']);
+
+  await page.goForward();
+  await currentTab('guide').waitFor();
+  assert.equal(await channelFilter.inputValue(),'');
+  assert.equal(await health.inputValue(),'');
+  assert.deepEqual(await visibleChannels.allTextContents(),['BBC One','BBC Two']);
+  await assertPageLayout(page,'#output');
   await output.getByLabel('External XMLTV URL').fill('https://epg.example/listings.xml');
   await output.getByRole('button',{name:'Save feed'}).click();
   await output.getByText('External feed · epg.example').waitFor();
@@ -147,6 +258,7 @@ async function run(viewport) {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Sources',exact:true}).click();
   assert.equal(await page.locator('#portal-form').count(),0);
+  await page.locator('#open-import').click();
   const form=page.locator('#import-form');
   const encodedList=Buffer.from('https://operator.example/subscriptions.txt').toString('base64');
   await form.locator('textarea').fill(encodedList);
@@ -154,19 +266,95 @@ async function run(viewport) {
   await form.getByRole('button',{name:'Import list'}).click();
   await form.getByText('Reading your list in the background…').waitFor();
   assert.deepEqual(receivedImport,{text:encodedList,authorised:true});
+  await page.locator('#import-dialog').getByRole('button',{name:'Close'}).click();
+  await page.getByRole('link',{name:'Autofeed settings'}).click();
+  await page.locator('#autofeed-key-status').getByText('No key saved.').waitFor();
   await switchTuners(page,profile,channels,roster);
-  setup = {state:'active',step:'sources',profile_id:'primary',has_sources:true};
-  await page.getByRole('link',{name:'Status',exact:true}).click();
+  manualJob = {...manualJob,state:'imported',processed:1};
+  setup = {state:'active',step:'sources',profile_id:'primary',has_sources:false};
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
   const next = wizard.getByRole('button',{name:'Next'});
   await next.waitFor();
   await page.getByRole('link',{name:'Tuners',exact:true}).click();
   await wizard.waitFor({state:'hidden'});
   await page.route('**/api/setup',r=>r.fulfill({status:503,body:'Setup temporarily unavailable'}),{times:1});
-  await page.getByRole('link',{name:'Status',exact:true}).click();
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.getByText('Setup temporarily unavailable',{exact:true}).waitFor();
   // Let the normal five-second dashboard poll restore the wizard.
   await next.waitFor({timeout:12000});
   assert.equal(await page.locator('#setup-outcome').textContent(),'');
+  assert.equal(await next.isDisabled(),true);
+  assert.equal(await wizard.locator('#import-form').isVisible(),false);
+
+  const useAutofeed = wizard.getByRole('radio',{name:'Use Autofeed',exact:true});
+  const useManual = wizard.getByRole('radio',{name:/Enter URLs manually/i});
+  if (viewport.width === viewportSizes[1].width) {
+    // A failed Autofeed read must not block the independent manual option.
+    const failedFeedRead = page.waitForResponse(r => r.url().endsWith('/api/autofeed') && r.status() === 503,{timeout:12000});
+    await page.route('**/api/autofeed',r=>r.fulfill({status:503,body:'Autofeed temporarily unavailable'}),{times:1});
+    await useManual.check();
+    const manual = wizard.locator('#import-form');
+    await manual.waitFor();
+    await manual.locator('textarea').fill('https://manual.example/list.txt');
+    await manual.getByRole('checkbox').check();
+    await manual.getByRole('button',{name:'Import list'}).click();
+    await manual.getByText('Reading your list in the background…').waitFor();
+    assert.deepEqual(receivedImport,{text:'https://manual.example/list.txt',authorised:true});
+    await failedFeedRead;
+    assert.equal(autofeed.settings.enabled,false);
+    assert.equal(await next.isDisabled(),true);
+    manualJob = {...manualJob,state:'failed',summary:'No entries found in the fixture list.'};
+    await manual.getByText('No entries found in the fixture list.').waitFor({timeout:12000});
+    assert.equal(await manual.locator('textarea').inputValue(),'https://manual.example/list.txt');
+    assert.equal(await next.isDisabled(),true);
+    await manual.getByRole('button',{name:'Import list'}).click();
+    await manual.getByText('Reading your list in the background…').waitFor();
+    manualJob = {...manualJob,state:'imported',processed:1};
+  } else {
+    await useAutofeed.check();
+    const feedForm = wizard.locator('#setup-autofeed-form');
+    const key = feedForm.getByLabel('Redlisten API key',{exact:true});
+    const subreddit = feedForm.getByLabel('Subreddit',{exact:true});
+    const enable = feedForm.getByRole('button',{name:'Enable Autofeed'});
+    const permission = feedForm.getByRole('checkbox',{name:/I am authorised/});
+    await key.waitFor();
+    if (imageDir) await wizard.screenshot({path:join(imageDir,'setup-autofeed-'+viewport.width+'.png')});
+    await subreddit.fill('fixture');
+    await key.fill('fixture-only');
+    await useManual.check();
+    await wizard.locator('#import-form').waitFor();
+    await useAutofeed.check();
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await subreddit.inputValue(),'fixture');
+    await key.fill('fixture-only');
+    await enable.click();
+    assert.equal(autofeed.settings.enabled,false,'authorisation is required');
+    await permission.check();
+    const unavailable = r => r.request().method() === 'POST'
+      ? r.fulfill({status:503,body:'Could not save Autofeed settings'}) : r.fallback();
+    await page.route('**/api/autofeed',unavailable);
+    await enable.click();
+    await wizard.getByText('Could not save Autofeed settings',{exact:true}).waitFor();
+    assert.equal(await key.inputValue(),'fixture-only');
+    await page.unroute('**/api/autofeed',unavailable);
+    await enable.click();
+    await feedForm.getByText(/Key saved/).waitFor();
+    assert.deepEqual(autofeed.settings,{...initialFeedSettings,subreddit:'fixture',authorised:true,enabled:true});
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await next.isDisabled(),true);
+    await page.getByRole('link',{name:'Sources',exact:true}).click();
+    await page.getByRole('link',{name:'Autofeed settings'}).click();
+    await page.locator('#autofeed-key-status').getByText(/Key saved/).waitFor();
+    assert.equal(await page.locator('#autofeed-form input[name=subreddit]').inputValue(), 'fixture');
+    await page.getByRole('link',{name:'Overview',exact:true}).click();
+    await page.reload();
+    await wizard.getByText('Checking Redlisten.',{exact:true}).waitFor();
+    assert.equal(await useAutofeed.isChecked(),true);
+    assert.equal(await key.inputValue(),'');
+    assert.equal(await next.isDisabled(),true);
+  }
+  setup = {...setup,has_sources:true};
+  await wizard.getByText(/Accounts are saved/).waitFor({timeout:12000});
   await next.focus();
   await page.keyboard.press('Enter');
   await wizard.getByRole('heading',{name:'Connect your media server'}).waitFor();
@@ -180,12 +368,151 @@ async function run(viewport) {
   else await dismiss.click();
   await completion.waitFor({state:'hidden'});
   assert.equal(await page.locator('#status-heading').evaluate(e=>document.activeElement===e),true);
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
   const upstream = page.locator('#upstream-info');
   await upstream.locator('summary').click();
   await upstream.getByText(/1.5 kB read from provider responses/).waitFor();
   assert.equal(await upstream.locator('dt').count(),7);
   assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
+  await page.locator('#channel-coverage').getByText('Partial roster').waitFor();
+  v13 = true;
+  monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
+  monitor.live = [{channel_id:'channel-0',primary:12,ghost:9},{channel_id:'new-york',primary:12}];
+  await page.route('**/api/outgoing/*/thumbnail?*',r=>r.fulfill({status:204}));
+  await page.reload();
+  const Overview = page.locator('#live-overview');
+  await Overview.getByText('2 accounts in use',{exact:false}).waitFor().catch(async error => {
+    throw new Error([error.message, await page.locator('#notice').textContent(), await Overview.textContent(), ...errors].join('\n'));
+  });
+  assert.equal(await page.locator('#overview-accounts tbody tr').count(),3);
+  await page.locator('#overview-tuner').selectOption('second');
+  await page.locator('#overview-channels').getByText('7/10',{exact:true}).waitFor();
+  const colour = e => getComputedStyle(e).color;
+  assert.equal(await page.locator('.roster-fraction').first().evaluate(colour), await page.locator('.roster-fraction').first().locator('..').evaluate(colour));
+  await page.locator('#overview-tuner').selectOption('primary');
+  await page.locator('#overview-channels').getByText('London 32',{exact:true}).waitFor();
+  const heights = await page.locator('.overview-columns').evaluate(e=>[...e.children].map(x=>x.offsetHeight));
+  assert.ok(heights[0] > heights[1]);
+  await page.locator('#appearance').selectOption('light');
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-appearance'),'light');
+  await assertNavigationContrast(page);
+  await page.locator('#overview-accounts').getByRole('link',{name:'Account #12',exact:true}).first().click();
+  await page.locator('#account-detail').getByText('Consecutive full checks · 3 / 5').waitFor();
+  await page.locator('#accounts-title').getByText('2,486 accounts').waitFor();
+  await assertNavigationContrast(page);
+  await assertPageLayout(page,'#input');
+  if (imageDir) await page.screenshot({path:join(imageDir,'sources-light-'+viewport.width+'.png')});
+  await page.locator('#appearance').selectOption('dark');
+  await assertNavigationContrast(page);
+  await page.locator('#appearance').selectOption('light');
+  await page.locator('#queue-pages').getByRole('button',{name:'Next'}).click();
+  await page.waitForURL('**/*offset=50');
+  autofeed.settings = {...initialFeedSettings};
+  autofeed.key_set = false;
+  autofeed.status.message = 'Autofeed is disabled.';
+  await page.getByRole('link',{name:'Autofeed settings'}).click();
+  const feed = page.locator('#autofeed');
+  const key = feed.getByLabel('Redlisten API key', {exact:true});
+  const remove = feed.locator('#autofeed-remove-key');
+  const enabled = feed.getByLabel('Enable Autofeed', {exact:true});
+  const save = feed.getByRole('button',{name:'Save changes'});
+  const discard = feed.getByRole('button',{name:'Discard changes'});
+  const savedResult = feed.locator('#autofeed-save-result');
+  const keyStatus = feed.locator('#autofeed-key-status');
+  await keyStatus.getByText('No key saved.').waitFor();
+  if (imageDir) await feed.screenshot({path:join(imageDir,'autofeed-light-'+viewport.width+'.png')});
+  assert.equal(await remove.isDisabled(), true);
+  const keyLink = feed.getByRole('link',{name:/Get a Redlisten API key/});
+  assert.equal(await keyLink.getAttribute('href'), 'https://app.redlisten.com/');
+  assert.equal(await keyLink.getAttribute('target'), '_blank');
+  assert.equal(await feed.getByRole('button',{name:/^Help:/}).count(), 7);
+  const thresholdHelp = feed.getByRole('button',{name:'Help: Refill threshold'});
+  const tooltip = page.getByRole('tooltip');
+  await thresholdHelp.hover();
+  await tooltip.getByText(/across all tuners/).waitFor();
+  await page.keyboard.press('Escape');
+  await tooltip.waitFor({state:'hidden'});
+  await feed.getByLabel('Refill threshold (queued accounts)').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await thresholdHelp.evaluate(button=>button === document.activeElement), true);
+  await tooltip.waitFor();
+  await page.keyboard.press('Escape');
+  await thresholdHelp.click();
+  await tooltip.waitFor();
+  const bubble = await tooltip.boundingBox();
+  assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= viewport.width);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true);
+  const subreddit = feed.getByLabel('Subreddit',{exact:true});
+  const authorised = feed.getByRole('checkbox',{name:/I am authorised/});
+  await subreddit.fill('fixture');
+  await authorised.check();
+  await subreddit.fill('another');
+  assert.equal(await authorised.isChecked(), false);
+  await authorised.check();
+  await key.fill('fixture-only');
+  await enabled.check();
+  await save.click();
+  await keyStatus.getByText(/Key saved/).waitFor();
+  assert.equal(await key.inputValue(), '');
+  assert.equal(await remove.isEnabled(), true);
+  await remove.click();
+  await keyStatus.getByText(/Save changes to remove/).waitFor();
+  assert.equal(autofeed.key_set, true);
+  assert.equal(await enabled.isChecked(), false);
+  assert.equal(await key.isDisabled(), true);
+  await remove.click();
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await discard.click();
+  await savedResult.getByText('Unsaved changes discarded.').waitFor();
+  assert.equal(await remove.textContent(), 'Remove the stored API key');
+  assert.equal(await enabled.isChecked(), true);
+  await remove.click();
+  await save.click();
+  await savedResult.getByText('Settings saved.').waitFor();
+  await keyStatus.getByText('No key saved.').waitFor();
+  assert.equal(autofeed.key_set, false);
+  assert.equal(await remove.isDisabled(), true);
+  assert.equal(await enabled.isChecked(), false);
+  await page.getByRole('link',{name:'Activity',exact:true}).click();
+  await page.getByText('Switched playback source').click();
+  await page.getByRole('link',{name:'Previous account #9'}).waitFor();
+  await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
+  await page.getByRole('link',{name:'Settings',exact:true}).click();
+  await assertNavigationContrast(page);
+  await page.locator('#admin nav [aria-current=page]').first().waitFor();
+  assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Strike rules']);
+  if (viewport.width < 420) {
+    const wrapping = await page.locator('.masthead nav a, #admin nav a').evaluateAll(links => links.some(link => {
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      return range.getClientRects().length !== 1;
+    }));
+    assert.equal(wrapping, false, 'Mobile navigation keeps each label on one line');
+  }
+  if (imageDir) await page.screenshot({path:join(imageDir,'settings-light-'+viewport.width+'.png')});
+  const threshold = page.getByRole('spinbutton',{name:'Account at capacity threshold'});
+  await threshold.fill('3');
+  await page.getByRole('button',{name:'Save rules'}).click();
+  await page.getByRole('dialog').getByText(/Account at capacity · 4/).waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'Confirm'}).click();
+  await page.getByText('Strike rules saved.').waitFor();
+  assert.equal(rules.account_capacity,3);
+  await page.evaluate(() => {location.hash = '#input?account=13';});
+  const account = page.locator('#account-detail');
+  await account.getByRole('button',{name:'Refresh portal channels'}).click();
+  await account.getByText('42 channels imported.').waitFor();
+  await page.evaluate(() => {location.hash = '#input?account=14';});
+  await account.getByText(/Add an operator playlist URL/).waitFor();
+  assert.equal(await account.getByRole('button',{name:'Refresh portal channels'}).count(),0);
+  await page.evaluate(() => {location.hash = '#input?view=history&job=31';});
+  await page.locator('#import-history').getByText('8 accounts added', {exact:false}).waitFor();
+  await page.getByRole('link',{name:'← Import history'}).click();
+  await page.locator('#import-history').getByText('No imports yet.').waitFor();
   assert.deepEqual(errors,[]);
   await page.close();
   console.log('PASS real browser UI ' + viewport.width + 'x' + viewport.height);
@@ -207,13 +534,15 @@ async function switchTuners(page,first,channels,roster) {
   await go('output?tuner=primary&connect=jellyfin');
   await playlist.waitFor();
   assert.equal(await playlist.inputValue(),first.tuner_url+'/playlist.m3u');
-  await go('output?tuner=other&connect=jellyfin');
+  await go('output?tuner=other&connect=jellyfin&tab=guide');
   await page.getByText('Unable to load this lineup. Retrying shortly.').waitFor();
   assert.equal(await content.isVisible(),false);
   unavailable=false;
   await page.evaluate(()=>import('/admin/ui/output.js').then(m=>m.refresh()));
   await playlist.waitFor();
   assert.equal(await playlist.inputValue(),second.tuner_url+'/playlist.m3u');
+  assert.equal(await content.locator('[data-tuner-view="guide"]').isVisible(),true,
+    'Guide tab reappears after automatic retry');
   // Parameter-only navigation also changes the open client setup panel.
   await go('output?tuner=other&connect=plex');
   await content.getByRole('textbox',{name:'Tuner address',exact:true}).waitFor();
@@ -237,6 +566,9 @@ async function switchTuners(page,first,channels,roster) {
   await (await staleReply).finished();
   await page.evaluate(()=>import('/admin/ui/output.js').then(m=>m.refresh()));
   assert.equal(await playlist.inputValue(),second.tuner_url+'/playlist.m3u');
+  for (const route of ['profiles','channels?profile_id=other','roster?profile_id=other','guide?profile_id=other','guide?profile_id=primary']) {
+    await page.unroute('**/api/' + route);
+  }
 }
 
 async function runReal(admin) {
@@ -252,6 +584,12 @@ async function runReal(admin) {
     await wizard.locator('#setup-tuner').selectOption('preset:uk-london');
     await wizard.getByRole('button',{name:'Next',exact:true}).click();
     await wizard.getByRole('heading',{name:'Add a source'}).waitFor();
+    await wizard.getByRole('radio',{name:'Use Autofeed',exact:true}).check();
+    await wizard.locator('#setup-feed-key').waitFor();
+    assert.equal(await wizard.locator('#setup-feed-key').inputValue(),'');
+    await wizard.getByRole('radio',{name:/Enter URLs manually/i}).check();
+    await wizard.locator('#import-form textarea').waitFor();
+    if (imageDir) await wizard.screenshot({path:join(imageDir,'setup-manual-'+viewportSizes[1].width+'.png')});
     // The unpopulated tuner is deliberate. A fresh installation should expose
     // its lineup and XMLTV channel IDs before an operator connects a provider.
     await wizard.getByRole('button',{name:'Skip for now'}).click();
@@ -288,19 +626,63 @@ async function runReal(admin) {
     await row.getByRole('searchbox',{name:'Find another guide station'}).fill('synthetic-station');
     await row.getByRole('button',{name:'Find station',exact:true}).click();
     await row.getByText('No matching guide stations.').waitFor();
-    await tuner.getByText('Programme guide settings',{exact:true}).click();
+    await tuner.getByRole('link',{name:'Guide',exact:true}).click();
     await tuner.getByRole('button',{name:'Refresh listings'}).click();
     await tuner.getByText('Guide refresh requested.').waitFor();
     await row.locator(':scope > summary').click();
-    await tuner.getByText('Programme guide settings',{exact:true}).click();
+    await tuner.getByRole('link',{name:'Lineup',exact:true}).click();
     for(const size of viewportSizes) {
       await page.setViewportSize(size);
       await tuner.getByRole('button',{name:'Connect to Jellyfin'}).scrollIntoViewIfNeeded();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(imageDir) await page.screenshot({path:join(imageDir,'lineup-'+size.width+'.png')});
     }
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Playback',exact:true}).click();
+    await page.locator('#output-settings input').first().waitFor();
+    assert.equal(await page.locator('#playback-controls > details').count(),0);
+    await page.getByRole('link',{name:'Network',exact:true}).click();
+    const network = page.locator('#network-controls');
+    await network.getByRole('textbox',{name:'Tuner URL override'}).waitFor();
+    assert.deepEqual(await page.locator('#admin nav [aria-current=page]').allTextContents(), ['Network']);
+    const url = network.getByRole('textbox',{name:'Tuner URL override'});
+    await url.fill('http://preview.test:9192');
+    await network.getByRole('button',{name:'Discard changes'}).click();
+    assert.equal(await url.inputValue(),'');
+    await url.fill('http://preview.test:9192');
+    await network.getByRole('button',{name:'Save network settings'}).click();
+    await network.getByRole('status').getByText(/Restart Antennarr/).waitFor();
+    assert.equal(await network.locator('#network-url').textContent(),address);
+    await page.reload();
+    assert.equal(await url.inputValue(),'http://preview.test:9192');
+    await url.fill('');
+    await network.getByRole('button',{name:'Save network settings'}).click();
+    await network.getByText('Network settings saved.').waitFor();
+    await page.getByRole('link',{name:'Sources',exact:true}).click();
+    await page.getByRole('link',{name:'Autofeed settings'}).click();
+    const feed = page.locator('#autofeed');
+    const key = feed.getByLabel('Redlisten API key',{exact:true});
+    const keyStatus = feed.locator('#autofeed-key-status');
+    const remove = feed.locator('#autofeed-remove-key');
+    const saveFeed = feed.getByRole('button',{name:'Save changes'});
+    await keyStatus.getByText('No key saved.').waitFor();
+    await key.fill('fixture-only');
+    await saveFeed.click();
+    await keyStatus.getByText(/Key saved/).waitFor();
+    assert.equal(await key.inputValue(), '');
+    assert.equal(await feed.getByLabel('Enable Autofeed',{exact:true}).isChecked(), false);
+    await remove.click();
+    await saveFeed.click();
+    await keyStatus.getByText('No key saved.').waitFor();
+    assert.equal(await remove.isDisabled(), true);
+    const settings = await page.evaluate(async () => {
+      const response = await fetch('/api/autofeed');
+      return response.json();
+    });
+    assert.equal(settings.key_set, false);
+    assert.equal(settings.settings.enabled, false);
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, matching M3U/XMLTV channel IDs, guide actions, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed key save/removal, and responsive layout');
   } finally { await context.close(); }
 }
 

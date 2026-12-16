@@ -1,12 +1,57 @@
+# v1.3.0
+
+Antennarr 1.3 introduces the redesigned workspace, account-list imports and Redlisten Autofeed, separate account and stream failure rules, and live thumbnails. Guide maintenance can be switched off for individual tuners, and each tuner’s M3U playlist can be downloaded.
+
+This release includes the v1.2.3 backup and restore fixes, FFmpeg and FFprobe validation, and refreshed dependencies. The bundled FFmpeg scan findings and their applicability to Antennarr are documented in the [security review](https://github.com/fxPPC/Antennarr/blob/v1.3.0/docs/security/1.3.0-ffmpeg-review.md). Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. Linux requires FFmpeg and FFprobe on your PATH. The Docker image supports both architectures.
+
+Back up your data and deployment settings before upgrading. Version 1.3 uses database schema 12. To return to 1.2, restore a backup made with the previous release. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.0/docs/INSTALL.md)
+
+```sh
+docker pull antennarr/antennarr:v1.3.0
+```
+
+# v1.3.0-beta.2
+
+- Redlisten Autofeed is available in Sources and in the first-run setup wizard.
+- The updated workspace groups diagnostics and lets you download a tuner’s M3U playlist.
+- Programme guide maintenance can be switched off for each tuner.
+
+Download the universal macOS or Windows installer, or the standalone Linux archive for AMD64 or ARM64. The Linux binary requires FFmpeg and FFprobe on your PATH. The Docker image supports both Linux architectures. Both Docker scan reports record the approved unfixed Low-severity FFmpeg finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr).
+
+```sh
+docker pull antennarr/antennarr:v1.3.0-beta.2
+```
+
+Back up your data and deployment settings before upgrading. If you are keeping stable alongside the beta, use a separate data directory and ports. Stable v1.2.2 uses schema 11 and the beta uses schema 12. To return to v1.2.2 after an in-place upgrade, restore the pre-upgrade backup with the previous release. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.2/docs/INSTALL.md)
+
+# v1.3.0-beta.1
+
+## What’s new since v1.2.2
+
+The first 1.3 beta keeps Plex and Jellyfin tuner setup familiar and redesigns the web interface. The sidebar leads to Overview, Tuners, Sources, Activity, and Settings. Switch between tuners from Overview, see channel health beside account activity, and choose System, Light, or Dark appearance. [Find your way around the new workspace](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.1/docs/UI-1.3.md)
+
+- **Sources and imports.** Submit one or more plain or Base64-encoded list URLs in the web interface or authenticated API. Each submission has its own result and history entry. Search and filter shared accounts and inspect their checks and related streams.
+- **Separate strike rules.** Account failures, full accounts, and stream failures have independent rules. New installations default to two account failures, five confirmed full checks, and two stream failures. Full checks count at least six hours apart. A confirmed free slot resets the capacity streak.
+- **Live thumbnails.** Overview takes a small still from the stream Antennarr is already sending. Reloads reuse it, and a successful failover refreshes it. Capturing a still uses the existing playback connection.
+- **Network settings.** Save the advertised tuner address and an application-managed TCP port range for the next restart. Docker Compose and the Windows installer retain control of the ports they set.
+
+**Autofeed is in development.** Sources includes a placeholder **Autofeed settings** page while the internal automation comes together. Manual imports and the authenticated import API are available in this beta.
+
+## Try the beta
+
+Use the universal Mac disk image (Apple silicon and Intel), Windows Setup (x64 and ARM64), or Docker (Linux amd64 and ARM64):
+
+```sh
+docker pull antennarr/antennarr:v1.3.0-beta.1
+```
+
+**[v1.2.2 remains the default stable release](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.2).** Try the beta on a separate copy of your data and separate ports, or make a full backup from 1.2 before updating. The beta upgrades the catalogue to schema 12. To return to 1.2, stop the beta and restore the pre-upgrade backup with your previous version, ports, and tuner addresses. [Upgrade and rollback](https://github.com/fxPPC/Antennarr/blob/v1.3.0-beta.1/docs/INSTALL.md#upgrade)
+
+The Docker image includes FFmpeg 9.1. Both Docker scan reports document the approved unfixed Low-severity finding, [CVE-2026-137076](https://images.chainguard.dev/security/CGA-8pv7-qjp5-pmcr).
+
 # v1.2.3
 
-Full backups now stop with an error if they would exceed the 10,000-file restore limit. Restore preserves files named like `antennarr.db-wal` or `antennarr.db-shm` outside the catalogue directory.
-
-The desktop launcher validates the configured FFmpeg executable before running its startup check. Release builds also reject container scans with ignored findings.
-
-This patch keeps catalogue schema 11. Existing 1.2 installations can keep their data directory, tuner addresses, and ports. [Upgrade and rollback](INSTALL.md#upgrade)
-
-The Linux release review permits the single unfixed Low finding CVE-2026-137076 in Wolfi FFmpeg 9.1-r1 only if both final architecture scans match it exactly. [Version-specific security review](https://github.com/fxPPC/Antennarr/blob/v1.2.3/scripts/release-security-reviews.json)
+This stable patch enforces the 10,000-file backup limit during creation and preserves files with SQLite sidecar names outside the catalogue directory on restore. The desktop launcher checks FFmpeg and FFprobe before running either. Release scans reject ignored findings. The catalogue stays on schema 11. [Stable release and downloads](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.3)
 
 # v1.2.2
 

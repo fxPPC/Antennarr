@@ -33,7 +33,7 @@ var schema string
 //go:embed guide_schema.sql
 var guideSchema string
 
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 type Store struct {
 	// Bulk imports yield between batches so live health writes cannot time out.
@@ -223,7 +223,7 @@ func open(root string, defaults bool) (*Store, error) {
 		if err == nil && defaults {
 			// Seed once in the new-database transaction. Existing policies, including
 			// deliberately disabled removal, must never change on an image update.
-			_, err = tx.Exec(`INSERT INTO settings(name,value) VALUES('removal_policy','{"account_failures":2,"stream_failures":3}')`)
+			_, err = tx.Exec(`INSERT INTO settings(name,value) VALUES('removal_policy','{"account_failures":2,"stream_failures":2,"account_capacity":5}')`)
 		}
 		if err == nil && !defaults {
 			_, err = tx.Exec("INSERT INTO settings(name,value) VALUES('multi_tuner_presets_seeded','1'); UPDATE output_profiles SET name='Existing tuner',preset_id='',market='',country='',timezone='',guide_location=''")
@@ -304,6 +304,11 @@ func open(root string, defaults bool) (*Store, error) {
 	if _, e = store.PruneDeadProviders(); e != nil {
 		return fail("prune dead providers", e)
 	}
+	if version < 12 {
+		if e = store.migrateImportReceipts(); e != nil {
+			return fail("migrate import receipts", e)
+		}
+	}
 	return store, nil
 }
 func (s *Store) Close() error { return s.DB.Close() }
@@ -321,8 +326,17 @@ func (s *Store) Import(entries []ingest.Entry, provenance string) (int, error) {
 	return n, err
 }
 
+func (s *Store) ImportDiscoveredCatalogue(entries []ingest.Entry) (int, error) {
+	n, _, err := s.importWithCounts(entries, "Provider catalogue", false)
+	return n, err
+}
+
 // Count distinct accounts across the committed batches for the import receipt.
 func (s *Store) ImportWithCounts(entries []ingest.Entry, provenance string) (int, ImportCounts, error) {
+	return s.importWithCounts(entries, provenance, true)
+}
+
+func (s *Store) importWithCounts(entries []ingest.Entry, provenance string, reimportRetired bool) (int, ImportCounts, error) {
 	counts := ImportCounts{}
 	seen := map[int64]bool{}
 	if len(entries) == 0 || len(entries) > 20000 {
@@ -344,7 +358,7 @@ func (s *Store) ImportWithCounts(entries []ingest.Entry, provenance string) (int
 	}
 	total := 0
 	for start := 0; start < len(entries); start += 100 {
-		n, added, e := s.importBatch(entries[start:min(start+100, len(entries))], provenance)
+		n, added, e := s.importBatch(entries[start:min(start+100, len(entries))], provenance, reimportRetired)
 		if e != nil {
 			return total, counts, e
 		}
@@ -365,7 +379,7 @@ func (s *Store) ImportWithCounts(entries []ingest.Entry, provenance string) (int
 
 // Earlier committed batches remain on a later database error; retrying is
 // idempotent. Each batch keeps stream metadata and its mappings atomic.
-func (s *Store) importBatch(entries []ingest.Entry, provenance string) (int, map[int64]bool, error) {
+func (s *Store) importBatch(entries []ingest.Entry, provenance string, reimportRetired bool) (int, map[int64]bool, error) {
 	s.catalogueWrites.Lock()
 	defer s.catalogueWrites.Unlock()
 	tx, e := s.DB.Begin()
@@ -378,7 +392,8 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string) (int, map
 		return 0, nil, e
 	}
 	accounts := map[int64]bool{}
-	now := time.Now().Unix()
+	importedAt := time.Now()
+	now := importedAt.Unix()
 	count := 0
 	changed := []int64{}
 	for _, entry := range entries {
@@ -395,15 +410,26 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string) (int, map
 		if e != nil {
 			return 0, nil, e
 		}
-		_, e = tx.Exec(`INSERT INTO accounts(id,identity,provider,kind,secret,created,rate_key) VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,?,?,?,?) ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,rate_key=excluded.rate_key`, identity, u.Host, entry.Kind, protected, now, ProviderKey(u.Host))
+		var aid int64
+		var capacityRetired bool
+		e = tx.QueryRow(`INSERT INTO accounts(id,identity,provider,kind,secret,created,rate_key)
+		 VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,?,?,?,?)
+		 ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,rate_key=excluded.rate_key
+		 RETURNING id,(state='retired' AND last_failure_kind='full_connections')`,
+			identity, u.Host, entry.Kind, protected, now, ProviderKey(u.Host)).Scan(&aid, &capacityRetired)
 		if e != nil {
 			return 0, nil, e
 		}
-		var aid int64
-		if e = tx.QueryRow("SELECT id FROM accounts WHERE identity=?", identity).Scan(&aid); e != nil {
-			return 0, nil, e
+		if _, seen := accounts[aid]; !seen {
+			restored := false
+			if reimportRetired && capacityRetired {
+				restored, e = reviveCapacityRetirement(tx, aid, importedAt)
+				if e != nil {
+					return 0, nil, e
+				}
+			}
+			accounts[aid] = aid > previousMax || restored
 		}
-		accounts[aid] = aid > previousMax
 		_, e = tx.Exec(`INSERT INTO provenance VALUES(?,?,?,?,?) ON CONFLICT(account_id,fingerprint) DO UPDATE SET last_seen=excluded.last_seen`, aid, fingerprint(provenance), provenance, now, now)
 		if e != nil {
 			return 0, nil, e

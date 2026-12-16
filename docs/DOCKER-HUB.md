@@ -1,19 +1,26 @@
 # Antennarr
 
-Antennarr brings IPTV streams into Plex Live TV & DVR and Jellyfin Live TV. Choose a city and import your sources. Antennarr tests feeds and keeps a live backup when one is available. Viewers on the same channel can share playback across both servers.
+Bring your IPTV sources into Plex Live TV & DVR or Jellyfin Live TV. Pick a city preset and import your sources. Antennarr checks each feed and keeps a live backup when one is available.
 
-## Install the current stable 1.2 series
+## Stable · v1.3.0
+
+Use `latest` for the default stable release on Linux amd64 or ARM64. Use `1.3` to stay on that series, or `v1.3.0` to pin this release.
 
 ```sh
-docker pull antennarr/antennarr:1.2
+docker pull antennarr/antennarr:latest
 ```
 
-The image runs on Linux amd64 and ARM64. Use `1.2` to follow this series, `v1.2.3` to pin this release, or `latest` for the newest stable series.
+Version 1.3 adds a redesigned interface, account-list imports, Redlisten Autofeed, live thumbnails, and independent failure rules. Back up your data before upgrading. To return to 1.2, restore a backup made with 1.2.
 
-Open the web interface, choose one of the 20 city presets, and import your sources. For Plex, add the tuner address in **Live TV & DVR** and map the guide. For Jellyfin, use **Connect to Jellyfin** to get the tuner's M3U and XMLTV URLs for **Dashboard → Live TV**. Each of the six default tuner slots has its own lineup. [Docker installation](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [City and tuner setup](https://github.com/fxPPC/Antennarr/blob/stable/docs/MULTI-TUNER.md)
+[Docker setup and rollback](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md) · [Mac and Windows downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0)
 
-Docker Hub retains the final 1.0.9 and 1.1.4 images alongside current 1.2. GitHub keeps the older [release downloads](https://github.com/fxPPC/Antennarr/releases).
+## Available images
 
-**Before upgrading**, save a full backup in the version you currently run. Save the running Docker image if you need that exact patch for rollback. [Image backup and rollback](https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md#upgrade) Keep the same appdata, network, ports, and tuner addresses. Stable 1.2 upgrades older catalogues to schema 11. To go back to 1.0 or 1.1, restore the full backup made in that version.
+| Series | Versioned tag | Series tag |
+| --- | --- | --- |
+| Current stable 1.3 | `v1.3.0` | `1.3`, `latest` |
+| Previous stable 1.2 | `v1.2.3` | `1.2` |
+| Final 1.1 release | `v1.1.4` | `1.1` |
+| Final 1.0 release | `v1.0.9` | `1.0` |
 
-[Current stable release and desktop downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Source and support](https://github.com/fxPPC/Antennarr)
+Docker Hub retains the newest stable image per series. Save your current image and back up your data before upgrading if you need an exact rollback. Older source and release downloads remain in [GitHub Releases](https://github.com/fxPPC/Antennarr/releases).

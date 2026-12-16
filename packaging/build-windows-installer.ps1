@@ -1,7 +1,7 @@
 # Compile the Windows desktop installer from the x64 and ARM64 release payloads.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^v1\.[12]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?\z')][string]$Version,
+    [Parameter(Mandatory)][ValidatePattern('^v1\.[123]\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?\z')][string]$Version,
     [Parameter(Mandatory)][string]$Amd64PayloadZip,
     [Parameter(Mandatory)][string]$Arm64PayloadZip,
     [Parameter(Mandatory)][string]$OutputDir

@@ -22,16 +22,19 @@ var ErrBusy = errors.New("all tuners in use")
 type Runner func(context.Context, string, func([]byte)) error
 
 type Manager struct {
-	mu              sync.Mutex
-	channels        map[string]*channel
-	runners         map[string]*channel
-	active, limit   int
-	grace           time.Duration
-	runner          Runner
-	transport       bool
-	closing         bool
-	admissionPaused bool
-	wg              sync.WaitGroup
+	mu                sync.Mutex
+	channels          map[string]*channel
+	runners           map[string]*channel
+	active, limit     int
+	grace             time.Duration
+	runner            Runner
+	transport         bool
+	closing           bool
+	admissionPaused   bool
+	wg                sync.WaitGroup
+	decodeThumbnail   thumbnailDecoder
+	thumbnailBusy     bool
+	thumbnailRevision uint64
 }
 type channel struct {
 	id          string
@@ -40,6 +43,7 @@ type channel struct {
 	subscribers map[chan []byte]*viewer
 	replay      []byte
 	timer       *time.Timer
+	thumbnail   thumbnailState
 }
 type viewer struct {
 	ready   bool
@@ -71,8 +75,9 @@ func (v *viewer) offer(sub chan []byte, data []byte) bool {
 }
 
 type Outgoing struct {
-	Channel string `json:"channel_id"`
-	Viewers int    `json:"viewers"`
+	Channel           string `json:"channel_id"`
+	Viewers           int    `json:"viewers"`
+	ThumbnailRevision uint64 `json:"thumbnail_revision,omitempty"`
 }
 type Status struct {
 	Viewers  int        `json:"viewers"`
@@ -101,7 +106,7 @@ func (m *Manager) Status() Status {
 	out := Status{Limit: m.limit, Viewers: m.active, Channels: len(m.channels), Outgoing: []Outgoing{}}
 	for id, c := range m.channels {
 		if len(c.subscribers) > 0 {
-			out.Outgoing = append(out.Outgoing, Outgoing{Channel: id, Viewers: len(c.subscribers)})
+			out.Outgoing = append(out.Outgoing, Outgoing{Channel: id, Viewers: len(c.subscribers), ThumbnailRevision: c.thumbnail.revision})
 		}
 	}
 	sort.Slice(out.Outgoing, func(i, j int) bool { return out.Outgoing[i].Channel < out.Outgoing[j].Channel })
@@ -128,6 +133,7 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 					old.timer.Stop()
 				}
 				delete(m.channels, oldID)
+				m.resetThumbnail(old)
 				old.cancel()
 			}
 		}
@@ -154,7 +160,10 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 						frames.push(b, func(frame, tables, cold []byte) { m.broadcast(c, frame, tables, cold) }, func() { m.resetViewers(c) })
 					}
 				}
-				err := m.runner(ctx, fixture, emit)
+				runCtx := context.WithValue(ctx, thumbnailContextKey{}, func(codec string, newMux bool) func([]byte) bool {
+					return m.thumbnailHandoff(c, codec, newMux)
+				})
+				err := m.runner(runCtx, fixture, emit)
 				if ctx.Err() == nil {
 					slog.Warn("channel pipeline ended", "channel_id", id, "reason", pipelineReason(err), "duration_ms", time.Since(started).Milliseconds())
 				} else {
@@ -244,6 +253,7 @@ func (m *Manager) broadcast(c *channel, b, tables, cold []byte) {
 			m.active--
 		}
 	}
+	m.offerThumbnail(c, data, tables)
 	m.idleLocked(c.id, c)
 }
 func (m *Manager) release(id string, c *channel, sub chan []byte) {
@@ -260,6 +270,9 @@ func (m *Manager) idleLocked(id string, c *channel) {
 	if m.channels[id] != c || len(c.subscribers) != 0 || c.timer != nil {
 		return
 	}
+	if c.thumbnail.cancel != nil {
+		c.thumbnail.cancel()
+	}
 	c.timer = time.AfterFunc(m.grace, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -275,6 +288,7 @@ func (m *Manager) finish(id string, c *channel) {
 	if m.channels[id] == c {
 		delete(m.channels, id)
 	}
+	m.resetThumbnail(c)
 	if m.runners[id] == c {
 		delete(m.runners, id)
 	}
@@ -298,6 +312,7 @@ func (m *Manager) Stop(id string) bool {
 		return false
 	}
 	delete(m.channels, id)
+	m.resetThumbnail(c)
 	if c.timer != nil {
 		c.timer.Stop()
 	}
@@ -325,6 +340,7 @@ func (m *Manager) Close() {
 		if c.timer != nil {
 			c.timer.Stop()
 		}
+		m.resetThumbnail(c)
 		c.cancel()
 	}
 	m.mu.Unlock()

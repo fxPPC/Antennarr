@@ -268,12 +268,31 @@ async function renderProfiles(scope,current) {
   $('#tuners-intro').hidden = !!requested || !!coverage;
   $('#tuner-capacity').hidden = !!requested || !!coverage;
   $('#tuners-back').hidden = !requested && !coverage;
-  $('#output-settings').closest('details').hidden = !!requested || !!coverage;
   $('#add-tuners').hidden = !!requested || !!coverage;
   $('#output-search').hidden = !!active;
   $('#output-search a').href = channelURL(requested,{coverage});
   const directory = $('#tuner-directory');
   directory.replaceChildren();
+  const toolbar = $('#tuner-toolbar');
+  const tabs = toolbar.querySelector('nav');
+  toolbar.hidden = !active && !requested && !coverage;
+  tabs.hidden = !active;
+  tabs.replaceChildren();
+  $('#tuner-actions label')?.remove();
+  if (active) {
+    const label = el('label','Switch tuner');
+    const switcher = el('select');
+    switcher.append(...profiles.map(profile => Object.assign(el('option',profile.name), {value:profile.id})));
+    switcher.value = active.id;
+    switcher.onchange = () => { location.hash = channelURL(switcher.value,{tab:routeParams().get('tab')}); };
+    label.append(switcher);
+    $('#tuner-actions').prepend(label);
+    for (const [id,title] of [['lineup','Lineup'],['guide','Guide'],['settings','Tuner settings']]) {
+      const item = navLink(title,channelURL(active.id,{tab:id}));
+      item.dataset.tunerTab = id;
+      tabs.append(item);
+    }
+  }
   if (!requested && !coverage && !searching) {
     for (const p of profiles) {
       const link = navLink('',channelURL(p.id),'market-link');
@@ -290,10 +309,10 @@ async function renderProfiles(scope,current) {
   profileCards.clear();
   channelCards.clear();
   for (const profile of scoped) {
-    const tuner = el('details', undefined, 'tuner-card');
+    const tuner = el(active ? 'article' : 'details', undefined, 'tuner-card');
     tuner.dataset.profileId = profile.id;
-    tuner.open = true;
-    const head = el('summary'), state = el('span', profile.enabled ? 'Enabled' : 'Disabled', 'badge');
+    if (!active) tuner.open = true;
+    const head = el(active ? 'header' : 'summary', undefined, 'tuner-card-heading'), state = el('span', profile.enabled ? 'Enabled' : 'Disabled', 'badge');
     state.dataset.profileState = profile.id;
     state.setAttribute('aria-live', 'polite');
     if (profile.enabled) state.classList.add('good');
@@ -332,8 +351,27 @@ async function renderProfiles(scope,current) {
     const connect = active && routeParams().has('connect')
       ? (routeParams().get('connect') === 'jellyfin' ? 'Jellyfin' : 'Plex') : '';
     tuner.append(clientConnections(profile,connect));
-    const tunerSettings = el('details',undefined,'tuner-settings');
-    tunerSettings.append(el('summary','Playback and tuner settings'));
+    const tunerSettings = el(active ? 'section' : 'details',undefined,'tuner-settings');
+    tunerSettings.append(el(active ? 'h3' : 'summary','Playback and tuner settings'));
+    const guideLabel = el('label');
+    const guideToggle = Object.assign(el('input'), {type:'checkbox', checked:!profile.guides_disabled});
+    guideLabel.append(guideToggle, ' Maintain programme guides');
+    const guideRow = el('div', undefined, 'row');
+    const guideHelp = el('span');
+    guideRow.append(guideLabel, guideHelp);
+    help(guideHelp, 'Turning this off reduces programme-guide downloads, which can use a lot of data. It removes this tuner’s saved listings and disables its XMLTV guide in Jellyfin. Playback and the M3U playlist still work.', 'Maintain programme guides');
+    tunerSettings.append(guideRow);
+    guideToggle.onchange = async () => {
+      guideToggle.disabled = true;
+      try {
+        const saved = await api('/api/profiles/' + encodeURIComponent(profile.id), 'POST', {guides_disabled: !guideToggle.checked});
+        profile.guides_disabled = saved.guides_disabled;
+        result.textContent = 'Programme guide preference saved.';
+      } catch (error) {
+        guideToggle.checked = !profile.guides_disabled;
+        notice(error.message);
+      } finally { guideToggle.disabled = false; }
+    };
     const resolution = select(tunerSettings, 'preferred_height', 'Preferred playback quality', String(profile.preferred_height || 0),
       [['0','Automatic'], ['720','Prefer 720p'], ['1080','Prefer 1080p'], ['2160','Prefer UHD (4K)']]);
     resolution.onchange = async () => {
@@ -353,13 +391,11 @@ async function renderProfiles(scope,current) {
     controls.hidden = !active;
     controls.append(button('Add channel', () => {
       selectProfile(profile.id, true);
-      $('#output-profile-tools').open = true;
       $('#edit-channel').open = true;
       $('#edit-channel').scrollIntoView({block: 'nearest'});
       $('#channel-form').elements.number.focus();
     }), button('Lineup tools', () => {
       selectProfile(profile.id, true);
-      $('#output-profile-tools').open = true;
       $('#output-profile-tools').scrollIntoView({block: 'nearest'});
     }));
     tuner.append(controls);
@@ -390,7 +426,7 @@ async function renderProfiles(scope,current) {
     }
     const legend = el('div',undefined,'lineup-legend');
     legend.setAttribute('aria-hidden','true');
-    for (const title of ['Channel','Now / next','Feeds / backup','Guide coverage']) legend.append(el('span',title));
+    for (const title of ['Channel','Now / next','Sources','Guide coverage']) legend.append(el('span',title));
     list.append(legend);
     for (const channel of ownChannels) {
       const card = channelCard(channel, rosterByChannel.get(channel.id), tuner);
@@ -421,13 +457,19 @@ async function renderProfiles(scope,current) {
     });
     remove.className = 'danger';
     settings.append(remove);
-    tuner.append(guideSettings(profile,()=>refresh(true)),settings);
+    const stationSettings = guideSettings(profile,()=>refresh(true), !!active);
+    tuner.append(stationSettings,settings);
+    stationSettings.dataset.tunerView = 'guide';
+    settings.dataset.tunerView = 'settings';
+    controls.dataset.tunerView = 'lineup';
+    for (const row of tuner.querySelectorAll('.channel-filters,.tuner-channels')) row.dataset.tunerView = 'channels';
     profileCards.set(profile.id, tuner);
     root.append(tuner);
   }
   if (!profiles.length) root.append(el('p', 'No tuners configured. Add a preset below to begin.'));
   renderPresets();
   updateToolScope();
+  applyTunerTab(requested);
   searchSignature = null;
   await filterChannels();
 }
@@ -477,7 +519,6 @@ function editChannel(ch) {
   for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
   f.elements.aliases.value = (ch.aliases || []).join('\n');
   f.elements.enabled.checked = ch.enabled;
-  $('#output-profile-tools').open = true;
   $('#edit-channel').open = true;
   $('#edit-channel').scrollIntoView({
     block: 'nearest'
@@ -527,7 +568,10 @@ function channelCard(ch, r, parent) {
           await loadChannels()
         }
       }));
-      card.append(guideInspector(ch,()=>refresh(true)),controls);
+      const liveSummary = el('div', undefined, 'roster-live');
+      liveSummary.dataset.rosterLive = ch.id;
+      paintLiveRoles(liveSummary, liveByChannel.get(ch.id));
+      card.append(liveSummary,guideInspector(ch,()=>refresh(true)),controls);
       const custom = el('details');
       custom.append(el('summary', 'Channel policy overrides'));
       const f = el('form', undefined, 'settings-grid'),
@@ -635,16 +679,47 @@ export async function refresh(forceGuide = false) {
     paintRoster(row.card.querySelector('[data-channel-count]'),r);
     paintChannelGuide(row.cells,guideByChannel.get(id));
     row.standby.textContent = standbyLabel(r,liveByChannel.get(id));
+    const roles = row.card.querySelector('[data-roster-live]');
+    if (roles) paintLiveRoles(roles, liveByChannel.get(id));
   }
   if (view().coverage || routeParams().get('q') || routeParams().get('health')) await filterChannels();
 }
 
+function paintLiveRoles(root, live) {
+  const content = [live?.primary && 'Primary account #' + live.primary,
+    live?.ghost && 'Backup account #' + live.ghost].filter(Boolean).join(' · ');
+  if (root.dataset.roles === content) return;
+  root.dataset.roles = content;
+  root.replaceChildren(...(content ? [linkedText(content)] : []));
+  root.hidden = !content;
+}
+
 function paintRoster(node, roster) {
   const n = roster?.count || 0;
-  node.textContent = n + (n === 1 ? ' feed' : ' feeds');
+  node.classList.add('roster-fraction');
+  node.textContent = roster ? n + '/' + roster.policy.target : '—';
   node.title = roster ? n + '/' + roster.policy.target + ' verified across ' + roster.providers
     + ' providers · ' + (roster.last_verified ? 'last checked ' + date(roster.last_verified) : 'awaiting verification')
     : 'No verified feeds';
+}
+
+function applyTunerTab(tuner) {
+  const tabName = routeParams().get('tab');
+  const tab = ['guide','settings'].includes(tabName) ? tabName : 'lineup';
+  $('#output-profile-tools').hidden = !profileCards.has(tuner) || tab !== 'lineup';
+  if (!tuner) return;
+  for (const item of document.querySelectorAll('[data-tuner-tab]')) {
+    item.setAttribute('aria-current', item.dataset.tunerTab === tab ? 'page' : 'false');
+  }
+  for (const node of document.querySelectorAll('[data-tuner-view]')) {
+    const section = node.dataset.tunerView;
+    const wasHidden = node.hidden;
+    node.hidden = !!tuner && section !== tab && !(section === 'channels' && (tab === 'lineup' || tab === 'guide'));
+    if (section === 'guide' && tab === 'guide' && (wasHidden || !node.dataset.loaded)) {
+      node.dataset.loaded = 'true';
+      node.dispatchEvent(new Event('guide:shown'));
+    }
+  }
 }
 
 // Search only saved metadata; displaying results never opens an upstream feed.
@@ -652,6 +727,7 @@ export async function route() {
   const scope = view(), key = tunerViewKey(scope), tuner = scope.tuner;
   if (viewKey !== key || loadingProfiles) await loadChannels();
   if (tunerViewKey() !== key) return;
+  applyTunerTab(tuner);
   await filterChannels();
   if (tuner && routeParams().has('connect')) {
     const client = routeParams().get('connect') === 'jellyfin' ? 'jellyfin' : 'plex';
@@ -660,6 +736,11 @@ export async function route() {
   }
   if(routeParams().has('add')) { $('#add-tuners').open=true; $('#add-tuners').scrollIntoView(); }
 
+  const selected = channelCards.get(routeParams().get('channel'));
+  if (selected && selected.ch.profile_id === tuner) {
+    selected.card.open = true;
+    selected.card.scrollIntoView({block:'nearest'});
+  }
   const row=channelCards.get(routeParams().get('edit'));
   if(row && row.ch.profile_id===tuner && $('#channel-form').elements.id.value!==row.ch.id){
     row.card.open=true;
@@ -667,22 +748,31 @@ export async function route() {
   }
 }
 async function filterChannels() {
- const generation=++searchGeneration, q=routeParams().get('q')||'';
+ const generation=++searchGeneration, params=routeParams(), q=params.get('q')||'';
  if(q!==searchQuery)$('#output-search').elements.q.value=q;
  searchQuery=q;
  const root=$('#output-search-results');
  if(!q){
   searchSignature=null;searchMatches=new Set();root.replaceChildren();
-  const coverage=view().coverage;
-  const term=(routeParams().get('filter')||'').trim().toLowerCase();
+  const coverage=params.get('coverage') || '';
+  const query=params.get('filter') || '';
+  const term=query.trim().toLowerCase();
+  const health=params.get('health') || '';
+  // The filters stay mounted when tabs or browser history change the URL.
+  const controls=profileCards.get(params.get('tuner'))?.querySelector('.channel-filters');
+  if (controls) {
+    const input=controls.querySelector('input[type=search]');
+    const select=controls.querySelector('select[name=channel_health]');
+    if (input.value !== query) input.value=query;
+    if (select.value !== health) select.value=health;
+  }
   for(const {card,ch} of channelCards.values()){
     const r=rosterByChannel.get(ch.id);
-    const health = routeParams().get('health');
     card.hidden=!!health && (!ch.enabled || !matchesChannelFilter(health,guideByChannel.get(ch.id),r,liveByChannel.get(ch.id))) || (term && !(ch.number+' '+ch.name).toLowerCase().includes(term)) || !!coverage && (!ch.enabled || !r || coverage!==(r.count===0?'empty':r.count>=r.policy.target?'full':'partial'));
     card.classList.remove('search-match');
   }
   for(const card of profileCards.values())card.hidden=!!coverage && !card.querySelector('.tuner-channels > details:not([hidden])');
-  if((coverage || routeParams().get('filter') || routeParams().get('health')) && ![...channelCards.values()].some(v=>!v.card.hidden))root.append(el('p','No channels in this group.'));
+  if((coverage || query || health) && ![...channelCards.values()].some(v=>!v.card.hidden))root.append(el('p','No channels in this group.'));
   return;
  }
  const v=await api('/api/output/search?q='+encodeURIComponent(q));

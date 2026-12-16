@@ -81,13 +81,20 @@ func (s *Store) rosterState(profile string, activeOnly bool) (RosterSummary, err
 	return out, rows.Err()
 }
 
+// QueuedAccountCount counts unplaced accounts once across all tuners.
+func (s *Store) QueuedAccountCount() (int, error) {
+	var count int
+	err := s.DB.QueryRow(`SELECT count(*) FROM accounts a WHERE state NOT IN ('inactive','retired','manually_blocked') AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id)`).Scan(&count)
+	return count, err
+}
+
 // Queue totals are for the Input page, not the serial worker's hot path.
 func (s *Store) RosterSummary() (RosterSummary, error) {
 	out, e := s.RosterState()
 	if e != nil {
 		return out, e
 	}
-	e = s.DB.QueryRow(`SELECT count(*) FROM accounts a WHERE state NOT IN ('inactive','retired','manually_blocked') AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.account_id=a.id)`).Scan(&out.QueuedAccounts)
+	out.QueuedAccounts, e = s.QueuedAccountCount()
 	if e != nil {
 		return out, e
 	}
@@ -175,7 +182,7 @@ func (s *Store) QueueAccount(now int64, cache time.Duration) (Account, error) {
 	e = tx.QueryRow(`SELECT a.id,a.provider,a.kind,a.state,a.connection_limit,a.last_check FROM accounts a
  WHERE a.kind='xtream' AND a.state NOT IN('retired','manually_blocked') AND (a.state!='inactive' OR ?)
  AND (a.last_failure_kind!='full_connections' OR coalesce(nullif(a.next_check,0),a.last_check+3600)<=?)
- AND (a.catalogue_checked<=? OR a.last_check=0 OR a.failures>0 OR a.external_connections>=a.connection_limit)
+ AND (a.catalogue_checked<=? OR a.last_check=0 OR a.failures>0 OR a.last_failure_kind='full_connections' OR a.external_connections>=a.connection_limit)
  AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='account' AND l.resource=a.id AND l.until>?)
  AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_api,p.blocked_until)>?)
  ORDER BY (a.last_failure_kind='full_connections' AND a.next_check-a.last_check>=21600 AND a.next_check> ?-3600),
