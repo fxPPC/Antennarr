@@ -236,7 +236,7 @@ func (m *Manager) offerThumbnail(c *channel, frame, tables []byte) {
 func decodeJPEG(ctx context.Context, nice, binary string, sample []byte) ([]byte, error) {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
 		"-filter_threads", "1", "-max_alloc", "67108864", "-max_pixels", "12582912", "-probesize", "262144", "-analyzeduration", "500000",
-		"-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn",
+		"-noautorotate", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn",
 		"-frames:v", "1", "-vf", "scale=w='max(2,2*trunc(min(320,180*dar)/2))':h='max(2,2*trunc(min(180,320/dar)/2))',setsar=1",
 		"-threads", "1", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "pipe:1"}
 	if nice != "" {
