@@ -4,7 +4,7 @@
 
 Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city and import your sources. Antennarr finds and tests feeds for each channel.
 
-## Download Antennarr 1.3
+## Latest stable release · v1.3.0
 
 Use 1.3 for new installations. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
 
@@ -13,7 +13,7 @@ Use 1.3 for new installations. [Latest stable release and downloads](https://git
 On Linux amd64 or ARM64, use `1.3` to follow the stable 1.3 series, `v1.3.0` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.0)
 
 ```sh
-docker pull antennarr/antennarr:1.3
+docker pull antennarr/antennarr:latest
 ```
 
 1. Start Antennarr, sign in with `admin/admin`, and change the login under **Admin**.

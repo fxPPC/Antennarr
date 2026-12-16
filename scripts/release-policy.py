@@ -46,7 +46,7 @@ def plan(version, ref, line, releases, promote=False):
     number, prerelease = parse_version(version)
     if line != f"{number[0]}.{number[1]}":
         raise ValueError("Release version must match RELEASE_LINE")
-    branch = (line if line == "1.3" else "main") if prerelease else "stable"
+    branch = "main" if prerelease else "stable"
     if ref != f"refs/heads/{branch}":
         raise ValueError(f"Publish {version} from {branch}")
     if prerelease and promote:
