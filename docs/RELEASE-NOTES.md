@@ -6,6 +6,8 @@
 
 Download the universal macOS or Windows installer, the standalone Linux archive for AMD64 or ARM64, or the Docker image for either Linux architecture. Standalone Linux installations require FFmpeg and FFprobe on your PATH.
 
+The Linux images include a glibc update from Wolfi. The [Linux runtime security review](https://github.com/fxPPC/Antennarr/blob/v1.3.1/docs/security/1.3.1-runtime-review.md) documents the fixes and remaining findings.
+
 Back up your data and deployment settings before upgrading. Version 1.3.1 keeps database schema 12. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.1/docs/INSTALL.md)
 
 ```sh
