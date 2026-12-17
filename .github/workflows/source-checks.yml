@@ -94,40 +94,19 @@ jobs:
     if: *full-checks
     strategy: *linux
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.runner == 'ubuntu-24.04' && '0' || '1' }}
+          fetch-depth: 0
       - &go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
-      - name: Reuse synthetic data from the pinned 1.0 releases
-        if: inputs.release_candidates == false
-        id: fixtures
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/published
-          key: published-1.0-${{ runner.arch }}-${{ hashFiles('scripts/make-upgrade-fixture.py') }}
-      - name: Generate disposable 1.0 installations on a cache miss or release
-        if: steps.fixtures.outputs.cache-hit != 'true'
-        run: |
-          for tag in v1.0.0 v1.0.4 v1.0.9; do
-            python3 scripts/make-upgrade-fixture.py --baseline "$tag" "$RUNNER_TEMP/published/$tag"
-          done
-      - name: Migrate fresh copies and exercise manual restore
-        env:
-          ANTENNARR_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.0
-          ANTENNARR_V104_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.4
-          ANTENNARR_V109_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.9
-        run: go test ./internal/recovery -run '^TestPublishedV(1|104|109)UpgradeAndManualRestore$' -count=1 -v
-      - name: Verify 1.1 to 1.3 upgrades, downgrades, and backup recovery
-        if: matrix.runner == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          bash scripts/test-release-upgrades.sh
+      - *ffmpeg
+      - name: Check stable 1.3 patches and migration from the latest stable 1.2
+        run: bash scripts/test-release-upgrades.sh
 
   # Releases run these checks against the exact OCI archives in release.yml.
   images:

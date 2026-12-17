@@ -29,7 +29,7 @@ Review the checks and both platform digests before approving. The job publishes 
 ## Recovery and verification
 
 - Before publication, check that the exact tag is unused and the source was reviewed. If a run fails partway through, check GitHub and the registry before retrying. Keep a partial release in draft and preserve any published version.
-- For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. Before a stable patch, check that the same-minor downgrade tests covered every earlier stable patch in that series.
+- For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. For 1.3, check that [upgrade and restore tests](TESTING.md#upgrade-and-restore-checks) covered every stable 1.3 patch and the latest stable 1.2 release.
 - Publishing does not deploy to a running installation. Backups are manual. Keep appdata, host operations, credentials, test executables, and private development history out of the public repo and runtime image.
 
 After promoting `latest`, check the public Docker Hub overview. The workflow copies it from the release checkout. For a later documentation correction, merge it into `main` and run **Sync Docker Hub** there. If the update fails, use the repository owner account to save `docs/DOCKER-HUB.md` and the short description in `scripts/update-hub-description.py`, then read back both public fields.

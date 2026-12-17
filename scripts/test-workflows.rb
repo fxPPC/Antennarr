@@ -45,3 +45,19 @@ abort 'Missing release approval' unless publish.fetch('environment') == 'release
 end
 abort 'Missing native installer condition' unless publish.fetch('if').include?("needs.preflight.outputs.native_apps == 'false'")
 puts 'Passed documentation, full, manual, and release gate checks.'
+
+desktop = jobs('native-downloads')
+%w[macos windows].each do |platform|
+  pr = desktop.fetch("smoke-#{platform}").dig('strategy', 'matrix', 'include')
+  extra = desktop.fetch("release-#{platform}").dig('strategy', 'matrix', 'include')
+  abort "Missing 1.3 coverage on #{platform}" unless %w[amd64 arm64].all? do |arch|
+    pr.any? { |row| row['target'] == "#{platform}-#{arch}" && row['baseline'].match?(/^v1\.3\.\d+$/) }
+  end
+  abort 'Keep 1.2 checks release-only' if pr.any? { |row| row['baseline'].start_with?('v1.2.') }
+  abort 'Expected one 1.2 upgrade per OS' unless extra.count { |row| row['baseline'].start_with?('v1.2.') } == 1
+  (pr + extra).each do |row|
+    version = row.fetch('baseline')
+    abort "Unexpected desktop baseline #{version}" unless version.empty? || version.match?(/^v1\.[23]\.\d+$/)
+  end
+end
+puts 'Passed desktop release line checks.'

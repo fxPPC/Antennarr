@@ -6,41 +6,24 @@ Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antenn
 
 For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.
 
-PRs that affect desktop packaging or entry points build both universal installers and run six smoke tests. These cover upgrades from v1.3.0 on Mac and Windows on both architectures, plus clean Windows installs. The Mac tests launch a fresh data directory as well. Releases add older installer migrations, a separate clean Mac installation, and additional operating system versions. A 1.2 beta upgrade on each desktop OS covers database schema 10. When preparing a new stable baseline, update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together.
+PRs that affect desktop packaging or entry points run six smoke tests. Both universal installers are tested against v1.3.0 on AMD64 and ARM64. Windows has separate clean installs, and each Mac test also launches a fresh data directory. Releases add tests on macOS 26 and Windows 2022, plus one upgrade from v1.2.3 on each desktop platform. Update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together when a new stable baseline is published.
 
-## Published-version upgrade and manual restore
+## Upgrade and restore checks
 
-Create disposable data with the published v1.0.0 release.
+Run `bash scripts/test-release-upgrades.sh` in a 1.3 checkout with release tags, Go, Python 3, FFmpeg, and FFprobe. It builds the candidate once and uses disposable data for each comparison.
 
-```
-python3 scripts/make-upgrade-fixture.py /tmp/antennarr-upgrade-fixture
-ANTENNARR_UPGRADE_FIXTURE=/tmp/antennarr-upgrade-fixture go test ./internal/recovery -run TestPublishedV1UpgradeAndManualRestore -count=1 -v
-```
+- **Every stable 1.3 patch** tests reading and writing with both versions, downgrading, restoring a backup, and upgrading again.
+- **The latest stable 1.2 patch** tests migration to 1.3 and restores the original backup on both versions. It checks tuner identity, settings, accounts, and guide data.
 
-The generator builds the original Dockerfile at its pinned commit. Pass `--image` to reuse an image from that commit. It requires a new output directory, disables networking, and seeds reserved `.invalid` addresses.
-
-The test upgrades a copy from schema 8, lowers the roster target, and makes and restores a backup. It compares the discovery, lineup, and device XML with the published version, then checks settings, accounts, rosters, login, queue positions, and saved checks. The original lineup and the new, disabled London preset must each keep their device ID.
-
-CI also tests 1.0.4 and 1.0.9 with saved channel edits. Ordinary checks cache only the synthetic 1.0 installations by architecture and fixture generator hash. Each migration and restore uses a fresh copy. Release runs regenerate all three installations from their pinned sources. To run the final US-only release locally, use the v1.0.9 fixture.
-
-```sh
-python3 scripts/make-upgrade-fixture.py --baseline v1.0.9 /tmp/antennarr-v109-upgrade-fixture
-ANTENNARR_V109_UPGRADE_FIXTURE=/tmp/antennarr-v109-upgrade-fixture go test ./internal/recovery -run TestPublishedV109UpgradeAndManualRestore -count=1 -v
-```
-
-The fixture edits an existing channel and adds a disabled custom channel through the old API. After upgrade and restore, it compares IDs, numbers, station rules, aliases, policies, and enabled states.
-
-## Same-minor patch compatibility
-
-In the older checkout, run `go build -o /tmp/antennarr-baseline ./cmd/antennarr`. In the candidate, use `go build -o /tmp/antennarr-candidate ./cmd/antennarr`. Run both on the same host with Python 3.8 or later, FFmpeg, and FFprobe.
+To compare two binaries with the same database schema, build each with `go build -o /tmp/antennarr-baseline ./cmd/antennarr` or `go build -o /tmp/antennarr-candidate ./cmd/antennarr` in its respective checkout. Then run the following command on the same host.
 
 ```sh
 python3 scripts/test-patch-compatibility.py /tmp/antennarr-baseline /tmp/antennarr-candidate
 ```
 
-Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and earlier 1.2 preview formats. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
+### Historical tests
 
-To run the CI upgrade checks for versions 1.1 through 1.3, use a checkout with all release tags and run `bash scripts/test-release-upgrades.sh`. It builds the candidate once and exercises every stable 1.1 and 1.2 release, selected 1.2 previews, and each stable 1.3 patch. A missing series fails the run.
+Versions 1.0, 1.1, and old previews are outside the CI and release matrices. For a specific migration investigation, [the 1.0 fixture generator](../scripts/make-upgrade-fixture.py) and [the 1.1 and early 1.2 migration tests](../scripts/alpha12/upgrade.py) remain available. Always use disposable data.
 
 ## Matching regression and performance
 
