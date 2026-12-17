@@ -6,7 +6,7 @@ Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antenn
 
 For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.
 
-PRs that affect desktop packaging or entry points run six smoke tests. Both universal installers are tested against v1.3.0 on AMD64 and ARM64. Windows has separate clean installs, and each Mac test also launches a fresh data directory. Releases add tests on macOS 26 and Windows 2022, plus one upgrade from v1.2.3 on each desktop platform. Update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together when a new stable baseline is published.
+PRs that affect desktop packaging or entry points run six smoke tests. Both universal installers are tested against v1.3.1 on AMD64 and ARM64. Windows has separate clean installs, and each Mac test also launches a fresh data directory. Releases add tests on macOS 26 and Windows 2022, plus one upgrade from v1.2.3 on each desktop platform. Update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together when a new stable baseline is published.
 
 ## Upgrade and restore checks
 

@@ -35,7 +35,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Series | Published version | Docker alias |
 | --- | --- | --- |
-| 1.3 | `v1.3.1` | `1.3`, `latest` |
+| 1.3 | `v1.3.2` | `1.3`, `latest` |
 | 1.2 | `v1.2.3` | `1.2` |
 | 1.1 | `v1.1.4` | `1.1` |
 | 1.0 | `v1.0.9` | `1.0` |

@@ -1,9 +1,9 @@
 # Build Antennarr
 
-To reproduce stable v1.3.1, start from its tag on every machine and follow the [build guide from that tag](https://github.com/fxPPC/Antennarr/blob/v1.3.1/docs/BUILD.md) for the matching tools and checksums. The tool versions listed on this page apply to the 1.3.1 release. Keep output outside the checkout so Docker doesn’t include it in the build.
+To reproduce stable v1.3.2, start from its tag on every machine and follow the [build guide from that tag](https://github.com/fxPPC/Antennarr/blob/v1.3.2/docs/BUILD.md) for the matching tools and checksums. The tool versions listed on this page apply to the 1.3.2 release. Keep output outside the checkout so Docker doesn’t include it in the build.
 
 ```sh
-git clone --branch v1.3.1 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.3.2 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.3.1 has the Docker tags `v1.3.1`, `1.3`, and `latest`. [Release procedure](RELEASING.md)
+The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.3.2 has the Docker tags `v1.3.2`, `1.3`, and `latest`. [Release procedure](RELEASING.md)
 
 ## Universal macOS disk image
 

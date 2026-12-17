@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>Antennarr</Name>
+  <Repository>antennarr/antennarr:latest</Repository>
+  <Registry>https://hub.docker.com/r/antennarr/antennarr</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/fxPPC/Antennarr/discussions</Support>
+  <Project>https://github.com/fxPPC/Antennarr</Project>
+  <ReadMe>https://github.com/fxPPC/Antennarr/blob/stable/docs/INSTALL.md</ReadMe>
+  <Overview>Use posted sources with Plex or Jellyfin Live TV and DVR. Enter this Unraid server's private LAN URL under Tuner Base URL before applying. Open the WebUI, sign in with admin/admin, and change the login under Admin. Keep the web and tuner ports private.</Overview>
+  <TemplateURL>https://raw.githubusercontent.com/fxPPC/Antennarr/main/templates/antennarr.xml</TemplateURL>
+  <Category>MediaApp:Video</Category>
+  <WebUI>http://[IP]:[PORT:39192]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/fxPPC/Antennarr/stable/internal/admin/favicon.png</Icon>
+  <ExtraParams>--read-only --tmpfs /tmp:size=128m,mode=1777 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges:true --pids-limit 256 --stop-timeout 45 --log-driver json-file --log-opt max-size=5m --log-opt max-file=2</ExtraParams>
+  <Config Name="Tuner Base URL" Target="ANTENNARR_BASE_URL" Default="" Mode="" Description="Private URL clients use to reach this Unraid server, such as http://192.168.1.10. Leave off the port and path." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/antennarr" Mode="rw" Description="Dedicated local appdata directory for the Antennarr database, settings, and backups." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/antennarr</Config>
+  <Config Name="WebUI Port" Target="39192" Default="39192" Mode="tcp" Description="Antennarr administration." Type="Port" Display="always" Required="true" Mask="false">39192</Config>
+  <Config Name="Tuner 1 Port" Target="39193" Default="39193" Mode="tcp" Description="Primary Plex and Jellyfin tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39193</Config>
+  <Config Name="Tuner 2 Port" Target="39194" Default="39194" Mode="tcp" Description="Additional tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39194</Config>
+  <Config Name="Tuner 3 Port" Target="39195" Default="39195" Mode="tcp" Description="Additional tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39195</Config>
+  <Config Name="Tuner 4 Port" Target="39196" Default="39196" Mode="tcp" Description="Additional tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39196</Config>
+  <Config Name="Tuner 5 Port" Target="39197" Default="39197" Mode="tcp" Description="Additional tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39197</Config>
+  <Config Name="Tuner 6 Port" Target="39198" Default="39198" Mode="tcp" Description="Additional tuner. Keep the host and container ports the same." Type="Port" Display="advanced" Required="true" Mask="false">39198</Config>
+  <Config Name="Container Port Range" Target="ANTENNARR_PORT_RANGE" Default="39192-39198" Mode="" Description="Listener range inside Antennarr. The WebUI uses the first port, and the six tuner listeners use the remaining ports." Type="Variable" Display="advanced-hide" Required="true" Mask="false">39192-39198</Config>
+  <Config Name="User ID" Target="PUID" Default="10001" Mode="" Description="Non-root user ID that owns Antennarr appdata." Type="Variable" Display="advanced" Required="true" Mask="false">10001</Config>
+  <Config Name="Group ID" Target="PGID" Default="10001" Mode="" Description="Non-root group ID that owns Antennarr appdata." Type="Variable" Display="advanced" Required="true" Mask="false">10001</Config>
+</Container>
