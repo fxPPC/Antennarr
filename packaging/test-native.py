@@ -646,7 +646,7 @@ def installed(archive, root, expected_sha256=None):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.1.2")
+        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.3.0")
         first = windows_reference_installer(root, baseline) if active_firewall_test else installer
         try:
             invalid = subprocess.run([installer, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
