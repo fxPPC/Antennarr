@@ -82,11 +82,25 @@ def verify_source(version, root):
             raise ValueError(f"Update {name} to {version} before releasing")
 
 
+def release_notes(version, root):
+    lines = (root / "docs/RELEASE-NOTES.md").read_text().splitlines()
+    headings = [index for index, line in enumerate(lines) if line == f"# {version}"]
+    if len(headings) != 1:
+        raise ValueError(f"Expected a single # {version} heading in docs/RELEASE-NOTES.md")
+    start = headings[0] + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("# ")), len(lines))
+    notes = "\n".join(lines[start:end]).strip()
+    if not notes:
+        raise ValueError(f"Missing release notes for {version}")
+    return notes + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="Version to publish, or 'latest' to find the highest published stable tag")
     parser.add_argument("ref", nargs="?", help="Branch ref for a new release")
     parser.add_argument("--promote-latest", action="store_true")
+    parser.add_argument("--notes-file", type=Path, help="Write just the validated release entry to this file")
     args = parser.parse_args()
     # The workflow supplies release metadata on stdin; paths always belong to
     # this checkout rather than caller-selected files or directories.
@@ -101,6 +115,9 @@ def main():
             parser.error("A branch ref is required to publish a new release")
         result = plan(args.version, args.ref, (root / "RELEASE_LINE").read_text().strip(), releases, args.promote_latest)
         verify_source(args.version, root)
+        notes = release_notes(args.version, root)
+        if args.notes_file:
+            args.notes_file.write_text(notes)
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(result))

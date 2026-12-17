@@ -1,3 +1,17 @@
+# v1.3.1
+
+- Turn XMLTV guide maintenance on or off for all tuners in Settings. First-run setup asks which to use. M3U playlists remain available when XMLTV is off.
+- Guide refreshes share a rolling hourly data limit and prioritise channels with missing listings. The scheduler defers oversized downloads and preserves existing listings when a partial refresh would leave gaps.
+- Sources shows hourly guide usage and the busiest feeds. Overview and Activity omit duplicate diagnostics.
+
+Download the universal macOS or Windows installer, the standalone Linux archive for AMD64 or ARM64, or the Docker image for either Linux architecture. Standalone Linux installations require FFmpeg and FFprobe on your PATH.
+
+Back up your data and deployment settings before upgrading. Version 1.3.1 keeps database schema 12. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.1/docs/INSTALL.md)
+
+```sh
+docker pull antennarr/antennarr:v1.3.1
+```
+
 # v1.3.0
 
 Antennarr 1.3 introduces the redesigned workspace, account-list imports and Redlisten Autofeed, separate account and stream failure rules, and live thumbnails. Guide maintenance can be switched off for individual tuners, and each tuner’s M3U playlist can be downloaded.

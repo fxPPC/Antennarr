@@ -8,7 +8,7 @@ const steps = ['tuner', 'sources', 'plex'];
 const headings = ['Choose a tuner', 'Add a source', 'Connect your media server'];
 let profiles = [], presets = [], saved, step, lastOptions, listeners;
 let visiting = false, working = false, focusOnOpen = false, generation = 0;
-let invalidateTuners, connectionKey = '', readError;
+let invalidateTuners, saveGuideSetting, connectionKey = '', readError;
 
 // Installed tuners can have custom names and may have no city preset at all.
 export function tunerOptions(profiles, presets, availableSlots) {
@@ -44,7 +44,16 @@ function hide() {
 
 function controls() {
   const profile = profiles.find(p => p.id === saved?.profile_id);
-  $('#setup-next').disabled = working || (step === 'tuner' ? !$('#setup-tuner').value || $('#setup-tuner').selectedOptions[0]?.disabled : !saved?.has_sources);
+  const tuner = $('#setup-tuner');
+  const ready = step === 'tuner'
+    ? tuner.value && !tuner.selectedOptions[0]?.disabled && $('#setup-xmltv input:checked')
+    : saved?.has_sources;
+  $('#setup-next').disabled = working || !ready;
+  $('#setup-xmltv').disabled = working;
+  if (step === 'tuner') {
+    const selected = profiles.find(p => 'profile:' + p.id === tuner.value);
+    $('#setup-xmltv-tuner').hidden = !selected?.guides_disabled || !$('#setup-xmltv-on').checked;
+  }
   $('#setup-finish').disabled = working || !profile?.tuner_url || !profile?.enabled || !saved?.has_sources;
   for (const id of ['setup-back','setup-skip','setup-tuner','setup-resume']) $('#' + id).disabled = working;
   if (step === 'sources') renderSourceChoice(saved.has_sources, working);
@@ -77,6 +86,12 @@ function render(focus = false) {
   moveImport($(step === 'sources' ? '#setup-import' : '#source-import'));
   if (changed || focus) $('#setup-message').textContent = '';
   if (step === 'tuner') {
+    // Ask on a new installation. Back restores the global choice, and
+    // subsequent dashboard polls leave an unsaved answer alone.
+    if (changed) {
+      $('#setup-xmltv-on').checked = !!selected && !selected.xmltv_disabled;
+      $('#setup-xmltv-off').checked = !!selected?.xmltv_disabled;
+    }
     const select = $('#setup-tuner'), options = tunerOptions(profiles, presets, listeners.available_slots);
     $('#setup-capacity span').textContent = tunerSlotSummary(listeners);
     const signature = JSON.stringify(options);
@@ -197,14 +212,18 @@ async function save(patch) {
 async function next() {
   if (step === 'tuner') {
     const value = $('#setup-tuner').value;
+    const disabled = $('#setup-xmltv-off').checked;
     const installed = await api('/api/profiles');
     let chosen = value.startsWith('profile:') ? installed.find(p => 'profile:' + p.id === value)
       : installed.find(p => 'preset:' + p.preset_id === value);
-    if (!chosen && value.startsWith('preset:')) {
+    if (!chosen && !value.startsWith('preset:')) throw new Error('This tuner is no longer available. Choose another tuner.');
+    // Every profile carries the same global flag. Save before enabling
+    // the tuner, but avoid restarting checks for an unchanged preference.
+    if (installed[0]?.xmltv_disabled !== disabled) await saveGuideSetting(!disabled);
+    if (!chosen) {
       chosen = await api('/api/profiles', 'POST', {preset_id: value.slice('preset:'.length)});
       invalidateTuners();
     }
-    if (!chosen) throw new Error('This tuner is no longer available. Choose another tuner.');
     if (!chosen.enabled) {
       await api('/api/profiles/' + encodeURIComponent(chosen.id), 'POST', {enabled: true});
       invalidateTuners();
@@ -220,15 +239,17 @@ async function close(state) {
   await save({state});
   hide();
   if (visiting) {
-    $('#setup-outcome').textContent = state === 'complete' ? 'Setup finished.' : 'Setup saved. Reopen it from Admin.';
+    $('#setup-outcome').textContent = state === 'complete' ? 'Setup finished.' : 'Setup saved. Reopen it from Settings → Login & backups.';
     $('#status-heading').focus();
     if (state === 'complete') $('#setup-complete').showModal();
   }
 }
 
-export function bind(onTunerChange) {
+export function bind(onTunerChange, onGuideChange) {
   invalidateTuners = onTunerChange;
+  saveGuideSetting = onGuideChange;
   $('#setup-tuner').onchange = selectHint;
+  $('#setup-xmltv').onchange = controls;
   bindSourceChoice(() => {
     if (step === 'sources') renderSourceChoice(saved.has_sources, working);
   }, act);

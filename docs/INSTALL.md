@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.3 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.3.0`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.3 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.3.1`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
@@ -16,7 +16,7 @@ docker run -d --name antennarr --restart unless-stopped \
   antennarr/antennarr:1.3
 ```
 
-Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Admin**. In **Status**, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. For Jellyfin, open **Connect to Jellyfin** in Antennarr and enter the M3U and XMLTV URLs in **Dashboard → Live TV**. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
+Open `http://YOUR_SERVER_LAN_IP:39192` and sign in with `admin/admin`. Change the login under **Settings → Login & backups**. In the **Overview** wizard, pick a city and import your sources. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map the channels. For Jellyfin, open **Connect to Jellyfin** in Antennarr and enter the M3U URL and, if enabled, the XMLTV URL in **Dashboard → Live TV**. Add cities or edit channels under **Tuners**. A channel needs a working feed to play. [Tuner setup](MULTI-TUNER.md)
 
 ## Compose
 
@@ -71,7 +71,7 @@ Forward the admin hostname to the web port (39192 by default, or your existing a
 2. Stop playback. Change only the image tag to `antennarr/antennarr:1.3`. Keep your data mount, Docker network and aliases, port mappings, listener variables, and advertised Plex address.
 3. Pull and recreate the container. With Compose, use `pull` followed by `up -d --no-build` with the same files and project. Check the tuner addresses and lineups in Plex or Jellyfin.
 
-Stable 1.3 uses schema 12. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv-in-12)
+Stable 1.3 uses schema 12. Antennarr upgrades the catalogue before serving requests. It keeps existing tuner and channel IDs. [Jellyfin setup](MULTI-TUNER.md#connect-jellyfin-live-tv)
 
 ### Standalone Linux
 

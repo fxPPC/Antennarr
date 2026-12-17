@@ -209,6 +209,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return false, errServerStopped
 	}
 	guides.Budget = limits
+	guides.SetDisabled(c.Settings.XMLTVDisabled)
 	portalWork := &admin.PortalWork{}
 	preempt := func() {
 		portalWork.Preempt()
@@ -279,7 +280,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		state := checks.CheckerState().State
 		return m.Status().Viewers > 0, state == "checking" || state == "discovering"
 	})
-	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers}
+	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers, GuideBandwidth: guides.Bandwidth}
 	s := tuner.Server{Guide: guides, Guard: guard, ChannelList: channelList, Admin: &admin.API{GuideAdmin: guides.Admin, GuidePreferencesChanged: guides.PreferencesChanged, PortalBudget: limits.Reserve, PortalWork: portalWork, TunerPorts: ports, PrimaryDeviceID: c.DeviceID, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, Desktop: desktop, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
 		restartRequested.Store(true)
 		stop()
@@ -299,6 +300,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 			e = save()
 		}
 		if e == nil {
+			guides.SetDisabled(v.XMLTVDisabled)
 			checks.Preempt()
 			if e = store.EnableRosters(catalog.RosterPolicy{Target: v.RosterTarget, Preference: v.SelectionPreference, Race: v.StartupRace}); e != nil {
 				return e
@@ -447,7 +449,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.3.0", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.3.1", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

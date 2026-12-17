@@ -415,3 +415,61 @@ func resolveContext(ctx context.Context, candidates []Candidate, old []Programme
 	}
 	return out, detailConflict
 }
+
+// A partial set of feeds can confirm a timing change without supplying the
+// following programme. Keep the previously published slots across that gap.
+// Pins and complete passes continue to use the normal correction rules.
+func (run *refreshRun) resolveSchedule(ctx context.Context, candidates []Candidate, c *channelInput, now int64) ([]Programme, bool) {
+	old := c.old.Schedule
+	next, conflict := resolveContext(ctx, candidates, old, c.pin, now)
+	if c.pin != "" || ctx.Err() != nil || (run.bulkNeed == 0 && run.index == len(run.in.jobs)) {
+		return next, conflict
+	}
+	rows, retained := retainCoverage(old, next, now)
+	return rows, conflict || retained
+}
+
+// Walk the two ordered schedules in groups of overlapping programmes.
+// Only replace a group as a whole, so a cached slot never overlaps a new
+// one and neither source has to be cut to an invented start or stop time.
+func retainCoverage(old, next []Programme, now int64) ([]Programme, bool) {
+	var result []Programme
+	keepFrom := 0
+	for i, j := 0, 0; i < len(old); {
+		if old[i].Stop <= now {
+			i++
+			continue
+		}
+		for j < len(next) && next[j].Stop <= old[i].Start {
+			j++
+		}
+		firstOld, firstNext := i, j
+		covered, end := max(now, old[i].Start), old[i].Stop
+		i++
+		gap := false
+		for j < len(next) && next[j].Start < end {
+			if next[j].Start > covered {
+				gap = true
+			}
+			covered = next[j].Stop
+			j++
+			for i < len(old) && old[i].Start < covered {
+				end = old[i].Stop
+				i++
+			}
+		}
+		if !gap && covered >= end {
+			continue
+		}
+		result = append(result, next[keepFrom:firstNext]...)
+		for _, p := range old[firstOld:i] {
+			p.State, p.Origins = "cached", 0
+			result = append(result, p)
+		}
+		keepFrom = j
+	}
+	if result == nil {
+		return next, false
+	}
+	return append(result, next[keepFrom:]...), true
+}

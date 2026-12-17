@@ -230,7 +230,7 @@ async function renderProfiles(scope,current) {
   const [channelLists, savedRosters, guides, monitor] = await Promise.all([
     Promise.all(scoped.map(profile => api(profilePath('/api/channels', profile.id)))),
     Promise.all(scoped.map(profile => api(profilePath('/api/roster', profile.id)))),
-    Promise.all(scoped.map(profile => api(profilePath('/api/guide',profile.id)))),
+    Promise.all(scoped.filter(p => !p.xmltv_disabled).map(profile => api(profilePath('/api/guide',profile.id)))),
     scoped.length ? api('/api/monitor') : null
   ]);
   if (!current()) return;
@@ -360,12 +360,15 @@ async function renderProfiles(scope,current) {
     const guideHelp = el('span');
     guideRow.append(guideLabel, guideHelp);
     help(guideHelp, 'Turning this off reduces programme-guide downloads, which can use a lot of data. It removes this tuner’s saved listings and disables its XMLTV guide in Jellyfin. Playback and the M3U playlist still work.', 'Maintain programme guides');
-    tunerSettings.append(guideRow);
+    if (!profile.xmltv_disabled) tunerSettings.append(guideRow);
     guideToggle.onchange = async () => {
       guideToggle.disabled = true;
       try {
         const saved = await api('/api/profiles/' + encodeURIComponent(profile.id), 'POST', {guides_disabled: !guideToggle.checked});
         profile.guides_disabled = saved.guides_disabled;
+        const connections = tuner.querySelector('.client-connections');
+        const selected = connections.querySelector('[aria-expanded="true"]')?.dataset.client;
+        connections.replaceWith(clientConnections(profile, selected === 'jellyfin' ? 'Jellyfin' : selected === 'plex' ? 'Plex' : ''));
         result.textContent = 'Programme guide preference saved.';
       } catch (error) {
         guideToggle.checked = !profile.guides_disabled;
@@ -414,8 +417,9 @@ async function renderProfiles(scope,current) {
       label.append(filter);
       const bar = el('div',undefined,'channel-filters');
       bar.append(label);
-      const health = select(bar,'channel_health','Show channels',routeParams().get('health') || '',
-        [['','All channels'],['backup','No backup'],['missing','Missing guide'],['conflict','Conflicting listings']]);
+      const filters = [['','All channels'],['backup','No backup']];
+      if (!profile.xmltv_disabled) filters.push(['missing','Missing guide'],['conflict','Conflicting listings']);
+      const health = select(bar,'channel_health','Show channels',routeParams().get('health') || '',filters);
       health.onchange = () => {
         const params = routeParams();
         if (health.value) params.set('health',health.value); else params.delete('health');
@@ -457,7 +461,9 @@ async function renderProfiles(scope,current) {
     });
     remove.className = 'danger';
     settings.append(remove);
-    const stationSettings = guideSettings(profile,()=>refresh(true), !!active);
+    const stationSettings = profile.xmltv_disabled
+      ? el('p', 'XMLTV is turned off in Settings → Guides.', 'muted')
+      : guideSettings(profile,()=>refresh(true), !!active);
     tuner.append(stationSettings,settings);
     stationSettings.dataset.tunerView = 'guide';
     settings.dataset.tunerView = 'settings';
@@ -539,7 +545,8 @@ function channelCard(ch, r, parent) {
     health.append(count,standby);
     paintRoster(count,r);
     const guide = el('small',undefined,'guide-cell');
-    const cells = {now,next,guide};
+    const disabled = profiles.find(p => p.id === ch.profile_id)?.xmltv_disabled;
+    const cells = {now,next,guide,disabled};
     paintChannelGuide(cells,guideByChannel.get(ch.id));
     standby.textContent = standbyLabel(r,liveByChannel.get(ch.id));
     head.append(identity,programmes,health,guide);
@@ -571,7 +578,9 @@ function channelCard(ch, r, parent) {
       const liveSummary = el('div', undefined, 'roster-live');
       liveSummary.dataset.rosterLive = ch.id;
       paintLiveRoles(liveSummary, liveByChannel.get(ch.id));
-      card.append(liveSummary,guideInspector(ch,()=>refresh(true)),controls);
+      card.append(liveSummary);
+      if (!disabled) card.append(guideInspector(ch,()=>refresh(true)));
+      card.append(controls);
       const custom = el('details');
       custom.append(el('summary', 'Channel policy overrides'));
       const f = el('form', undefined, 'settings-grid'),
@@ -668,7 +677,7 @@ export async function refresh(forceGuide = false) {
   if (!shown.length) return;
   const [saved,guides,monitor] = await Promise.all([
     Promise.all(shown.map(p=>api(profilePath('/api/roster',p.id)))),
-    (forceGuide || Date.now() - guideReadAt >= 30000) ? Promise.all(shown.map(p=>api(profilePath('/api/guide',p.id)))) : null,
+    (forceGuide || Date.now() - guideReadAt >= 30000) ? Promise.all(shown.filter(p => !p.xmltv_disabled).map(p=>api(profilePath('/api/guide',p.id)))) : null,
     api('/api/monitor')
   ]);
   if (ticket !== refreshGeneration || shown.some(p=>!profileCards.has(p.id))) return;
@@ -757,7 +766,8 @@ async function filterChannels() {
   const coverage=params.get('coverage') || '';
   const query=params.get('filter') || '';
   const term=query.trim().toLowerCase();
-  const health=params.get('health') || '';
+  let health=params.get('health') || '';
+  if (profiles[0]?.xmltv_disabled && ['missing','conflict'].includes(health)) health = '';
   // The filters stay mounted when tabs or browser history change the URL.
   const controls=profileCards.get(params.get('tuner'))?.querySelector('.channel-filters');
   if (controls) {

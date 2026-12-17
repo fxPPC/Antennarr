@@ -32,11 +32,14 @@ type Service struct {
 	mu                 sync.Mutex
 	cancel             context.CancelFunc
 	retryNeeded        bool
+	disabled           bool
 	refreshRequested   bool
 	networkDone        chan struct{}
 	resume             *refreshRun
 	bulk               bulkCache
+	traffic            guideTraffic
 	generation         uint64
+	retryAt            time.Time
 	alternateSequence  uint64
 	alternateAttempts  map[int64]uint64
 }
@@ -48,6 +51,39 @@ func New(store *catalog.Store, client *http.Client) (*Service, error) {
 	return &Service{store: store, client: client, wake: make(chan struct{}, 1)}, nil
 }
 
+// SetDisabled suspends guide work across all tuners without changing their
+// individual preferences or deleting saved schedules and station pins.
+func (s *Service) SetDisabled(disabled bool) {
+	s.mu.Lock()
+	if s.disabled == disabled {
+		s.mu.Unlock()
+		return
+	}
+	s.disabled = disabled
+	s.generation++
+	s.resume = nil
+	s.retryNeeded = false
+	s.refreshRequested = false
+	done := s.networkDone
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	if disabled {
+		if done != nil {
+			<-done
+		}
+	} else {
+		s.Trigger()
+	}
+}
+
+func (s *Service) isDisabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.disabled
+}
+
 // PreferencesChanged cancels obsolete downloads and rebuilds the guide work plan.
 func (s *Service) PreferencesChanged() { s.changed() }
 
@@ -57,6 +93,10 @@ func (s *Service) changed() {
 
 func (s *Service) requestRefresh(fresh bool) {
 	s.mu.Lock()
+	if s.disabled {
+		s.mu.Unlock()
+		return
+	}
 	s.refreshRequested = s.refreshRequested || fresh
 	s.generation++
 	s.resume = nil
@@ -73,8 +113,6 @@ func (s *Service) Trigger() {
 	}
 }
 func (s *Service) Run(ctx context.Context) {
-	tick := time.NewTicker(15 * time.Minute)
-	defer tick.Stop()
 	s.Trigger()
 	var retry <-chan time.Time
 	for {
@@ -83,16 +121,18 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 		case <-retry:
-		case <-tick.C:
 		}
 		_ = s.refresh(ctx, false)
 		s.mu.Lock()
-		pending := s.retryNeeded
-		s.mu.Unlock()
-		retry = nil
-		if pending {
-			retry = time.After(time.Minute)
+		delay := 15 * time.Minute
+		if s.retryNeeded {
+			delay = time.Minute
+			if !s.retryAt.IsZero() {
+				delay = time.Until(s.retryAt)
+			}
 		}
+		s.mu.Unlock()
+		retry = time.After(delay)
 	}
 }
 
@@ -124,6 +164,8 @@ type snapshot struct {
 	ExtendedPending bool        `json:"extended_pending,omitempty"`
 }
 type job struct {
+	turn                        uint64
+	priority                    int
 	url, origin, budgetProvider string
 	account                     int64
 	limit                       int
@@ -493,6 +535,9 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation stationSelector) (map[string]*station, string, error) {
 	windowed := j.short == nil && j.owner != nil && j.owner.Kind == "xtream" && j.owner.PlaylistGuide == "" && len(j.profiles) == 0
 	stations, origin, err := s.fetchOnce(ctx, j, now, selectStation, windowed)
+	if limit, ok := ctx.Value(limitKey{}).(*transferLimit); ok && limit.exhausted {
+		return nil, "", errGuideBacklog
+	}
 	if windowed && ctx.Err() == nil && retryDefaultXMLTV(err) {
 		// Recheck the subscription, pacing, and connection budget for the smaller request.
 		return s.fetchOnce(ctx, j, now, selectStation, false)
@@ -591,6 +636,13 @@ func (s *Service) fetchOnce(ctx context.Context, j *job, now int64, selectStatio
 	if selectStation == nil && resp.ContentLength > maxGuideBytes {
 		return nil, "", errXMLTVBytes
 	}
+	// A newly grown or previously unseen response can be too large even
+	// when the estimate fitted. Close it before reading a partial document.
+	if budget, ok := ctx.Value(limitKey{}).(*transferLimit); ok && resp.ContentLength > budget.remaining {
+		budget.exhausted = true
+		budget.required = resp.ContentLength
+		return nil, "", errGuideBacklog
+	}
 	origin := j.origin
 	if resp.Request != nil && resp.Request.URL != nil {
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
@@ -634,6 +686,9 @@ type inventory map[string]map[string]Candidate
 
 type originKey struct{ channel, origin string }
 type refreshRun struct {
+	bulkNeed            int64
+	busyNeed            int64
+	stationPending      bool
 	force               bool
 	reused              int
 	receivedBytes       int64
@@ -669,12 +724,16 @@ func (guideDeferred) TemporaryCheck() bool { return true }
 const errGuideChanged guideDeferred = "The source changed before its guide request. A fresh check is queued."
 const errGuideBusy guideDeferred = "Guide deferred while the source is busy."
 const errGuideBackoff guideDeferred = "Guide is waiting to retry a failed feed."
-const errGuideBacklog guideDeferred = "Guide deferred by the bulk transfer budget."
+const errGuideBacklog guideDeferred = "Guide deferred by the transfer budget."
 
 func (s *Service) Refresh(parent context.Context) error { return s.refresh(parent, true) }
 
 func (s *Service) refresh(parent context.Context, force bool) (result error) {
 	s.mu.Lock()
+	if s.disabled {
+		s.mu.Unlock()
+		return ErrGuidesDisabled
+	}
 	if s.networkDone != nil {
 		s.mu.Unlock()
 		return errors.New("guide refresh already running")
@@ -695,6 +754,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			s.logRefresh(run, result, time.Now())
 		}
 	}()
+	var retryAt time.Time
 	var finished sync.Once
 	releaseNetwork := func() { finished.Do(func() { close(networkDone) }) }
 	defer func() {
@@ -703,6 +763,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		cancel()
 
 		s.cancel = nil
+		s.retryAt = retryAt
 		s.networkDone = nil
 		s.mu.Unlock()
 	}()
@@ -723,11 +784,12 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			cooldown: map[string]bool{}, refused: map[int64]bool{}, origins: map[string]string{},
 			choices: map[string]map[string]Candidate{}, list: inventory{},
 			perOrigin: map[originKey][]string{}, ambiguous: map[originKey]bool{}}
+		run.prioritiseBulk(s.bulk.history)
 	}
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
 		if run.index > 0 && time.Since(lastCheckpoint) >= time.Minute {
-			if err := s.publish(ctx, run.in, run.choices, run.list, time.Now().Unix()); err != nil && ctx.Err() == nil {
+			if err := s.publish(ctx, run, time.Now().Unix()); err != nil && ctx.Err() == nil {
 				return err
 			}
 			lastCheckpoint = time.Now()
@@ -747,7 +809,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			if len(run.in.jobs) > run.index && run.successes > 0 {
 				// Publish the bulk XMLTV schedule before waiting for individual
 				// subscriptions to fill the remaining gaps.
-				if err := s.publish(ctx, run.in, run.choices, run.list, time.Now().Unix()); err != nil && ctx.Err() == nil {
+				if err := s.publish(ctx, run, time.Now().Unix()); err != nil && ctx.Err() == nil {
 					return err
 				}
 			}
@@ -767,7 +829,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		case j.short == nil:
 			stations, origin, reused, err = s.readBulk(ctx, run, j)
 		default:
-			stations, origin, err = s.fetch(withGuideBytes(ctx, &run.receivedBytes), j, run.now, run.accountStations(j))
+			stations, origin, err = s.download(ctx, run, j, run.accountStations(j))
 		}
 		if ctx.Err() != nil {
 			break
@@ -785,7 +847,21 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		}
 		if errors.Is(err, errGuideBacklog) {
 			run.backlog = true
+			if j.short != nil {
+				run.stationPending = true
+			}
 			continue
+		}
+		if j.short == nil && (errors.Is(err, errGuideBusy) || errors.Is(err, errGuideChanged)) {
+			need := s.bulk.estimate(bulkIdentity(j))
+			if run.busyNeed == 0 || need < run.busyNeed {
+				run.busyNeed = need
+			}
+		}
+		if j.alternate {
+			// A package that never fitted the budget keeps its place in the rotation.
+			s.alternateSequence++
+			s.alternateAttempts[j.account] = s.alternateSequence
 		}
 		if reused {
 			run.reused++
@@ -827,14 +903,15 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		s.mu.Unlock()
 		s.Trigger()
 	}
-	if err := s.publish(parent, run.in, run.choices, run.list, time.Now().Unix()); err != nil {
+	if err := s.publish(parent, run, time.Now().Unix()); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	retryAt = s.budgetRetry(run, time.Now())
 	s.mu.Lock()
-	s.retryNeeded = run.deferred || run.backlog
+	s.retryNeeded = !s.disabled && (run.deferred || run.backlog)
 	s.mu.Unlock()
 	if run.failures > 0 && run.successes == 0 && run.reused == 0 {
 		return errNoReadableGuide
@@ -1011,7 +1088,8 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 	}
 }
 
-func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map[string]Candidate, list inventory, now int64) error {
+func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error {
+	in, choices, list := run.in, run.choices, run.list
 	// Calculate and serialise consensus outside the SQLite write transaction.
 	// Publishing below then swaps the entire completed generation atomically.
 	updated := map[string][]byte{}
@@ -1024,7 +1102,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 			candidates = append(candidates, v)
 		}
 		sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID < candidates[j].ID })
-		resolved, conflict := resolveContext(ctx, candidates, c.old.Schedule, c.pin, now)
+		resolved, conflict := run.resolveSchedule(ctx, candidates, c, now)
 
 		record := c.old
 		if !c.attempted && (c.available || in.feeds[c.ch.ProfileID] != "") {

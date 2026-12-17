@@ -65,9 +65,11 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 
 ### Upstream transfers
 
-`GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The status dashboard shows the same figures under **Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.
+`GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The same figures appear under **Sources → Accounts → Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.
 
 `transport_decoded_bytes` is the subset measured **after** the HTTP client transparently decompressed a response. A compressed file delivered as identity-encoded content counts at its compressed size. HTTP headers, TLS and network overhead, unread bodies, and loopback exchanges are outside these measurements. Totals reset when the server restarts. The public tuner and XMLTV interfaces do not expose them.
+
+The same endpoint reports `guide_bandwidth` for the rolling hour. Its `used_bytes` includes downloads in progress. The display shows this alongside `limit_bytes`, `remaining_bytes`, and the amount reserved for individual lookups (`station_reserve_bytes`). The reserve is part of the limit. The `top_feeds` array lists up to five feeds by `received_bytes`, using the same opaque `feed_id` and `kind` as the guide transfer logs. An idle hour returns an empty array.
 
 ### Operation payloads
 
@@ -135,6 +137,8 @@ Imports validate endpoints before the first write and commit in small batches so
 
 ## 1.2 guide and portal endpoints
 
+`POST /api/settings` accepts `xmltv_disabled` (default false). Setting it to true cancels guide downloads, blocks refreshes, and makes every tuner return HTTP 404 for `/guide.xml`. Playlists remain available. `GET /api/profiles` exposes this global flag alongside each tuner's independent `guides_disabled` preference.
+
 Each private tuner serves `GET /playlist.m3u` and `GET /guide.xml`. Absolute `/stream/{id}` links use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of the same channel share a controller and capacity limits.
 
 Read listings with `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, or `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` for an XMLTV URL, `POST /api/guide/pin` to set or clear a station, and `POST /api/guide/refresh` to queue a refresh. Admin authentication and the usual request header apply.
@@ -151,7 +155,17 @@ Short or full station schedules target the next three days plus 12 hours. Curren
 
 **Diagnostics.** The channel response returns `checked` (last check), `last_success` (last fresh listings), and `reason` for a missing source, failed or deferred request, or empty schedule. The inspector retains up to eight source diagnostics, including oversized XMLTV responses. Search covers IDs, names, and previously matched account stations on the selected tuner.
 
-**Guide refreshes.** Automatic refreshes reuse parsed bulk listings for up to two hours per feed. Antennarr checks the current subscription for account guides and applies current channel and station rules when matching cached listings. A changed feed address or a newly selected station can trigger an earlier download for that feed. Failed bulk feeds wait 15 minutes between attempts. Busy feeds stay eligible for the one-minute retry. An automatic pass stops starting new bulk reads after 512 MiB of response data and continues pending work on the next pass. Cached listings and individual station refills can still cover gaps. **Refresh listings** requests fresh data. The cache is kept in memory and starts empty after a restart. Guide logs distinguish fresh reads, failed reads, reuse, and HTTP response body bytes consumed, including fallback requests.
+**Guide refreshes.** Automatic passes try bulk feeds for channels missing a current listing first, then feeds for channels with a gap in the next 24 hours. Within each priority, the least recently read feed goes first. A cache hit or a budget deferral leaves its place in the queue unchanged. Both groups reuse parsed listings for up to two hours. Feeds serving only channels with more than 24 hours of continuous listings can reuse them for six hours. Antennarr checks the current subscription and reapplies station and channel rules. A changed feed address or a newly selected station can trigger an earlier download. Failed bulk feeds wait 15 minutes between attempts. Busy feeds retry after a minute if their estimated download fits.
+
+Each running instance allows 500 MB (500,000,000 bytes) of guide response bodies per rolling hour. Bulk XMLTV reads stop when the remaining allowance reaches 20 MB, leaving room for individual station lookups. While bulk reads are capped, channels with gaps in the next 24 hours become eligible for a station retry after three minutes instead of 15. Automatic retries, fallback requests, and **Refresh listings** share the allowance. Manual refresh bypasses cached results. Charges expire one hour after the minute in which the lookup finished.
+
+Antennarr allows 5% for growth on top of the last measured bulk response size. A feed with no size history needs at least 32 MiB of available bulk capacity for a first attempt. If the server advertises a larger response than will fit, Antennarr closes it before reading the body. An unexpectedly large transfer that reaches the limit still counts towards the allowance and its partial listings are discarded.
+
+During a partial bulk refresh, a timing correction can overlap the next programme without providing a replacement. In that case, Antennarr keeps the affected listings as cached and flags the conflict. Other corrections, new listings, and pinned stations still apply.
+
+Smaller feeds and station lookups can continue. When the only work left is waiting for capacity, Antennarr schedules the next pass for the first minute with enough space for a deferred feed. A station lookup can bring that pass forward. Restarting clears the rolling totals, size estimates, rotation order, and parsed feed cache. Saved schedules remain available.
+
+At debug level, `guide transfer` records give the response bytes consumed (`received_bytes`), an opaque `feed_id`, the lookup `kind` (`bulk` or `station`), `success`, and `limited`. Group these records by feed ID and kind. A bulk ID represents the account and URL, and a station ID groups individual lookups by account. Fallback bytes are included in the same lookup. The `guide refresh` totals already include these bytes. Response-body counts can differ from network usage due to compression and protocol overhead.
 
 A gap can draw on up to three mapped alternatives per channel. Each must have decoded within seven days and use an active subscription checked within seven days on an account already serving an enabled roster. Renewal notices and missing-guide messages are filtered from fresh and cached schedules. Only source-reported programmes are published.
 

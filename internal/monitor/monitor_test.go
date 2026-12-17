@@ -4,6 +4,7 @@ import (
 	"antennarr/internal/activity"
 	"antennarr/internal/catalog"
 	"antennarr/internal/engine"
+	"antennarr/internal/guide"
 	"antennarr/internal/roster"
 	"antennarr/internal/stream"
 	"context"
@@ -19,18 +20,24 @@ func TestCollectorCachesDatabaseButRefreshesLiveState(t *testing.T) {
 	defer s.Close()
 	viewers := 0
 	c := Collector{Store: s, Playback: func() stream.Status { return stream.Status{Viewers: viewers} }, Live: func() []engine.Status { return nil }, Work: func() activity.Snapshot { return activity.Snapshot{} }, Checker: func() roster.CheckerState { return roster.CheckerState{} }}
+	var usage guide.Bandwidth
+	c.GuideBandwidth = func() guide.Bandwidth { return usage }
 	a, e := waitSnapshot(t, &c)
 	if e != nil {
 		t.Fatal(e)
 	}
 	s.SaveChannel(catalog.Channel{Name: "CNN", Number: "1", Enabled: true})
 	viewers = 1
+	usage.UsedBytes = 123
 	b, e := waitSnapshot(t, &c)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if a.Database.Coverage.Total != b.Database.Coverage.Total || b.Playback.Viewers != 1 {
 		t.Fatal("cache froze live state or repeated database scan")
+	}
+	if a.GuideBandwidth == nil || b.GuideBandwidth == nil || a.GuideBandwidth.UsedBytes != 0 || b.GuideBandwidth.UsedBytes != 123 {
+		t.Fatal("guide bandwidth should be sampled on every monitor request")
 	}
 }
 

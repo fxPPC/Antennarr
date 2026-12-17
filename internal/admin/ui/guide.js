@@ -37,6 +37,10 @@ function statusText(data) {
 
 // Keep each row mounted during polling so disclosure state and focus stay put.
 export function paintChannelGuide(cells,data) {
+  if (cells.disabled) {
+    cells.guide.textContent = 'Guides off';
+    return;
+  }
   cells.now.textContent = data?.now?.title || (data?.state === 'gap' ? 'No listing now' : '—');
   cells.next.textContent = listing(data?.next);
   cells.guide.textContent = statusText(data);

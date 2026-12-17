@@ -59,6 +59,7 @@ async function run(viewport) {
   const channels = ['BBC One','BBC Two'].map((name,i)=>({name,number:String(i+1),profile_id:'primary',id:'channel-'+i,enabled:true,aliases:[],region:'GB'}));
   const roster = {channels:channels.map((ch,i)=>({channel_id:ch.id,count:i?1:3,providers:2,policy:{target:4}}))};
   const transfers = {since:1700000000, total_body_bytes:1500, transport_decoded_bytes:100, body_bytes:{guide:100, catalogue_access:200, media_probe:300, live_candidate:100, live_primary:500, live_standby:300, other:0}};
+  let monitorReads = 0;
   const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
   let pin = '',externalURL = '',receivedImport = null, v13 = false;
@@ -67,7 +68,9 @@ async function run(viewport) {
   const second = {...profile,id:'second',name:'New York'};
   const off = {...profile,id:'off',name:'Sports',enabled:false};
   const savedAccount = {id:12,provider:'fixture.example',kind:'xtream',state:'suspect',status:'full',capacity_strikes:3,consecutive_failures:0};
-  let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
+  let setup = {state:'pending',step:'tuner',profile_id:'',has_sources:false};
+  let installed = false;
+  const settings = {xmltv_disabled:false}, settingsWrites = [];
   const initialFeedSettings = {enabled:false,authorised:false,subreddit:'',refill_threshold:5000,pacing_seconds:63,max_age_days:10};
   const autofeed = {
     settings:{...initialFeedSettings},
@@ -84,6 +87,16 @@ async function run(viewport) {
         manualJob={job_id:++importID,state:'running',origin:'manual'};
         return manualJob;
       case 'setup': setup={...setup,...body}; return setup;
+      case 'profiles':
+        assert.deepEqual(body,{preset_id:profile.preset_id});
+        assert.equal(settings.xmltv_disabled,true,'Save No before a new tuner can download listings');
+        installed = true;
+        return profile;
+      case 'settings':
+        settingsWrites.push(body);
+        Object.assign(settings,body);
+        profile.xmltv_disabled = settings.xmltv_disabled;
+        return {settings};
       case 'autofeed': {
         const {api_key,clear_api_key,...settings} = body;
         if (clear_api_key) {
@@ -111,21 +124,22 @@ async function run(viewport) {
         [channels[0].id]:{...summary,state:pin?'pinned':'conflict',pin},[channels[1].id]:{state:'gap',coverage_seconds:0,first_gap:1700000000,next:programmes.next}}};
       case 'guide/channel': return {candidates:[candidate],...summary,pin};
       case 'guide/stations': return {candidates:[candidate]};
-      case 'profiles': return v13 ? [profile,second,off] : [profile];
+      case 'profiles': return !installed ? [] : v13 ? [profile,second,off] : [profile];
       case 'autofeed': return autofeed;
-      case 'presets': case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
+      case 'presets': return [{id:profile.preset_id,name:profile.name,channels:profile.channel_count}];
+      case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
       case 'listeners': return {port_range:'39192-39198',tuner_ports:[39193,39194],available_slots:1};
-      case 'channels': return v13 ? [
+      case 'channels': return !installed ? [] : v13 ? [
         ...Array.from({length:32}, (_,i)=>({...channels[0],id:'channel-'+i,number:String(i+1),name:'London '+(i+1)})),
         {...channels[0],id:'new-york',profile_id:second.id,name:'New York One'}
       ] : channels;
-      case 'monitor': return monitor;
+      case 'monitor': monitorReads++; return monitor;
       case 'roster': return v13 && query.get('profile_id') === second.id
         ? {channels:[{channel_id:'new-york',count:7,policy:{target:10}}]} : roster;
       case 'setup': return setup;
       case 'input/import': return query.get('origin') === 'manual'
         ? manualJob : {job_id:31,state:'running',origin:'autofeed'};
-      case 'settings': return {};
+      case 'settings': return settings;
       case 'login': return {username:'admin'};
       case 'removal-policy': return rules;
       case 'input/accounts': return v13 ? {items:[savedAccount], offset:Number(query.get('offset')),limit:50,total:2486,has_next:true}
@@ -138,7 +152,7 @@ async function run(viewport) {
       }
       case 'input/import/history': return {items:[],offset:0,limit:50,total:0,has_next:false};
       case 'input/import/31': return {job_id:31,state:'imported',origin:'autofeed',accounts_added:8};
-      case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'promoted live ghost',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
+      case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'The primary feed stopped. Playback continued on the backup.',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
       default: throw Error('Unexpected GET /api/' + path);
     }
   };
@@ -159,6 +173,66 @@ async function run(viewport) {
   });
   await page.goto('http://antennarr.test/#status');
   const wizard = page.locator('#setup-guide');
+  const city = wizard.locator('#setup-tuner');
+  const choices = wizard.locator('#setup-xmltv');
+  const yes = choices.getByRole('radio',{name:/^Yes/});
+  const no = choices.getByRole('radio',{name:/^No/});
+  const next = wizard.getByRole('button',{name:'Next',exact:true});
+  await choices.waitFor();
+  assert.match(await choices.innerText(), /Plex’s own guide/);
+  assert.match(await choices.innerText(), /Jellyfin/);
+  assert.match(await choices.innerText(), /downloads can use a lot of data/);
+  assert.equal(await choices.locator('input:checked').count(),0);
+  await no.check();
+  assert.equal(await next.isDisabled(),true,'Choosing No still requires a tuner');
+  await city.selectOption('preset:uk-london');
+  assert.equal(await next.isEnabled(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if (imageDir) await wizard.screenshot({path:join(imageDir,'setup-xmltv-'+viewport.width+'.png')});
+  await wizard.getByRole('button',{name:'Skip for now'}).click();
+  await page.getByText('Setup saved. Reopen it from Settings → Login & backups.',{exact:true}).waitFor();
+  assert.deepEqual(settingsWrites,[]);
+  assert.equal(installed,false);
+
+  // Open Settings before saving so a stale cached checkbox would fail the test.
+  const checkGuides = async enabled => {
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Guides',exact:true}).click();
+    const maintain = page.getByRole('checkbox',{name:'Maintain XMLTV guides'});
+    await maintain.waitFor();
+    assert.equal(await maintain.isChecked(),enabled);
+  };
+  await checkGuides(true);
+  await page.getByRole('link',{name:'Login & backups'}).click();
+  await page.getByRole('button',{name:'Open setup wizard'}).click();
+  await city.selectOption('preset:uk-london');
+  await no.check();
+  await page.route('**/api/settings',route=>route.request().method()==='POST'
+    ? route.fulfill({status:503,body:'Settings save failed'}) : route.fallback());
+  await next.click();
+  await wizard.getByText('Settings save failed',{exact:true}).waitFor();
+  await page.unroute('**/api/settings');
+  await page.evaluate(()=>import('/admin/ui/setup.js').then(m=>m.poll()));
+  assert.equal(await no.isChecked(),true,'A poll must preserve the selection after a failed save');
+  assert.equal(await next.isEnabled(),true);
+  assert.equal(installed,false);
+  assert.equal(setup.step,'tuner');
+  await next.click();
+  await wizard.locator('#setup-sources').waitFor();
+  assert.deepEqual(settingsWrites,[{xmltv_disabled:true}]);
+  await checkGuides(false);
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
+  await wizard.getByRole('button',{name:'Back',exact:true}).click();
+  await choices.waitFor();
+  assert.equal(await no.isChecked(),true);
+  assert.equal(await city.inputValue(),'profile:primary');
+  await yes.check();
+  await next.click();
+  await wizard.locator('#setup-sources').waitFor();
+  assert.deepEqual(settingsWrites,[{xmltv_disabled:true},{xmltv_disabled:false}]);
+  await checkGuides(true);
+  setup = {...setup,step:'plex',has_sources:true};
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
   await wizard.getByRole('button',{name:'Connect to Jellyfin'}).click();
   assert.equal(await wizard.getByRole('textbox',{name:'XMLTV guide URL'}).inputValue(),'http://tv.test:39193/guide.xml');
   await wizard.getByRole('button',{name:'Connect to Plex'}).click();
@@ -273,7 +347,6 @@ async function run(viewport) {
   manualJob = {...manualJob,state:'imported',processed:1};
   setup = {state:'active',step:'sources',profile_id:'primary',has_sources:false};
   await page.getByRole('link',{name:'Overview',exact:true}).click();
-  const next = wizard.getByRole('button',{name:'Next'});
   await next.waitFor();
   await page.getByRole('link',{name:'Tuners',exact:true}).click();
   await wizard.waitFor({state:'hidden'});
@@ -374,21 +447,67 @@ async function run(viewport) {
   await upstream.getByText(/1.5 kB read from provider responses/).waitFor();
   assert.equal(await upstream.locator('dt').count(),7);
   assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
+  const bandwidth = upstream.locator('#guide-bandwidth');
+  assert.equal(await bandwidth.isVisible(),false, 'Older monitor responses omit guide usage');
+  const refreshSources = () => page.evaluate(async () => {
+    const input = await import('/admin/ui/input.js');
+    await input.route();
+    await input.refresh();
+  });
+  transfers.body_bytes.guide = 360000000;
+  transfers.total_body_bytes = 360001400;
+  monitor.guide_bandwidth = {
+    used_bytes:360000000, remaining_bytes:140000000, limit_bytes:500000000, station_reserve_bytes:20000000,
+    top_feeds:[
+      {feed_id:'1234567890abcdef12345678',kind:'bulk',received_bytes:358500000},
+      {feed_id:'eb99b75480ab983015ee7bf4',kind:'station',received_bytes:1500000}
+    ]
+  };
+  await refreshSources();
+  await bandwidth.getByText('360 MB of 500 MB used').waitFor();
+  assert.equal(await bandwidth.locator('#guide-remaining').textContent(),'140 MB left');
+  assert.deepEqual(await bandwidth.getByRole('meter').evaluate(m => [m.value,m.max]),[360000000,500000000]);
+  assert.deepEqual(await bandwidth.locator('code').allTextContents(),monitor.guide_bandwidth.top_feeds.map(feed => feed.feed_id));
+  assert.match(await bandwidth.locator('tbody tr').first().textContent(),/Bulk XMLTV.*358.5 MB/);
+  assert.match(await bandwidth.locator('tbody tr').last().textContent(),/Station lookup.*1.5 MB/);
+  assert.equal(await bandwidth.locator('.table-wrap').evaluate(n => n.scrollWidth <= n.clientWidth),true);
+  if (imageDir) await upstream.screenshot({path:join(imageDir,'guide-bandwidth-'+viewport.width+'.png')});
+  Object.assign(monitor.guide_bandwidth,{used_bytes:0, remaining_bytes:500000000, top_feeds:[]});
+  await refreshSources();
+  await bandwidth.getByText('No guide downloads in the last hour.').waitFor();
+  assert.equal(await bandwidth.locator('table').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.locator('#channel-coverage').getByText('Partial roster').waitFor();
   v13 = true;
   monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
-  monitor.live = [{channel_id:'channel-0',primary:12,ghost:9},{channel_id:'new-york',primary:12}];
+  monitor.playback.viewers = 2;
+  Object.assign(monitor.database,{collected:1700000000,coverage:{total:33,verified:11,target:138},eligible_discovery:12,
+    queue:{access:0,discovery:12,available:0,resting:0,capacity_wait:0},
+    progress:{last_check:1699999980,last_success:1699999980,last_discovery:1699999900,last_access:1699999890}});
+  monitor.live = [{channel_id:'channel-0',primary:12,ghost:9,standby:'receiving'},{channel_id:'new-york',primary:12}];
+  monitor.work.active = [{message:'Finding a backup for New York One'}];
   await page.route('**/api/outgoing/*/thumbnail?*',r=>r.fulfill({status:204}));
   await page.reload();
   const Overview = page.locator('#live-overview');
   await Overview.getByText('2 accounts in use',{exact:false}).waitFor().catch(async error => {
     throw new Error([error.message, await page.locator('#notice').textContent(), await Overview.textContent(), ...errors].join('\n'));
   });
+  assert.equal(await page.locator('#overview-diagnostics, #live-streams, #status-hero, #status-collected').count(),0);
+  assert.equal(await page.getByText('Playback and background diagnostics',{exact:true}).count(),0);
   assert.equal(await page.locator('#overview-accounts tbody tr').count(),3);
+  await Overview.locator('#current-work').getByText('Finding a backup for New York One').waitFor();
+  await Overview.locator('#needs-attention').getByText('1 active channel without a confirmed receiving backup.').waitFor();
+  await Overview.getByRole('button',{name:'Stop playback'}).click();
+  await page.getByRole('dialog').getByText('Stop London 1 for all viewers?').waitFor();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.locator('#overview-tuner').selectOption('second');
   await page.locator('#overview-channels').getByText('7/10',{exact:true}).waitFor();
+  if (imageDir) {
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.locator('#status').screenshot({path:join(imageDir,'overview-'+viewport.width+'.png')});
+    await page.emulateMedia({colorScheme:null});
+  }
   const colour = e => getComputedStyle(e).color;
   assert.equal(await page.locator('.roster-fraction').first().evaluate(colour), await page.locator('.roster-fraction').first().locator('..').evaluate(colour));
   await page.locator('#overview-tuner').selectOption('primary');
@@ -478,10 +597,17 @@ async function run(viewport) {
   assert.equal(autofeed.key_set, false);
   assert.equal(await remove.isDisabled(), true);
   assert.equal(await enabled.isChecked(), false);
+  const beforeActivity = monitorReads;
   await page.getByRole('link',{name:'Activity',exact:true}).click();
   await page.getByText('Switched playback source').click();
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
+  assert.equal(await page.locator('#recent-events').count(),0);
+  assert.equal(await page.getByText('Recent background work',{exact:true}).count(),0);
+  await page.evaluate(()=>import('/admin/ui/activity.js').then(m=>m.refresh()));
+  assert.equal(monitorReads,beforeActivity,'Activity only needs the event timeline');
+  assert.equal(await page.locator('#activity-events details[open]').count(),1);
+  if (imageDir) await page.locator('#activity').screenshot({path:join(imageDir,'activity-'+viewport.width+'.png')});
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await assertNavigationContrast(page);
   await page.locator('#admin nav [aria-current=page]').first().waitFor();
@@ -582,6 +708,8 @@ async function runReal(admin) {
     await page.goto(admin+'/admin#status');
     const wizard=page.locator('#setup-guide');
     await wizard.locator('#setup-tuner').selectOption('preset:uk-london');
+    assert.equal(await wizard.locator('#setup-next').isDisabled(),true,'A fresh tuner needs an explicit guide choice');
+    await wizard.locator('#setup-xmltv-on').check();
     await wizard.getByRole('button',{name:'Next',exact:true}).click();
     await wizard.getByRole('heading',{name:'Add a source'}).waitFor();
     await wizard.getByRole('radio',{name:'Use Autofeed',exact:true}).check();
@@ -593,7 +721,7 @@ async function runReal(admin) {
     // The unpopulated tuner is deliberate. A fresh installation should expose
     // its lineup and XMLTV channel IDs before an operator connects a provider.
     await wizard.getByRole('button',{name:'Skip for now'}).click();
-    await page.getByText('Setup saved. Reopen it from Admin.',{exact:true}).waitFor();
+    await page.getByText('Setup saved. Reopen it from Settings → Login & backups.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('dialog',{name:'Setup complete'}).isVisible(),false);
     await page.getByRole('link',{name:'Tuners',exact:true}).click();
     await page.locator('#tuner-directory a').filter({hasText:'London'}).click();
@@ -638,6 +766,29 @@ async function runReal(admin) {
       if(imageDir) await page.screenshot({path:join(imageDir,'lineup-'+size.width+'.png')});
     }
     await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Guides',exact:true}).click();
+    const maintain = page.getByRole('checkbox',{name:'Maintain XMLTV guides'});
+    await maintain.waitFor();
+    assert.equal(await maintain.isChecked(),true);
+    await maintain.uncheck();
+    await page.getByText('XMLTV guides are off for all tuners.').waitFor();
+    assert.equal((await fetch(guideURL)).status,404);
+    assert.equal((await fetch(playlistURL)).status,200);
+    for (const size of viewportSizes) {
+      await page.setViewportSize(size);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      if (imageDir) await page.screenshot({path:join(imageDir,'guides-'+size.width+'.png')});
+    }
+    await page.getByRole('link',{name:'Tuners',exact:true}).click();
+    await page.locator('#tuner-directory a').filter({hasText:'London'}).click();
+    await tuner.getByRole('button',{name:'Connect to Jellyfin'}).click();
+    await tuner.getByRole('textbox',{name:'M3U playlist URL'}).waitFor();
+    assert.equal(await tuner.getByRole('textbox',{name:'XMLTV guide URL'}).count(),0);
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Guides',exact:true}).click();
+    await maintain.check();
+    await page.getByText('XMLTV follows each tuner’s guide setting.').waitFor();
+    assert.equal((await fetch(guideURL)).status,200);
     await page.getByRole('link',{name:'Playback',exact:true}).click();
     await page.locator('#output-settings input').first().waitFor();
     assert.equal(await page.locator('#playback-controls > details').count(),0);

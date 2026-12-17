@@ -18,6 +18,11 @@ with tempfile.TemporaryDirectory(prefix='antennarr-alpha-ui-') as tmp:
     with app.running(binary):
         subprocess.run(['node', str(SCRIPTS / 'test-alpha-ui.mjs'), '--server', app.admin], check=True)
 
+    # Check the browser's saved choices after restart. The following API
+    # checks then have their own request allowance on the loopback client.
+    with app.running(binary):
+        compat.check(app.request('/api/setup')['state'], 'dismissed', 'skipped wizard stays closed')
+        compat.check(app.request('/api/settings')['xmltv_disabled'], False, 'XMLTV still enabled after restart')
         try:
             app.request('/api/network', {'port_range': '49192-49198'})
         except HTTPError as exc:
@@ -29,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='antennarr-alpha-ui-') as tmp:
         saved_url = 'http://localhost:' + app.tuner.rsplit(':', 1)[1]
         pending = app.request('/api/network', {'tuner_url': saved_url})
         compat.check((pending['pending'], pending['active_url']), (True, app.tuner), 'staged override')
+        app.request('/api/settings', {'xmltv_disabled': True})
         app.request('/api/settings', {'roster_target': 12})
 
     localhost = app.tuner
@@ -39,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix='antennarr-alpha-ui-') as tmp:
         compat.check(current['tuner_url'], saved_url, 'advertised client URL after restart')
         compat.check(current['device_id'], profile['device_id'], 'tuner device identity')
         compat.check(app.request('/api/settings')['roster_target'], 12, 'settings save preserved')
+        compat.check(app.request('/api/settings')['xmltv_disabled'], True, 'guide setting persisted')
+        compat.check(current['xmltv_disabled'], True, 'global guide switch after restart')
         app.request('/api/network', {'tuner_url': ''})
     app.tuner = localhost
     with app.running(binary):

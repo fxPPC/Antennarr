@@ -100,6 +100,18 @@ class ReleasePolicyTests(unittest.TestCase):
         result = policy.plan("v1.10.0", "refs/heads/stable", "1.10", [released("v1.9.9")], True)
         self.assertTrue(result["promote_latest"])
 
+    def test_release_notes_select_the_exact_version_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "docs").mkdir()
+            path = root / "docs/RELEASE-NOTES.md"
+            path.write_text("# v1.3.10\nDifferent patch\n# v1.3.1\n\nFixes\n## Upgrade\nSafe\n# v1.3.0\nOld")
+            self.assertEqual(policy.release_notes("v1.3.1", root), "Fixes\n## Upgrade\nSafe\n")
+            for invalid in ("# v1.3.10\nOther", "# v1.3.1\n  \n# v1.3.0\nOld", "# v1.3.1\nA\n# v1.3.1\nB"):
+                path.write_text(invalid)
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    policy.release_notes("v1.3.1", root)
+
     def test_mislabelled_release_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

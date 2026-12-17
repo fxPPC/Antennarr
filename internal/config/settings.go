@@ -9,6 +9,7 @@ import (
 )
 
 type Settings struct {
+	XMLTVDisabled            bool   `json:"xmltv_disabled"`
 	ScansPaused              bool   `json:"scans_paused"`
 	ReplenishWhilePlaying    bool   `json:"replenish_while_playing"`
 	LoggingLevel             string `json:"logging_level"`
