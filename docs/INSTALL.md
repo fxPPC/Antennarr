@@ -1,6 +1,6 @@
 # Installation, upgrades, and manual recovery
 
-These examples install the current stable 1.3 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.3.0`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
+These examples install the current stable 1.3 series on Linux amd64 or ARM64. To pin a specific patch, use its exact tag, such as `v1.3.1`. Docker includes FFmpeg and FFprobe. Give SQLite a dedicated, writable directory on local storage. [Mac and Windows installers](NATIVE.md)
 
 ## Start a fresh installation
 
