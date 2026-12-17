@@ -36,6 +36,7 @@ type Service struct {
 	networkDone        chan struct{}
 	resume             *refreshRun
 	bulk               bulkCache
+	traffic            guideTraffic
 	generation         uint64
 	alternateSequence  uint64
 	alternateAttempts  map[int64]uint64
@@ -124,6 +125,7 @@ type snapshot struct {
 	ExtendedPending bool        `json:"extended_pending,omitempty"`
 }
 type job struct {
+	priority                    int
 	url, origin, budgetProvider string
 	account                     int64
 	limit                       int
@@ -493,6 +495,9 @@ func (s *Service) guideAccess(ctx context.Context, j *job, owner *catalog.GuideR
 func (s *Service) fetch(ctx context.Context, j *job, now int64, selectStation stationSelector) (map[string]*station, string, error) {
 	windowed := j.short == nil && j.owner != nil && j.owner.Kind == "xtream" && j.owner.PlaylistGuide == "" && len(j.profiles) == 0
 	stations, origin, err := s.fetchOnce(ctx, j, now, selectStation, windowed)
+	if limit, ok := ctx.Value(limitKey{}).(*transferLimit); ok && limit.exhausted {
+		return nil, "", errGuideBacklog
+	}
 	if windowed && ctx.Err() == nil && retryDefaultXMLTV(err) {
 		// Recheck the subscription, pacing, and connection budget for the smaller request.
 		return s.fetchOnce(ctx, j, now, selectStation, false)
@@ -669,7 +674,7 @@ func (guideDeferred) TemporaryCheck() bool { return true }
 const errGuideChanged guideDeferred = "The source changed before its guide request. A fresh check is queued."
 const errGuideBusy guideDeferred = "Guide deferred while the source is busy."
 const errGuideBackoff guideDeferred = "Guide is waiting to retry a failed feed."
-const errGuideBacklog guideDeferred = "Guide deferred by the bulk transfer budget."
+const errGuideBacklog guideDeferred = "Guide deferred by the transfer budget."
 
 func (s *Service) Refresh(parent context.Context) error { return s.refresh(parent, true) }
 
@@ -723,6 +728,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			cooldown: map[string]bool{}, refused: map[int64]bool{}, origins: map[string]string{},
 			choices: map[string]map[string]Candidate{}, list: inventory{},
 			perOrigin: map[originKey][]string{}, ambiguous: map[originKey]bool{}}
+		run.prioritiseBulk()
 	}
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
@@ -767,7 +773,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		case j.short == nil:
 			stations, origin, reused, err = s.readBulk(ctx, run, j)
 		default:
-			stations, origin, err = s.fetch(withGuideBytes(ctx, &run.receivedBytes), j, run.now, run.accountStations(j))
+			stations, origin, err = s.download(ctx, run, j, run.accountStations(j))
 		}
 		if ctx.Err() != nil {
 			break

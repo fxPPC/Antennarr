@@ -90,12 +90,23 @@ func withGuideBytes(ctx context.Context, total *int64) context.Context {
 type guideBody struct {
 	io.ReadCloser
 	total *int64
+	limit *transferLimit
 }
 
 // Count only response bytes the parser consumes. No body, credentials or URLs
 // are retained. Each refresh reads one body at a time, including fallback attempts.
 func (b guideBody) Read(p []byte) (int, error) {
+	if b.limit != nil {
+		if b.limit.remaining == 0 {
+			b.limit.exhausted = true
+			return 0, errGuideBacklog
+		}
+		p = p[:min(int64(len(p)), b.limit.remaining)]
+	}
 	n, err := b.ReadCloser.Read(p)
+	if b.limit != nil {
+		b.limit.remaining -= int64(n)
+	}
 	if b.total != nil {
 		*b.total += min(int64(n), math.MaxInt64-*b.total)
 	}
@@ -106,5 +117,6 @@ func (b guideBody) Read(p []byte) (int, error) {
 }
 func countGuideBody(ctx context.Context, resp *http.Response) {
 	total, _ := ctx.Value(guideBytesKey{}).(*int64)
-	resp.Body = guideBody{resp.Body, total}
+	limit, _ := ctx.Value(limitKey{}).(*transferLimit)
+	resp.Body = guideBody{resp.Body, total, limit}
 }
