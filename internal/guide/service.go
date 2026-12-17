@@ -789,7 +789,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
 		if run.index > 0 && time.Since(lastCheckpoint) >= time.Minute {
-			if err := s.publish(ctx, run.in, run.choices, run.list, time.Now().Unix()); err != nil && ctx.Err() == nil {
+			if err := s.publish(ctx, run, time.Now().Unix()); err != nil && ctx.Err() == nil {
 				return err
 			}
 			lastCheckpoint = time.Now()
@@ -809,7 +809,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			if len(run.in.jobs) > run.index && run.successes > 0 {
 				// Publish the bulk XMLTV schedule before waiting for individual
 				// subscriptions to fill the remaining gaps.
-				if err := s.publish(ctx, run.in, run.choices, run.list, time.Now().Unix()); err != nil && ctx.Err() == nil {
+				if err := s.publish(ctx, run, time.Now().Unix()); err != nil && ctx.Err() == nil {
 					return err
 				}
 			}
@@ -903,7 +903,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		s.mu.Unlock()
 		s.Trigger()
 	}
-	if err := s.publish(parent, run.in, run.choices, run.list, time.Now().Unix()); err != nil {
+	if err := s.publish(parent, run, time.Now().Unix()); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -1088,7 +1088,8 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 	}
 }
 
-func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map[string]Candidate, list inventory, now int64) error {
+func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error {
+	in, choices, list := run.in, run.choices, run.list
 	// Calculate and serialise consensus outside the SQLite write transaction.
 	// Publishing below then swaps the entire completed generation atomically.
 	updated := map[string][]byte{}
@@ -1101,7 +1102,7 @@ func (s *Service) publish(ctx context.Context, in inputs, choices map[string]map
 			candidates = append(candidates, v)
 		}
 		sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID < candidates[j].ID })
-		resolved, conflict := resolveContext(ctx, candidates, c.old.Schedule, c.pin, now)
+		resolved, conflict := run.resolveSchedule(ctx, candidates, c, now)
 
 		record := c.old
 		if !c.attempted && (c.available || in.feeds[c.ch.ProfileID] != "") {

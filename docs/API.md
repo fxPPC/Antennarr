@@ -161,6 +161,8 @@ Each running instance allows 500 MB (500,000,000 bytes) of guide response bodies
 
 Antennarr allows 5% for growth on top of the last measured bulk response size. A feed with no size history needs at least 32 MiB of available bulk capacity for a first attempt. If the server advertises a larger response than will fit, Antennarr closes it before reading the body. An unexpectedly large transfer that reaches the limit still counts towards the allowance and its partial listings are discarded.
 
+During a partial bulk refresh, a timing correction can overlap the next programme without providing a replacement. In that case, Antennarr keeps the affected listings as cached and flags the conflict. Other corrections, new listings, and pinned stations still apply.
+
 Smaller feeds and station lookups can continue. When the only work left is waiting for capacity, Antennarr schedules the next pass for the first minute with enough space for a deferred feed. A station lookup can bring that pass forward. Restarting clears the rolling totals, size estimates, rotation order, and parsed feed cache. Saved schedules remain available.
 
 At debug level, `guide transfer` records give the response bytes consumed (`received_bytes`), an opaque `feed_id`, the lookup `kind` (`bulk` or `station`), `success`, and `limited`. Group these records by feed ID and kind. A bulk ID represents the account and URL, and a station ID groups individual lookups by account. Fallback bytes are included in the same lookup. The `guide refresh` totals already include these bytes. Response-body counts can differ from network usage due to compression and protocol overhead.
