@@ -59,6 +59,7 @@ async function run(viewport) {
   const channels = ['BBC One','BBC Two'].map((name,i)=>({name,number:String(i+1),profile_id:'primary',id:'channel-'+i,enabled:true,aliases:[],region:'GB'}));
   const roster = {channels:channels.map((ch,i)=>({channel_id:ch.id,count:i?1:3,providers:2,policy:{target:4}}))};
   const transfers = {since:1700000000, total_body_bytes:1500, transport_decoded_bytes:100, body_bytes:{guide:100, catalogue_access:200, media_probe:300, live_candidate:100, live_primary:500, live_standby:300, other:0}};
+  let monitorReads = 0;
   const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
   let pin = '',externalURL = '',receivedImport = null, v13 = false;
@@ -132,7 +133,7 @@ async function run(viewport) {
         ...Array.from({length:32}, (_,i)=>({...channels[0],id:'channel-'+i,number:String(i+1),name:'London '+(i+1)})),
         {...channels[0],id:'new-york',profile_id:second.id,name:'New York One'}
       ] : channels;
-      case 'monitor': return monitor;
+      case 'monitor': monitorReads++; return monitor;
       case 'roster': return v13 && query.get('profile_id') === second.id
         ? {channels:[{channel_id:'new-york',count:7,policy:{target:10}}]} : roster;
       case 'setup': return setup;
@@ -151,7 +152,7 @@ async function run(viewport) {
       }
       case 'input/import/history': return {items:[],offset:0,limit:50,total:0,has_next:false};
       case 'input/import/31': return {job_id:31,state:'imported',origin:'autofeed',accounts_added:8};
-      case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'promoted live ghost',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
+      case 'timeline': return {items:[{id:3,kind:'failover',group:'playback',channel:'New York One',tuner:'New York',channel_id:'new-york',profile_id:'second',reason:'The primary feed stopped. Playback continued on the backup.',account_id:12,previous_account_id:9,happened:1700000000}],offset:0,limit:50,has_next:false};
       default: throw Error('Unexpected GET /api/' + path);
     }
   };
@@ -480,16 +481,33 @@ async function run(viewport) {
   await page.locator('#channel-coverage').getByText('Partial roster').waitFor();
   v13 = true;
   monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
-  monitor.live = [{channel_id:'channel-0',primary:12,ghost:9},{channel_id:'new-york',primary:12}];
+  monitor.playback.viewers = 2;
+  Object.assign(monitor.database,{collected:1700000000,coverage:{total:33,verified:11,target:138},eligible_discovery:12,
+    queue:{access:0,discovery:12,available:0,resting:0,capacity_wait:0},
+    progress:{last_check:1699999980,last_success:1699999980,last_discovery:1699999900,last_access:1699999890}});
+  monitor.live = [{channel_id:'channel-0',primary:12,ghost:9,standby:'receiving'},{channel_id:'new-york',primary:12}];
+  monitor.work.active = [{message:'Finding a backup for New York One'}];
   await page.route('**/api/outgoing/*/thumbnail?*',r=>r.fulfill({status:204}));
   await page.reload();
   const Overview = page.locator('#live-overview');
   await Overview.getByText('2 accounts in use',{exact:false}).waitFor().catch(async error => {
     throw new Error([error.message, await page.locator('#notice').textContent(), await Overview.textContent(), ...errors].join('\n'));
   });
+  assert.equal(await page.locator('#overview-diagnostics, #live-streams, #status-hero, #status-collected').count(),0);
+  assert.equal(await page.getByText('Playback and background diagnostics',{exact:true}).count(),0);
   assert.equal(await page.locator('#overview-accounts tbody tr').count(),3);
+  await Overview.locator('#current-work').getByText('Finding a backup for New York One').waitFor();
+  await Overview.locator('#needs-attention').getByText('1 active channel without a confirmed receiving backup.').waitFor();
+  await Overview.getByRole('button',{name:'Stop playback'}).click();
+  await page.getByRole('dialog').getByText('Stop London 1 for all viewers?').waitFor();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.locator('#overview-tuner').selectOption('second');
   await page.locator('#overview-channels').getByText('7/10',{exact:true}).waitFor();
+  if (imageDir) {
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.locator('#status').screenshot({path:join(imageDir,'overview-'+viewport.width+'.png')});
+    await page.emulateMedia({colorScheme:null});
+  }
   const colour = e => getComputedStyle(e).color;
   assert.equal(await page.locator('.roster-fraction').first().evaluate(colour), await page.locator('.roster-fraction').first().locator('..').evaluate(colour));
   await page.locator('#overview-tuner').selectOption('primary');
@@ -579,10 +597,17 @@ async function run(viewport) {
   assert.equal(autofeed.key_set, false);
   assert.equal(await remove.isDisabled(), true);
   assert.equal(await enabled.isChecked(), false);
+  const beforeActivity = monitorReads;
   await page.getByRole('link',{name:'Activity',exact:true}).click();
   await page.getByText('Switched playback source').click();
   await page.getByRole('link',{name:'Previous account #9'}).waitFor();
   await page.getByRole('link',{name:'Replacement account #12'}).waitFor();
+  assert.equal(await page.locator('#recent-events').count(),0);
+  assert.equal(await page.getByText('Recent background work',{exact:true}).count(),0);
+  await page.evaluate(()=>import('/admin/ui/activity.js').then(m=>m.refresh()));
+  assert.equal(monitorReads,beforeActivity,'Activity only needs the event timeline');
+  assert.equal(await page.locator('#activity-events details[open]').count(),1);
+  if (imageDir) await page.locator('#activity').screenshot({path:join(imageDir,'activity-'+viewport.width+'.png')});
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await assertNavigationContrast(page);
   await page.locator('#admin nav [aria-current=page]').first().waitFor();
