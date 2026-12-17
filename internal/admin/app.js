@@ -42,8 +42,19 @@ help($('#upcoming-title'), 'The next work depends on roster vacancies, continuou
 bindAppearance();
 overview.bind();
 bindImport();
-setup.bind(output.invalidateProfiles);
+setup.bind(output.invalidateProfiles, saveGuideSetting);
 network.bind();
+
+// Settings is initialised once. Keep its checkbox and cached tuner links
+// in sync when the wizard changes the same preference.
+async function saveGuideSetting(enabled) {
+  const saved = await patchSettings({xmltv_disabled: !enabled});
+  const xmltv = $('#maintain-xmltv');
+  xmltv.checked = !saved.settings.xmltv_disabled;
+  $('#xmltv-status').textContent = xmltv.checked ? 'XMLTV follows each tuner’s guide setting.' : 'XMLTV guides are off for all tuners.';
+  output.invalidateProfiles();
+}
+
 let adminLoaded = false;
 const admin = {
   init: async () => {
@@ -63,10 +74,7 @@ const admin = {
       xmltv.disabled = true;
       status.textContent = 'Saving…';
       try {
-        const saved = await patchSettings({xmltv_disabled: !enabled});
-        xmltv.checked = !saved.settings.xmltv_disabled;
-        output.invalidateProfiles();
-        status.textContent = xmltv.checked ? 'XMLTV follows each tuner’s guide setting.' : 'XMLTV guides are off for all tuners.';
+        await saveGuideSetting(enabled);
       } catch (error) {
         xmltv.checked = !enabled;
         status.textContent = error.message;
