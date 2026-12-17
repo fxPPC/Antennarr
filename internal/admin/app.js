@@ -35,11 +35,9 @@ for (const [selector, text, name] of staticHelp) {
   if (label && n.matches('input,textarea,select')) n.setAttribute('aria-label', label.firstChild?.textContent.trim() || name);
   help(label || n, text, name)
 }
-help($('#live-streams').previousElementSibling, 'Outgoing viewers share one channel pipeline when they watch the same channel. Each active channel maintains a primary feed and a continuously receiving hot backup when sources are available.', 'Outgoing streams');
 help($('#current-work').previousElementSibling, 'Live startup, backup replacement, imports, and background checks appear here while running. Background checks yield to playback.', 'Working on');
 help($('#upcoming-title'), 'The next work depends on roster vacancies, continuous check passes, and provider pacing. Routine checks pause during playback; optional replenishment serves playing channels only.', 'Up next');
 bindAppearance();
-overview.bind();
 bindImport();
 setup.bind(output.invalidateProfiles);
 network.bind();
