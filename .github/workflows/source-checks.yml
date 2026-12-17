@@ -2,45 +2,55 @@ name: Source and media checks
 on:
   workflow_call:
     inputs:
-      allow_docs_only:
-        description: Use lightweight checks for eligible documentation and template changes
+      release_candidates:
+        description: The release workflow tests the exact candidate images separately
         type: boolean
         default: false
 permissions:
   contents: read
 jobs:
   docs:
-    if: inputs.allow_docs_only && (github.event_name == 'pull_request' || github.event_name == 'push')
+    if: ${{ !inputs.release_candidates && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     uses: ./.github/workflows/docs-settings.yml
   native:
     name: Native source and media tests
     needs: docs
-    if: >-
+    if: &full-checks >-
       ${{ !cancelled() && (needs.docs.result == 'skipped' ||
       (needs.docs.result == 'success' && needs.docs.outputs.docs_only == 'false')) }}
-    strategy:
+    strategy: &linux
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.runner == 'ubuntu-24.04' && '0' || '1' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
+          # Keep the race build cache separate from ordinary builds.
+          cache-dependency-path: |
+            go.sum
+            scripts/fixtures.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - &ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: test -z "$(gofmt -l cmd internal)"
       - run: python3 packaging/test-native-publishing.py
       - run: python3 packaging/test-native-windows-firewall.py
+      - name: Check CI job selection and publication requirements
+        if: matrix.runner == 'ubuntu-24.04'
+        run: ruby scripts/test-workflows.rb
       - run: python3 scripts/test-release-policy.py
       - run: python3 scripts/test-sync-docker-latest.py
+      - run: python3 scripts/test-docker-preview.py
+      - run: python3 scripts/test-upgrade-compatibility.py
       - run: python3 scripts/test-image-vulnerabilities.py
       - run: node --test scripts/ui.test.mjs
       - run: python3 scripts/alpha12/test-jellyfin-startup.py
@@ -55,55 +65,8 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - run: sh scripts/fixtures.sh /tmp/antennarr-fixtures
       - run: ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...
-      - run: python3 scripts/make-upgrade-fixture.py /tmp/antennarr-upgrade-fixture
-      - run: ANTENNARR_UPGRADE_FIXTURE=/tmp/antennarr-upgrade-fixture go test ./internal/recovery -run TestPublishedV1UpgradeAndManualRestore -count=1
-      - run: python3 scripts/make-upgrade-fixture.py --baseline v1.0.4 /tmp/antennarr-v104-upgrade-fixture
-      - run: ANTENNARR_V104_UPGRADE_FIXTURE=/tmp/antennarr-v104-upgrade-fixture go test ./internal/recovery -run TestPublishedV104UpgradeAndManualRestore -count=1
-      - run: python3 scripts/make-upgrade-fixture.py --baseline v1.0.9 /tmp/antennarr-v109-upgrade-fixture
-      - run: ANTENNARR_V109_UPGRADE_FIXTURE=/tmp/antennarr-v109-upgrade-fixture go test ./internal/recovery -run TestPublishedV109UpgradeAndManualRestore -count=1
-      - name: Verify upgrades and restoration from every stable 1.1 release
-        if: matrix.runner == 'ubuntu-24.04'
-        shell: bash
-        run: |
-          set -euo pipefail
-          scratch=$(mktemp -d)
-          trap 'rm -rf "$scratch"' EXIT
-          go build -trimpath -o "$scratch/candidate" ./cmd/antennarr
-          git tag --list 'v1.1.*' --sort=version:refname > "$scratch/tags"
-          schema=11
-          if [[ $(cat RELEASE_LINE) == 1.3 ]]; then schema=12; fi
-          tested=0
-          while IFS= read -r tag; do
-            [[ $tag =~ ^v1\.1\.(0|[1-9][0-9]*)$ ]] || continue
-            echo "Checking $tag against the candidate"
-            mkdir "$scratch/$tag"
-            git archive "refs/tags/$tag" | tar -x -C "$scratch/$tag"
-            go -C "$scratch/$tag" build -trimpath -o "$scratch/baseline" ./cmd/antennarr
-            python3 scripts/alpha12/upgrade.py --schema "$schema" "$scratch/baseline" "$scratch/candidate"
-            tested=$((tested + 1))
-          done < "$scratch/tags"
-          test "$tested" -gt 0
-          for previous in v1.2.0-alpha.4 v1.2.0-beta.1 v1.2.0-beta.2 v1.2.0-beta.3; do
-            mkdir "$scratch/$previous"
-            git archive "$previous" | tar -x -C "$scratch/$previous"
-            go -C "$scratch/$previous" build -trimpath -o "$scratch/previous" ./cmd/antennarr
-            python3 scripts/alpha12/upgrade.py --previous-alpha-source "$scratch/$previous" "$scratch/previous" "$scratch/candidate"
-          done
-          # Beta 3 is the first schema-11 release. Exercise downgrade, backup,
-          # and restoration with it and every published stable 1.2 patch.
-          for tag in v1.2.0-beta.3 $(git tag --list 'v1.2.*' --sort=version:refname | grep -E '^v1\.2\.(0|[1-9][0-9]*)$'); do
-            if [[ ! -d "$scratch/$tag" ]]; then
-              mkdir "$scratch/$tag"
-              git archive "$tag" | tar -x -C "$scratch/$tag"
-            fi
-            go -C "$scratch/$tag" build -trimpath -o "$scratch/baseline" ./cmd/antennarr
-            if [[ $schema == 12 ]]; then
-              python3 scripts/alpha13-upgrade.py --baseline-version "$tag" "$scratch/baseline" "$scratch/candidate" "$scratch/$tag"
-            else
-              python3 scripts/test-patch-compatibility.py "$scratch/baseline" "$scratch/candidate"
-            fi
-          done
-      - run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/antennarr-arm64 ./cmd/antennarr
+      - if: matrix.runner == 'ubuntu-24.04'
+        run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/antennarr-arm64 ./cmd/antennarr
       - run: docker compose -f compose.portable.yaml config --quiet
       - name: Check the seven-port Compose configuration
         env:
@@ -124,6 +87,63 @@ jobs:
                 and ([.ports[] | [.target, (.published | tonumber)]] | sort)
                     == [range(41000; 41007) | [., .]]'
           done
+
+  upgrades:
+    name: Upgrades and restoration
+    needs: docs
+    if: *full-checks
+    strategy: *linux
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ matrix.runner == 'ubuntu-24.04' && '0' || '1' }}
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Reuse synthetic data from the pinned 1.0 releases
+        if: inputs.release_candidates == false
+        id: fixtures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/published
+          key: published-1.0-${{ runner.arch }}-${{ hashFiles('scripts/make-upgrade-fixture.py') }}
+      - name: Generate disposable 1.0 installations on a cache miss or release
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        run: |
+          for tag in v1.0.0 v1.0.4 v1.0.9; do
+            python3 scripts/make-upgrade-fixture.py --baseline "$tag" "$RUNNER_TEMP/published/$tag"
+          done
+      - name: Migrate fresh copies and exercise manual restore
+        env:
+          ANTENNARR_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.0
+          ANTENNARR_V104_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.4
+          ANTENNARR_V109_UPGRADE_FIXTURE: ${{ runner.temp }}/published/v1.0.9
+        run: go test ./internal/recovery -run '^TestPublishedV(1|104|109)UpgradeAndManualRestore$' -count=1 -v
+      - name: Verify 1.1 to 1.3 upgrades, downgrades, and backup recovery
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          bash scripts/test-release-upgrades.sh
+
+  # Releases run these checks against the exact OCI archives in release.yml.
+  images:
+    name: Container media and security
+    needs: docs
+    if: >-
+      ${{ !cancelled() && !inputs.release_candidates && (needs.docs.result == 'skipped' ||
+      (needs.docs.result == 'success' && needs.docs.outputs.docs_only == 'false')) }}
+    strategy: *linux
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *go
+      - *ffmpeg
+      - run: sh scripts/fixtures.sh /tmp/antennarr-fixtures
       - run: docker build --pull -t antennarr:source-check .
       - run: ANTENNARR_TEST_IMAGE=antennarr:source-check python3 packaging/test-permissions.py
       - run: ANTENNARR_TEST_IMAGE=antennarr:source-check ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures sh packaging/test-runtime-media.sh
@@ -140,6 +160,7 @@ jobs:
         id: scanner
         run: sh scripts/install-ci-grype.sh
       - name: Scan runtime packages
+        id: scan
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: antennarr:source-check
@@ -148,7 +169,7 @@ jobs:
           output-format: json
           output-file: /tmp/image-vulnerabilities.json
       - name: Retain complete vulnerability report
-        if: always()
+        if: always() && steps.scan.outcome != 'skipped' && steps.scan.outcome != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vulnerabilities-source-${{ matrix.runner }}
@@ -159,21 +180,34 @@ jobs:
 
   test:
     name: Source and media tests
-    needs: [docs, native]
+    needs: [docs, native, upgrades, images]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require the checks for the selected scope
         env:
+          RELEASE: ${{ inputs.release_candidates }}
+          EVENT: ${{ github.event_name }}
           DOCS_RESULT: ${{ needs.docs.result }}
           DOCS_ONLY: ${{ needs.docs.outputs.docs_only }}
           NATIVE_RESULT: ${{ needs.native.result }}
+          UPGRADES_RESULT: ${{ needs.upgrades.result }}
+          IMAGES_RESULT: ${{ needs.images.result }}
         run: |
           set -euo pipefail
-          if [[ "$DOCS_RESULT" == success && "$DOCS_ONLY" == true ]]; then
-            test "$NATIVE_RESULT" = skipped
-          elif [[ "$DOCS_RESULT" == skipped || ( "$DOCS_RESULT" == success && "$DOCS_ONLY" == false ) ]]; then
-            test "$NATIVE_RESULT" = success
+          actual="$NATIVE_RESULT $UPGRADES_RESULT $IMAGES_RESULT"
+          if [[ "$RELEASE" == true ]]; then
+            test "$DOCS_RESULT" = skipped
+            expected="success success skipped"
+          elif [[ "$EVENT" == workflow_dispatch ]]; then
+            test "$DOCS_RESULT" = skipped
+            expected="success success success"
+          elif [[ "$DOCS_RESULT" == success && "$DOCS_ONLY" == true ]]; then
+            expected="skipped skipped skipped"
           else
-            exit 1
+            test "$DOCS_RESULT" = success
+            test "$DOCS_ONLY" = false
+            expected="success success success"
           fi
+          echo "Source, upgrade, and image results: $actual (expected $expected)"
+          test "$actual" = "$expected"

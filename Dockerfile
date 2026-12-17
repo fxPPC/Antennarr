@@ -30,7 +30,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# CI tests this source revision on both architectures before release builds.
+# CI tests this source revision on both architectures before publication.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /antennarr ./cmd/antennarr && sh packaging/source-bundle.sh /antennarr-source.tar.gz
 
 FROM runtime-base AS runtime
