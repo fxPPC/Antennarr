@@ -63,6 +63,16 @@ def web_snapshot(app, profile):
     }
 
 
+def check_candidate(current, expected, label):
+    # 1.2 always maintained XMLTV guides. Only the explicit equivalent of
+    # that old default is an acceptable addition on upgrade or restore.
+    prior = expected["tuner"]["settings"]
+    if "xmltv_disabled" not in prior and current["tuner"]["settings"].get("xmltv_disabled") is False:
+        tuner = {**expected["tuner"], "settings": {**prior, "xmltv_disabled": False}}
+        expected = {**expected, "tuner": tuner}
+    compat.check(current, expected, label)
+
+
 def read_schema(data):
     db_path = data / "database" / "antennarr.db"
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=rw", uri=True)) as db:
@@ -95,7 +105,7 @@ def exercise(root, baseline, candidate, source, baseline_version):
     data.rename(saved)
     shutil.copytree(saved, data)
     with app.running(candidate):
-        compat.check(web_snapshot(app, profile), expected, "upgraded tuner, subscription, and guide")
+        check_candidate(web_snapshot(app, profile), expected, "upgraded tuner, subscription, and guide")
         policy = app.request("/api/removal-policy")
         compat.check((policy["account_failures"], policy["stream_failures"]), (4, 8), "preserved failure cutoffs")
         compat.check(policy["account_capacity"], 5, "new capacity cutoff")
@@ -121,7 +131,7 @@ def exercise(root, baseline, candidate, source, baseline_version):
         app.restore(backup["backup"], archive)
     app.login = old_login
     with app.running(candidate):
-        compat.check(web_snapshot(app, profile), expected, "restored alpha tuner, subscription, and guide")
+        check_candidate(web_snapshot(app, profile), expected, "restored alpha tuner, subscription, and guide")
         compat.check(database_snapshot(data), db_before, "restored alpha account and roster")
     print(f"Passed {baseline_version} upgrade and pre-upgrade backup restoration on both binaries.")
     print("Verified tuner identity and address, lineup, guide pin, account, roster, ordinary strikes, settings, and login.")

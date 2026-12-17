@@ -2,6 +2,12 @@
 
 Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antennarr-fixtures`, then run `ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...`. Running packages one at a time keeps the media tests from competing for resources. Use synthetic sources throughout. The Docker permission tests use isolated volumes with networking disabled. [Container tests](../packaging/README.md)
 
+## GitHub checks
+
+For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.
+
+PRs that affect desktop packaging or entry points build both universal installers and run six smoke tests. These cover upgrades from v1.3.0 on Mac and Windows on both architectures, plus clean Windows installs. The Mac tests launch a fresh data directory as well. Releases add older installer migrations, a separate clean Mac installation, and additional operating system versions. When preparing a new stable baseline, update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together.
+
 ## Published-version upgrade and manual restore
 
 Create disposable data with the published v1.0.0 release.
@@ -15,7 +21,7 @@ The generator builds the original Dockerfile at its pinned commit. Pass `--image
 
 The test upgrades a copy from schema 8, lowers the roster target, and makes and restores a backup. It compares the discovery, lineup, and device XML with the published version, then checks settings, accounts, rosters, login, queue positions, and saved checks. The original lineup and the new, disabled London preset must each keep their device ID.
 
-CI also tests 1.0.4 and 1.0.9 with saved channel edits. To run the final US-only release locally, use the v1.0.9 fixture.
+CI also tests 1.0.4 and 1.0.9 with saved channel edits. Ordinary checks cache only the synthetic 1.0 installations by architecture and fixture generator hash. Each migration and restore uses a fresh copy. Release runs regenerate all three installations from their pinned sources. To run the final US-only release locally, use the v1.0.9 fixture.
 
 ```sh
 python3 scripts/make-upgrade-fixture.py --baseline v1.0.9 /tmp/antennarr-v109-upgrade-fixture
@@ -33,6 +39,8 @@ python3 scripts/test-patch-compatibility.py /tmp/antennarr-baseline /tmp/antenna
 ```
 
 Use this test for patches with the same database schema. For 1.2, `scripts/alpha12/upgrade.py` tests each stable 1.1 release and earlier 1.2 preview formats. It checks tuner IDs, channels, settings, rejection of upgraded data by 1.1, and restoration of the original backup.
+
+To run the CI upgrade checks for versions 1.1 through 1.3, use a checkout with all release tags and run `bash scripts/test-release-upgrades.sh`. It builds the candidate once and exercises every stable 1.1 and 1.2 release, selected 1.2 previews, and each stable 1.3 patch. A missing series fails the run.
 
 ## Matching regression and performance
 
@@ -57,9 +65,9 @@ Run `python3 scripts/alpha12/jellyfin.py --image antennarr:candidate --report je
 Build the exact patch candidate and run the full scheduled programme on isolated data.
 
 ```sh
-docker build --tag antennarr:local-1.2.1 .
-python3 scripts/alpha12/jellyfin.py --image antennarr:local-1.2.1 \
-  --recording-seconds 3600 --report jellyfin-1.2.1-hour.json
+docker build --tag antennarr:local-candidate .
+python3 scripts/alpha12/jellyfin.py --image antennarr:local-candidate \
+  --recording-seconds 3600 --report jellyfin-candidate-hour.json
 ```
 
 Check the report for two source changes and zero output restarts. The final file write must be within two seconds of the guide’s end time. Compare each decoded track with the measured writing interval. The reported startup delay covers the time between the scheduled start and the first bytes written. The Linux media suite also runs a Plex-compatible recording and MP4 copy pipeline through four AAC/Dolby source changes and checks its saved duration.

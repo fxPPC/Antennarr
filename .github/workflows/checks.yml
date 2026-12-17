@@ -12,5 +12,3 @@ concurrency:
 jobs:
   checks:
     uses: ./.github/workflows/source-checks.yml
-    with:
-      allow_docs_only: true
