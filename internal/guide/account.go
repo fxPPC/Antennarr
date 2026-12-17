@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -95,7 +96,7 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 		if err != nil {
 			return err
 		}
-		j := &job{alternate: true, owner: &rows[0], url: raw, account: o.account, limit: rows[0].Limit, origin: host, budgetProvider: host}
+		j := &job{priority: 1, alternate: true, owner: &rows[0], url: raw, account: o.account, limit: rows[0].Limit, origin: host, budgetProvider: host}
 		for _, r := range rows {
 			j.addRoster(run.in.channels[r.ChannelID], r)
 		}
@@ -171,6 +172,9 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			}
 		}
 	}
+	// While bulk reads are capped, use the station reserve to try a
+	// different subscription sooner for gaps in the next broadcast day.
+	bulkLimited := s.traffic.remaining(time.Now(), true) == 0
 	var needs []need
 	for _, c := range run.in.channels {
 		if len(c.short) == 0 {
@@ -184,6 +188,8 @@ func (s *Service) addShortJobs(run *refreshRun) {
 		}
 		interval := int64(15 * 60)
 		switch {
+		case bulkLimited && depth <= daySeconds:
+			interval = 3 * 60
 		case depth > 36*60*60:
 			interval = 6 * 60 * 60
 		case depth > daySeconds:
