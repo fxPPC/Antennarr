@@ -16,9 +16,9 @@ On Linux amd64 or ARM64, use `1.3` to follow the stable 1.3 series, `v1.3.1` to 
 docker pull antennarr/antennarr:latest
 ```
 
-1. Start Antennarr, sign in with `admin/admin`, and change the login under **Admin**.
-2. Pick one of the 20 city presets in the wizard and import your sources. Each enabled tuner has its own lineup.
-3. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map your channels. In Jellyfin **Dashboard → Live TV**, add the tuner's M3U playlist and its XMLTV guide. **Connect to Jellyfin** shows both URLs. [City and tuner setup](docs/MULTI-TUNER.md)
+1. Start Antennarr, sign in with `admin/admin`, and change the login under **Settings → Login & backups**.
+2. Pick one of the 20 city presets in the **Overview** wizard and import your sources. Each enabled tuner has its own lineup. The [1.3.1 wizard](docs/MULTI-TUNER.md#first-run-setup) also asks whether to maintain XMLTV guides.
+3. In Plex **Live TV & DVR**, add the tuner address, choose its local guide, and map your channels. In Jellyfin **Dashboard → Live TV**, add the M3U playlist and, if enabled, the XMLTV guide from **Connect to Jellyfin**. [City and tuner setup](docs/MULTI-TUNER.md)
 
 **Upgrading?** Save a full backup in your current version before switching. Version 1.3 uses database schema 12. To return to 1.2, restore a backup made with that version. [Upgrade and rollback](docs/INSTALL.md#upgrade) · [The 1.3 interface](docs/UI-1.3.md)
 
