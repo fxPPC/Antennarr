@@ -638,6 +638,29 @@ async function runReal(admin) {
       if(imageDir) await page.screenshot({path:join(imageDir,'lineup-'+size.width+'.png')});
     }
     await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Guides',exact:true}).click();
+    const maintain = page.getByRole('checkbox',{name:'Maintain XMLTV guides'});
+    await maintain.waitFor();
+    assert.equal(await maintain.isChecked(),true);
+    await maintain.uncheck();
+    await page.getByText('XMLTV guides are off for all tuners.').waitFor();
+    assert.equal((await fetch(guideURL)).status,404);
+    assert.equal((await fetch(playlistURL)).status,200);
+    for (const size of viewportSizes) {
+      await page.setViewportSize(size);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      if (imageDir) await page.screenshot({path:join(imageDir,'guides-'+size.width+'.png')});
+    }
+    await page.getByRole('link',{name:'Tuners',exact:true}).click();
+    await page.locator('#tuner-directory a').filter({hasText:'London'}).click();
+    await tuner.getByRole('button',{name:'Connect to Jellyfin'}).click();
+    await tuner.getByRole('textbox',{name:'M3U playlist URL'}).waitFor();
+    assert.equal(await tuner.getByRole('textbox',{name:'XMLTV guide URL'}).count(),0);
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await page.getByRole('link',{name:'Guides',exact:true}).click();
+    await maintain.check();
+    await page.getByText('XMLTV follows each tuner’s guide setting.').waitFor();
+    assert.equal((await fetch(guideURL)).status,200);
     await page.getByRole('link',{name:'Playback',exact:true}).click();
     await page.locator('#output-settings input').first().waitFor();
     assert.equal(await page.locator('#playback-controls > details').count(),0);

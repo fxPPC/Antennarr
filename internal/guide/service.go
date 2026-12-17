@@ -32,6 +32,7 @@ type Service struct {
 	mu                 sync.Mutex
 	cancel             context.CancelFunc
 	retryNeeded        bool
+	disabled           bool
 	refreshRequested   bool
 	networkDone        chan struct{}
 	resume             *refreshRun
@@ -48,6 +49,39 @@ func New(store *catalog.Store, client *http.Client) (*Service, error) {
 	return &Service{store: store, client: client, wake: make(chan struct{}, 1)}, nil
 }
 
+// SetDisabled suspends guide work across all tuners without changing their
+// individual preferences or deleting saved schedules and station pins.
+func (s *Service) SetDisabled(disabled bool) {
+	s.mu.Lock()
+	if s.disabled == disabled {
+		s.mu.Unlock()
+		return
+	}
+	s.disabled = disabled
+	s.generation++
+	s.resume = nil
+	s.retryNeeded = false
+	s.refreshRequested = false
+	done := s.networkDone
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	if disabled {
+		if done != nil {
+			<-done
+		}
+	} else {
+		s.Trigger()
+	}
+}
+
+func (s *Service) isDisabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.disabled
+}
+
 // PreferencesChanged cancels obsolete downloads and rebuilds the guide work plan.
 func (s *Service) PreferencesChanged() { s.changed() }
 
@@ -57,6 +91,10 @@ func (s *Service) changed() {
 
 func (s *Service) requestRefresh(fresh bool) {
 	s.mu.Lock()
+	if s.disabled {
+		s.mu.Unlock()
+		return
+	}
 	s.refreshRequested = s.refreshRequested || fresh
 	s.generation++
 	s.resume = nil
@@ -675,6 +713,10 @@ func (s *Service) Refresh(parent context.Context) error { return s.refresh(paren
 
 func (s *Service) refresh(parent context.Context, force bool) (result error) {
 	s.mu.Lock()
+	if s.disabled {
+		s.mu.Unlock()
+		return ErrGuidesDisabled
+	}
 	if s.networkDone != nil {
 		s.mu.Unlock()
 		return errors.New("guide refresh already running")
@@ -834,7 +876,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		return ctx.Err()
 	}
 	s.mu.Lock()
-	s.retryNeeded = run.deferred || run.backlog
+	s.retryNeeded = !s.disabled && (run.deferred || run.backlog)
 	s.mu.Unlock()
 	if run.failures > 0 && run.successes == 0 && run.reused == 0 {
 		return errNoReadableGuide

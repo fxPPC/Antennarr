@@ -173,9 +173,14 @@
 <div class="overview-side"><article class="workspace-panel"><h3>Account activity</h3><p class="muted">All tuners</p><div id="overview-accounts"></div><a href="#input">Browse all accounts →</a></article><article class="workspace-panel"><h3>Background work</h3><div id="current-work"></div><details class="activity-panel"><summary>Queue and check progress</summary><div id="recruitment"></div></details></article><article class="workspace-panel"><h3>Needs attention</h3><div id="needs-attention" class="activity-panel"></div></article><article class="workspace-panel"><h3 id="upcoming-title">Up next</h3><div id="upcoming" class="activity-grid"></div></article></div></div></div>
 <details id="overview-diagnostics" class="workspace-panel"><summary>Playback and background diagnostics</summary><div id="status-hero" class="activity-hero"></div><h3>Outgoing streams</h3><div id="live-streams"></div><p id="status-collected" class="muted"></p></details></section>
 <section id="admin" hidden><header class="page-heading"><h2>Settings</h2></header>
-<nav class="page-tabs" aria-label="Settings views"><a href="#admin">Strike rules</a><a href="#admin?view=scanning">Scanning</a><a href="#admin?view=playback">Playback</a><a href="#admin?ports=1">Network</a><a href="#admin?view=maintenance">Login &amp; backups</a></nav>
+<nav class="page-tabs" aria-label="Settings views"><a href="#admin">Strike rules</a><a href="#admin?view=scanning">Scanning</a><a href="#admin?view=playback">Playback</a><a href="#admin?view=guides">Guides</a><a href="#admin?ports=1">Network</a><a href="#admin?view=maintenance">Login &amp; backups</a></nav>
 <div id="strike-settings" class="workspace-panel"><h3>Strike rules</h3><p>Applies across all tuners.</p><form id="retirement-settings"></form></div>
 <div id="scan-controls" class="workspace-panel" hidden><h3>Scanning</h3><label><input type="checkbox" id="scans-active" disabled> Scans active</label><span id="scan-setting-status" role="status"></span><form id="input-settings" class="settings-grid"></form></div>
+<div id="guide-controls" class="workspace-panel" hidden>
+  <label><input type="checkbox" id="maintain-xmltv" aria-describedby="xmltv-help" disabled> Maintain XMLTV guides</label>
+  <p id="xmltv-help">If you use Plex’s own programme guide, turn this off to save data. Antennarr will stop downloading and generating XMLTV guides for all tuners and hide their XMLTV links.</p>
+  <p id="xmltv-status" role="status"></p>
+</div>
 <div id="playback-controls" class="workspace-panel" hidden><h3>Playback</h3>
     <form id="output-settings" class="settings-grid"></form>
     <p class="muted">Increasing the viewer limit also raises an unchanged upstream budget for separate channels and hot standbys. Viewers sharing a channel in the same tuner share one pair.</p>

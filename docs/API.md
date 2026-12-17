@@ -135,6 +135,8 @@ Imports validate endpoints before the first write and commit in small batches so
 
 ## 1.2 guide and portal endpoints
 
+`POST /api/settings` accepts `xmltv_disabled` (default false). Setting it to true cancels guide downloads, blocks refreshes, and makes every tuner return HTTP 404 for `/guide.xml`. Playlists remain available. `GET /api/profiles` exposes this global flag alongside each tuner's independent `guides_disabled` preference.
+
 Each private tuner serves `GET /playlist.m3u` and `GET /guide.xml`. Absolute `/stream/{id}` links use persistent broadcast IDs. Jellyfin and HDHomeRun viewers of the same channel share a controller and capacity limits.
 
 Read listings with `GET /api/guide?profile_id=…`, `GET /api/guide/channel?profile_id=…&id=…`, or `GET /api/guide/stations?profile_id=…&q=…`. Use `POST /api/guide/feed` for an XMLTV URL, `POST /api/guide/pin` to set or clear a station, and `POST /api/guide/refresh` to queue a refresh. Admin authentication and the usual request header apply.

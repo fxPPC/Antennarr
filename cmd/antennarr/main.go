@@ -209,6 +209,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		return false, errServerStopped
 	}
 	guides.Budget = limits
+	guides.SetDisabled(c.Settings.XMLTVDisabled)
 	portalWork := &admin.PortalWork{}
 	preempt := func() {
 		portalWork.Preempt()
@@ -299,6 +300,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 			e = save()
 		}
 		if e == nil {
+			guides.SetDisabled(v.XMLTVDisabled)
 			checks.Preempt()
 			if e = store.EnableRosters(catalog.RosterPolicy{Target: v.RosterTarget, Preference: v.SelectionPreference, Race: v.StartupRace}); e != nil {
 				return e
