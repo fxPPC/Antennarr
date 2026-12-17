@@ -46,6 +46,8 @@ func TestGuideBudgetAcrossPasses(t *testing.T) {
 	s := &Service{client: client}
 	s.traffic.charge(time.Now(), hourlyBytes-stationReserve-9)
 	j := &job{url: "https://private.example/feed?token=secret"}
+	// Simulate an unexpectedly growing feed with a small previous response.
+	s.bulk.observe(bulkIdentity(j), 8, nil)
 	for _, force := range []bool{false, true, false} {
 		run := &refreshRun{now: time.Now().Unix(), force: force}
 		stations, _, _, err := s.readBulk(context.Background(), run, j)
@@ -95,7 +97,7 @@ func TestCoverageOrderAndCacheLifetime(t *testing.T) {
 		run.in.channels[item.id] = c
 		run.in.jobs = append(run.in.jobs, &job{url: "https://fixture.example/" + item.id, targets: map[string]bool{item.id: true}})
 	}
-	run.prioritiseBulk()
+	run.prioritiseBulk(nil)
 	for i, j := range run.in.jobs {
 		if j.priority != 2-i {
 			t.Fatal("unexpected coverage order", i, j.priority)

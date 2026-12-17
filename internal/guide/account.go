@@ -101,8 +101,6 @@ func (s *Service) addAlternateFeeds(run *refreshRun) error {
 			j.addRoster(run.in.channels[r.ChannelID], r)
 		}
 		run.in.jobs = append(run.in.jobs, j)
-		s.alternateSequence++
-		s.alternateAttempts[o.account] = s.alternateSequence
 		byHost[host]++
 		added++
 		if added == 8 {
@@ -174,7 +172,7 @@ func (s *Service) addShortJobs(run *refreshRun) {
 	}
 	// While bulk reads are capped, use the station reserve to try a
 	// different subscription sooner for gaps in the next broadcast day.
-	bulkLimited := s.traffic.remaining(time.Now(), true) == 0
+	bulkLimited := run.bulkNeed > 0 || s.traffic.remaining(time.Now(), true) == 0
 	var needs []need
 	for _, c := range run.in.channels {
 		if len(c.short) == 0 {
@@ -186,18 +184,7 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			c.old.RefillBusy = false
 			continue
 		}
-		interval := int64(15 * 60)
-		switch {
-		case bulkLimited && depth <= daySeconds:
-			interval = 3 * 60
-		case depth > 36*60*60:
-			interval = 6 * 60 * 60
-		case depth > daySeconds:
-			interval = 2 * 60 * 60
-		}
-		if c.old.ExtendedPending {
-			interval = 60
-		}
+		interval := stationInterval(depth, bulkLimited, c.old.ExtendedPending)
 		if c.old.ShortChecked <= run.now-interval {
 			needs = append(needs, need{c, depth})
 		}
@@ -250,7 +237,10 @@ func (s *Service) addShortJobs(run *refreshRun) {
 			c.attempted = true
 		}
 		if len(run.in.jobs)-run.index >= maxShortRequests {
-			run.backlog = run.backlog || index+1 < len(needs)
+			if index+1 < len(needs) {
+				run.backlog = true
+				run.stationPending = true
+			}
 			break
 		}
 	}
@@ -349,6 +339,7 @@ func (run *refreshRun) considerExtended(j *job, stations map[string]*station, er
 	}
 	if run.stationRequests >= maxShortRequests {
 		run.backlog = true
+		run.stationPending = true
 		return
 	}
 	next := *j

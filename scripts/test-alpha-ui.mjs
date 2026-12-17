@@ -446,6 +446,35 @@ async function run(viewport) {
   await upstream.getByText(/1.5 kB read from provider responses/).waitFor();
   assert.equal(await upstream.locator('dt').count(),7);
   assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
+  const bandwidth = upstream.locator('#guide-bandwidth');
+  assert.equal(await bandwidth.isVisible(),false, 'Older monitor responses omit guide usage');
+  const refreshSources = () => page.evaluate(async () => {
+    const input = await import('/admin/ui/input.js');
+    await input.route();
+    await input.refresh();
+  });
+  transfers.body_bytes.guide = 360000000;
+  transfers.total_body_bytes = 360001400;
+  monitor.guide_bandwidth = {
+    used_bytes:360000000, remaining_bytes:140000000, limit_bytes:500000000, station_reserve_bytes:20000000,
+    top_feeds:[
+      {feed_id:'1234567890abcdef12345678',kind:'bulk',received_bytes:358500000},
+      {feed_id:'eb99b75480ab983015ee7bf4',kind:'station',received_bytes:1500000}
+    ]
+  };
+  await refreshSources();
+  await bandwidth.getByText('360 MB of 500 MB used').waitFor();
+  assert.equal(await bandwidth.locator('#guide-remaining').textContent(),'140 MB left');
+  assert.deepEqual(await bandwidth.getByRole('meter').evaluate(m => [m.value,m.max]),[360000000,500000000]);
+  assert.deepEqual(await bandwidth.locator('code').allTextContents(),monitor.guide_bandwidth.top_feeds.map(feed => feed.feed_id));
+  assert.match(await bandwidth.locator('tbody tr').first().textContent(),/Bulk XMLTV.*358.5 MB/);
+  assert.match(await bandwidth.locator('tbody tr').last().textContent(),/Station lookup.*1.5 MB/);
+  assert.equal(await bandwidth.locator('.table-wrap').evaluate(n => n.scrollWidth <= n.clientWidth),true);
+  if (imageDir) await upstream.screenshot({path:join(imageDir,'guide-bandwidth-'+viewport.width+'.png')});
+  Object.assign(monitor.guide_bandwidth,{used_bytes:0, remaining_bytes:500000000, top_feeds:[]});
+  await refreshSources();
+  await bandwidth.getByText('No guide downloads in the last hour.').waitFor();
+  assert.equal(await bandwidth.locator('table').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.locator('#channel-coverage').getByText('Partial roster').waitFor();

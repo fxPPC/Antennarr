@@ -39,6 +39,7 @@ type Service struct {
 	bulk               bulkCache
 	traffic            guideTraffic
 	generation         uint64
+	retryAt            time.Time
 	alternateSequence  uint64
 	alternateAttempts  map[int64]uint64
 }
@@ -112,8 +113,6 @@ func (s *Service) Trigger() {
 	}
 }
 func (s *Service) Run(ctx context.Context) {
-	tick := time.NewTicker(15 * time.Minute)
-	defer tick.Stop()
 	s.Trigger()
 	var retry <-chan time.Time
 	for {
@@ -122,16 +121,18 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 		case <-retry:
-		case <-tick.C:
 		}
 		_ = s.refresh(ctx, false)
 		s.mu.Lock()
-		pending := s.retryNeeded
-		s.mu.Unlock()
-		retry = nil
-		if pending {
-			retry = time.After(time.Minute)
+		delay := 15 * time.Minute
+		if s.retryNeeded {
+			delay = time.Minute
+			if !s.retryAt.IsZero() {
+				delay = time.Until(s.retryAt)
+			}
 		}
+		s.mu.Unlock()
+		retry = time.After(delay)
 	}
 }
 
@@ -163,6 +164,7 @@ type snapshot struct {
 	ExtendedPending bool        `json:"extended_pending,omitempty"`
 }
 type job struct {
+	turn                        uint64
 	priority                    int
 	url, origin, budgetProvider string
 	account                     int64
@@ -634,6 +636,13 @@ func (s *Service) fetchOnce(ctx context.Context, j *job, now int64, selectStatio
 	if selectStation == nil && resp.ContentLength > maxGuideBytes {
 		return nil, "", errXMLTVBytes
 	}
+	// A newly grown or previously unseen response can be too large even
+	// when the estimate fitted. Close it before reading a partial document.
+	if budget, ok := ctx.Value(limitKey{}).(*transferLimit); ok && resp.ContentLength > budget.remaining {
+		budget.exhausted = true
+		budget.required = resp.ContentLength
+		return nil, "", errGuideBacklog
+	}
 	origin := j.origin
 	if resp.Request != nil && resp.Request.URL != nil {
 		origin = catalog.ProviderKey(resp.Request.URL.Host)
@@ -677,6 +686,9 @@ type inventory map[string]map[string]Candidate
 
 type originKey struct{ channel, origin string }
 type refreshRun struct {
+	bulkNeed            int64
+	busyNeed            int64
+	stationPending      bool
 	force               bool
 	reused              int
 	receivedBytes       int64
@@ -742,6 +754,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			s.logRefresh(run, result, time.Now())
 		}
 	}()
+	var retryAt time.Time
 	var finished sync.Once
 	releaseNetwork := func() { finished.Do(func() { close(networkDone) }) }
 	defer func() {
@@ -750,6 +763,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		cancel()
 
 		s.cancel = nil
+		s.retryAt = retryAt
 		s.networkDone = nil
 		s.mu.Unlock()
 	}()
@@ -770,7 +784,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 			cooldown: map[string]bool{}, refused: map[int64]bool{}, origins: map[string]string{},
 			choices: map[string]map[string]Candidate{}, list: inventory{},
 			perOrigin: map[originKey][]string{}, ambiguous: map[originKey]bool{}}
-		run.prioritiseBulk()
+		run.prioritiseBulk(s.bulk.history)
 	}
 	lastCheckpoint := time.Now()
 	for ctx.Err() == nil {
@@ -833,7 +847,21 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 		}
 		if errors.Is(err, errGuideBacklog) {
 			run.backlog = true
+			if j.short != nil {
+				run.stationPending = true
+			}
 			continue
+		}
+		if j.short == nil && (errors.Is(err, errGuideBusy) || errors.Is(err, errGuideChanged)) {
+			need := s.bulk.estimate(bulkIdentity(j))
+			if run.busyNeed == 0 || need < run.busyNeed {
+				run.busyNeed = need
+			}
+		}
+		if j.alternate {
+			// A package that never fitted the budget keeps its place in the rotation.
+			s.alternateSequence++
+			s.alternateAttempts[j.account] = s.alternateSequence
 		}
 		if reused {
 			run.reused++
@@ -881,6 +909,7 @@ func (s *Service) refresh(parent context.Context, force bool) (result error) {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	retryAt = s.budgetRetry(run, time.Now())
 	s.mu.Lock()
 	s.retryNeeded = !s.disabled && (run.deferred || run.backlog)
 	s.mu.Unlock()

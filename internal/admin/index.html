@@ -13,6 +13,13 @@
 <article class="workspace-panel"><header class="page-heading"><h3 id="accounts-title">Accounts</h3></header><form id="queue-filter" class="row"><label>Search accounts<input name="q" type="search" maxlength="120" placeholder="Provider, account:42, or stream:123"></label><label>Status<select name="status"><option value="">All statuses</option><option value="ready">Ready</option><option value="full">Full</option><option value="suspect">Needs attention</option><option value="queued">Queued</option><option value="needs_playlist">Needs subscriber playlist</option><option value="inactive">Inactive</option><option value="retired">Retired</option><option value="manually_blocked">Blocked</option></select></label><button>Search</button></form>
 <div id="queue-list"></div><div id="queue-pages" class="row"></div></article>
 <div class="sources-side"><article id="account-detail" class="workspace-panel"><h3>Account details</h3><p>Select an account to view its checks and streams.</p></article><details id="upstream-info" class="workspace-panel" hidden><summary>Upstream data received</summary>
+  <div id="guide-bandwidth" hidden>
+    <h4>Guide bandwidth · last hour</h4>
+    <div class="guide-usage"><span id="guide-used"></span><strong id="guide-remaining"></strong></div>
+    <meter id="guide-meter" aria-label="Hourly guide allowance used"></meter>
+    <small id="guide-reserve"></small>
+    <div id="guide-feeds"></div>
+  </div>
   <p id="upstream-total"></p><dl class="network-ports" id="upstream-breakdown"></dl>
 </details>
 </div>

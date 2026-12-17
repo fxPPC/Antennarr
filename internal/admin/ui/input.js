@@ -229,16 +229,40 @@ function renderHistory(data) {
   root.append(pages);
 }
 
+function formatBytes(n) {
+  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
+  let unit = 0;
+  while (n >= 1000 && unit < units.length - 1) { n /= 1000; unit++; }
+  return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
+}
+
+function renderGuideBandwidth(usage) {
+  $('#guide-bandwidth').hidden = !usage;
+  if (!usage) return;
+  const meter = $('#guide-meter');
+  meter.max = usage.limit_bytes;
+  meter.value = usage.used_bytes;
+  const used = `${formatBytes(usage.used_bytes)} of ${formatBytes(usage.limit_bytes)} used`;
+  meter.setAttribute('aria-valuetext', used);
+  $('#guide-used').textContent = used;
+  $('#guide-remaining').textContent = `${formatBytes(usage.remaining_bytes)} left`;
+  $('#guide-reserve').textContent = `The final ${formatBytes(usage.station_reserve_bytes)} are reserved for individual station lookups.`;
+  const rows = (usage.top_feeds || []).map(feed => {
+    const label = el('div', feed.kind === 'bulk' ? 'Bulk XMLTV' : 'Station lookup');
+    label.append(el('code', feed.feed_id));
+    return [label, formatBytes(feed.received_bytes)];
+  });
+  $('#guide-feeds').replaceChildren(rows.length
+    ? table(['Busiest feeds', 'Received'], rows)
+    : el('p', 'No guide downloads in the last hour.', 'muted'));
+}
+
 function renderTransfers(snapshot) {
   const transfers = snapshot.upstream_transfers;
-  $('#upstream-info').hidden = !transfers;
+  $('#upstream-info').hidden = !transfers && !snapshot.guide_bandwidth;
+  renderGuideBandwidth(snapshot.guide_bandwidth);
+  $('#upstream-total').hidden = $('#upstream-breakdown').hidden = !transfers;
   if (transfers) {
-    const formatBytes = n => {
-      const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
-      let unit = 0;
-      while (n >= 1000 && unit < units.length - 1) { n /= 1000; unit++; }
-      return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
-    };
     $('#upstream-total').textContent = `${formatBytes(transfers.total_body_bytes)} read from provider responses since ${date(transfers.since)}. Includes ${formatBytes(transfers.transport_decoded_bytes)} measured after HTTP decompression.`;
     const breakdown = $('#upstream-breakdown');
     breakdown.replaceChildren();
