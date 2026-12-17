@@ -54,6 +54,7 @@ func (a *API) listeners(w http.ResponseWriter, _ *http.Request) {
 }
 
 type profileView struct {
+	XMLTVDisabled bool `json:"xmltv_disabled"`
 	catalog.Profile
 	TunerURL     string `json:"tuner_url"`
 	ListenPort   int    `json:"listen_port"`
@@ -72,9 +73,18 @@ func (a *API) profiles(w http.ResponseWriter, r *http.Request) {
 		failure(w, 500, "Tuner channels unavailable")
 		return
 	}
+	var disabled bool
+	if a.ReadSettings != nil {
+		settings, err := a.ReadSettings()
+		if err != nil {
+			failure(w, 500, "Settings read failed")
+			return
+		}
+		disabled = settings.XMLTVDisabled
+	}
 	views := make([]profileView, 0, len(profiles))
 	for _, p := range profiles {
-		v := profileView{Profile: p}
+		v := profileView{Profile: p, XMLTVDisabled: disabled}
 		v.DeviceID = p.EffectiveDeviceID(a.PrimaryDeviceID)
 		v.TunerURL, err = a.ports().URL(a.BaseURL, p.PortOffset)
 		if err != nil {

@@ -195,7 +195,7 @@ func (s *Service) Programmes(ctx context.Context, profile string) (map[string][]
 	if err != nil {
 		return nil, err
 	}
-	if p.GuidesDisabled {
+	if s.isDisabled() || p.GuidesDisabled {
 		return nil, ErrGuidesDisabled
 	}
 	out := map[string][]Programme{}
@@ -322,7 +322,7 @@ func (s *Service) Admin(w http.ResponseWriter, r *http.Request) {
 				p, err := s.store.Profile(v.Profile)
 				e = err
 				if e == nil {
-					if p.GuidesDisabled {
+					if s.isDisabled() || p.GuidesDisabled {
 						e = ErrGuidesDisabled
 					} else {
 						s.requestRefresh(true)

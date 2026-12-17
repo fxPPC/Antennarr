@@ -3,6 +3,7 @@ import {
   $,
   api,
   notice,
+  patchSettings,
   setAuthorization,
   download,
   help
@@ -53,6 +54,26 @@ const admin = {
     help(lf,'None suppresses application logs. Normal logs warnings and errors only. Debug includes source IDs, check results, and recovery diagnostics. Credentials and stream URLs remain hidden.','Application logging');
     lf.onchange=async()=>{try{await api('/api/settings','POST',{logging_level:lf.elements.logging_level.value});$('#logging-result').textContent='Saved.'}catch(e){notice(e.message)}};
     $('#login-form').elements.username.value = login.username;
+    const xmltv = $('#maintain-xmltv');
+    const status = $('#xmltv-status');
+    xmltv.checked = !ls.xmltv_disabled;
+    xmltv.disabled = false;
+    xmltv.onchange = async () => {
+      const enabled = xmltv.checked;
+      xmltv.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        const saved = await patchSettings({xmltv_disabled: !enabled});
+        xmltv.checked = !saved.settings.xmltv_disabled;
+        output.invalidateProfiles();
+        status.textContent = xmltv.checked ? 'XMLTV follows each tuner’s guide setting.' : 'XMLTV guides are off for all tuners.';
+      } catch (error) {
+        xmltv.checked = !enabled;
+        status.textContent = error.message;
+      } finally {
+        xmltv.disabled = false;
+      }
+    };
     adminLoaded = true
   },
   route: async () => {
@@ -60,7 +81,7 @@ const admin = {
     const route = routeParams();
     const view = route.has('ports') ? 'network' : route.get('view');
     for (const [id, active] of Object.entries({
-      'strike-settings': !view, 'scan-controls': view === 'scanning',
+      'guide-controls': view === 'guides', 'strike-settings': !view, 'scan-controls': view === 'scanning',
       'playback-controls': view === 'playback', 'network-controls': view === 'network',
       'maintenance-controls': view === 'maintenance', 'recovery-controls': view === 'maintenance'
     })) $('#' + id).hidden = !active;
