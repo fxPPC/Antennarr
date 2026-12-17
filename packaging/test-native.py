@@ -491,6 +491,7 @@ def windows_host_arch():
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.3.1": {"universal": "3cedc8fdf6f18ce5f1825a521de998abca57b504387278f24df30df8bb0fb232"},
         "v1.3.0": {"universal": "cfff62c577c1bbb5b1946915964f284a1d16bbe42a8b0e66eac7d96607526ac3"},
         "v1.2.3": {"universal": "4be498a0d7b2211a08ec0efac186aeb637ee5d999a101f55da666c15dcb61073"},
         "v1.2.2": {"universal": "3a3c5125783c3903e5e0f995eec55e7ee514765f6f5e8aecde9c56920d1234d0"},
@@ -646,7 +647,7 @@ def installed(archive, root, expected_sha256=None):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.3.0")
+        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.3.1")
         first = windows_reference_installer(root, baseline) if active_firewall_test else installer
         try:
             invalid = subprocess.run([installer, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
@@ -763,6 +764,7 @@ def seed_mac_upgrade(previous, root, arch):
     expected["antennarr-v1.2.3-macos-universal.dmg"] = "50a9ae1492fc99ecdf5859deb1be6d91c8da3ddbeb0c37d90d61522f917a112c"
     expected["antennarr-v1.2.2-macos-universal.dmg"] = "95adb1a8d6238ca6dd642c0fff78e4b79b83e741da80037562eb382ddcc660c0"
     expected["antennarr-v1.3.0-macos-universal.dmg"] = "3367ec87c7558593077921253aba39928e2bff3f8a2473dc8cc6b6066d9870f9"
+    expected["antennarr-v1.3.1-macos-universal.dmg"] = "c9828587f611ed9aba5d7b1c2c08f14efad23d5d46eb3e8e58a10b278126c92e"
     assert hashlib.sha256(previous.read_bytes()).hexdigest() == expected.get(previous.name), "Incorrect Mac upgrade fixture"
     stable = root / "Stable installer"
     stable.mkdir()
