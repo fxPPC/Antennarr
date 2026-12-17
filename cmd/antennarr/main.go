@@ -279,7 +279,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		state := checks.CheckerState().State
 		return m.Status().Viewers > 0, state == "checking" || state == "discovering"
 	})
-	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers}
+	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers, GuideBandwidth: guides.Bandwidth}
 	s := tuner.Server{Guide: guides, Guard: guard, ChannelList: channelList, Admin: &admin.API{GuideAdmin: guides.Admin, GuidePreferencesChanged: guides.PreferencesChanged, PortalBudget: limits.Reserve, PortalWork: portalWork, TunerPorts: ports, PrimaryDeviceID: c.DeviceID, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, Desktop: desktop, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
 		restartRequested.Store(true)
 		stop()

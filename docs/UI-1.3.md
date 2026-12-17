@@ -4,7 +4,8 @@
 | --- | --- |
 | First-run tuner, Autofeed or manual URL import, and Plex or Jellyfin setup | Overview setup wizard. Settings → Login & backups opens it again. |
 | Outgoing feed controls, viewers, backup state, switch timing | Overview on-air cards and Playback and background diagnostics. |
-| Roster coverage, queue stages, pacing, next work, transfers, operational warnings | Overview channel health and Playback and background diagnostics. |
+| Roster coverage, queue stages, pacing, next work, operational warnings | Overview channel health and Playback and background diagnostics. |
+| Provider data totals and [hourly guide bandwidth](images/guide-bandwidth.png) | Sources → Accounts → Upstream data received. |
 | Manual account import and MAC playlist refresh | Sources → Import list or the selected source account. |
 | Account and stream search, unknown/unchecked accounts, queue removal | Sources → Accounts and Queue and maintenance. Channel match search is in Tuners. |
 | Tuner presets, enable/disable, removal, quality preference, player addresses | Tuners, inside each tuner or the tuner list. |

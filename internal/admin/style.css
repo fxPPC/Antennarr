@@ -245,6 +245,16 @@ button, button:hover {background: var(--action); color: var(--action-text)}
 #activity-events details {margin: 9px 0}
 .activity-summary {display: inline-flex; flex-wrap: wrap; gap: 8px 18px; vertical-align: top}
 #queue-tools {grid-column: 1 / -1}
+#guide-bandwidth {padding-bottom: 14px; border-bottom: 1px solid var(--stroke)}
+#guide-bandwidth h4 {margin: 16px 0 8px}
+.guide-usage {display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums}
+#guide-meter {display: block; width: 100%; height: 10px; margin: 8px 0; appearance: none; background: var(--subtle); border: 0; border-radius: 6px}
+#guide-meter::-webkit-meter-bar {background: var(--subtle); border: 0}
+#guide-meter::-webkit-meter-optimum-value {background: var(--accent)}
+#guide-meter::-moz-meter-bar {background: var(--accent)}
+#guide-feeds {margin-top: 12px}
+#guide-feeds code {display: block; color: var(--muted); font-size: 12px}
+#guide-feeds :is(th, td):last-child {text-align: right; white-space: nowrap}
 #overview-diagnostics {margin-top: 16px}
 #import-dialog {width: min(620px, calc(100vw - 24px))}
 dialog::backdrop {background: #080e1899}

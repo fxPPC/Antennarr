@@ -106,6 +106,7 @@ func (b guideBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if b.limit != nil {
 		b.limit.remaining -= int64(n)
+		b.limit.received.Add(int64(n))
 	}
 	if b.total != nil {
 		*b.total += min(int64(n), math.MaxInt64-*b.total)

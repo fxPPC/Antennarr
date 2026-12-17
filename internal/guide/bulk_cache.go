@@ -37,6 +37,8 @@ type bulkResult struct {
 }
 
 type bulkCache struct {
+	history map[bulkKey]bulkSample
+	turn    uint64
 	entries map[bulkKey]bulkResult
 	size    int
 }
@@ -110,6 +112,11 @@ func (s *Service) readBulk(ctx context.Context, run *refreshRun, j *job) (map[st
 		}
 	}
 	if !run.force && run.receivedBytes >= bulkPassBytes {
+		return nil, "", false, errGuideBacklog
+	}
+	need := s.bulk.estimate(key)
+	if s.traffic.remaining(now, true) < need {
+		run.waitForBulk(need)
 		return nil, "", false, errGuideBacklog
 	}
 	stations, origin, err := s.download(ctx, run, j, selectStation)
