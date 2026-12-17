@@ -18,6 +18,11 @@ with tempfile.TemporaryDirectory(prefix='antennarr-alpha-ui-') as tmp:
     with app.running(binary):
         subprocess.run(['node', str(SCRIPTS / 'test-alpha-ui.mjs'), '--server', app.admin], check=True)
 
+    # Check the browser's saved choices after restart. The following API
+    # checks then have their own request allowance on the loopback client.
+    with app.running(binary):
+        compat.check(app.request('/api/setup')['state'], 'dismissed', 'skipped wizard stays closed')
+        compat.check(app.request('/api/settings')['xmltv_disabled'], False, 'XMLTV still enabled after restart')
         try:
             app.request('/api/network', {'port_range': '49192-49198'})
         except HTTPError as exc:

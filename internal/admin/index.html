@@ -120,6 +120,25 @@
     <select id="setup-tuner" aria-describedby="setup-city-hint setup-capacity" required><option value="">Choose a tuner…</option></select>
     <p id="setup-city-hint"></p>
     <p id="setup-capacity" class="muted"><span></span> <a href="#admin?ports=1">Network ports</a></p>
+    <fieldset id="setup-xmltv" aria-describedby="setup-xmltv-hint">
+      <legend>Do you want Antennarr to maintain XMLTV guides?</legend>
+      <div>
+        <label>
+          <input type="radio" name="setup-xmltv" id="setup-xmltv-on" value="on" required aria-labelledby="setup-xmltv-on-title" aria-describedby="setup-xmltv-on-detail">
+          <span><strong id="setup-xmltv-on-title">Yes, keep listings up to date</strong>
+            <span id="setup-xmltv-on-detail">Use Antennarr’s programme guide in Jellyfin or another XMLTV player. Regular downloads can use a lot of data.</span>
+          </span>
+        </label>
+        <label>
+          <input type="radio" name="setup-xmltv" id="setup-xmltv-off" value="off" required aria-labelledby="setup-xmltv-off-title" aria-describedby="setup-xmltv-off-detail">
+          <span><strong id="setup-xmltv-off-title">No, save data</strong>
+            <span id="setup-xmltv-off-detail">Choose this if you only use Plex’s own guide. Antennarr stops guide downloads and hides XMLTV links. Live TV and M3U playlists still work.</span>
+          </span>
+        </label>
+      </div>
+      <p id="setup-xmltv-hint" class="muted">This applies to all tuners. You can change it in Settings → Guides.</p>
+      <p id="setup-xmltv-tuner" hidden>This tuner’s own guide is off. Turn on Maintain programme guides in Tuner settings to get its XMLTV link.</p>
+    </fieldset>
   </div>
   <div id="setup-sources" hidden>
     <fieldset id="setup-source-choice">

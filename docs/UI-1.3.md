@@ -8,6 +8,8 @@
 | Manual account import and MAC playlist refresh | Sources → Import list or the selected source account. |
 | Account and stream search, unknown/unchecked accounts, queue removal | Sources → Accounts and Queue and maintenance. Channel match search is in Tuners. |
 | Tuner presets, enable/disable, removal, quality preference, player addresses | Tuners, inside each tuner or the tuner list. |
+| Maintain XMLTV guides for all tuners | Overview → setup wizard → Choose a tuner, or Settings → Guides. |
+| Maintain programme guides for one tuner | Tuners → select a tuner → Tuner settings. |
 | Programme matching, guide location/stations, guide source preferences and refresh | Tuners → Guide, or a channel’s guide detail. |
 | Channel editing, aliases/exclusions, roster policy/mappings and lineup files | Tuners → Lineup, with bulk actions scoped to the selected tuner. |
 | Recent work, account checks and replacements | Activity. Live background tasks remain visible under Overview diagnostics. |
@@ -15,5 +17,9 @@
 | Login, logs, system information, full backup/restore and reset | Settings → Login & backups. |
 
 The setup wizard, tuner URLs, account IDs and channel IDs continue to use the same underlying application state. The new appearance selection is local to the browser.
+
+On the first screen, [choose a tuner and decide whether to maintain XMLTV guides](images/setup-xmltv.png). Choose **No, save data** if you rely on Plex’s own guide. Choose **Yes, keep listings up to date** if any player needs Antennarr’s listings. Regular guide downloads can use a lot of data.
+
+**Next** saves the choice for all tuners before you add sources. **Back** shows the saved choice. **Skip for now** leaves the current guide setting unchanged. You can change it later under **Settings → Guides**.
 
 On the wizard’s **Add a source** step, choose **Use Autofeed** to configure Redlisten or **Skip Autofeed and enter URLs manually** to paste list URLs. The wizard can continue once either method saves an account. While Autofeed checks for lists, you can switch to manual import.

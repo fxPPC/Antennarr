@@ -11,7 +11,7 @@ Install the current stable 1.3 series. Choose the installer for your operating s
 
 The Mac app is signed locally and hasn’t been notarised by Apple. The Windows installers are unsigned. Check your download against the SHA-256 checksum for that release. [1.3.0 checksums](https://github.com/fxPPC/Antennarr/releases/download/v1.3.0/SHA256SUMS)
 
-Sign in to the web interface with `admin/admin` and change the password under **Admin**. Open **Status**, choose a tuner in the setup wizard, import your list, and copy the address into Plex. **Connect to Jellyfin** gives you the M3U playlist and XMLTV guide URLs.
+Sign in to the web interface with `admin/admin` and change the password under **Settings → Login & backups**. Open **Overview**, choose a tuner in the setup wizard, import your list, and copy the address into Plex. **Connect to Jellyfin** shows the M3U playlist URL and, if enabled, the XMLTV guide URL.
 
 The desktop menu shows active viewers and how many enabled channels have a working feed. **Settings** opens the web interface. **Start at Login** opens the app when you sign in. **Quit** stops the app and any active streams.
 
