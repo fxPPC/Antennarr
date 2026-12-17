@@ -160,7 +160,7 @@ func TestStationRefillBusyStatus(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/guide/channel?profile_id=primary&id=news", nil)
 	check := func(want bool) {
 		t.Helper()
-		if err := s.publish(ctx, run.in, nil, nil, run.now); err != nil {
+		if err := s.publish(ctx, run, run.now); err != nil {
 			t.Fatal(err)
 		}
 		out, err := s.get(req)
