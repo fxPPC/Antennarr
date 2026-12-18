@@ -36,4 +36,4 @@ After promoting `latest`, check the public Docker Hub overview. The workflow cop
 
 The sync updates the overview by default. To repair Docker `latest`, select `sync_latest`. It compares GitHub Latest with published stable releases, verifies the versioned image against the release digest, and moves `latest` to that digest.
 
-After publishing a new stable patch, verify the exact tag, series alias, and `latest` as applicable. Retain the latest stable patch for each published series on Docker Hub and retire superseded patch and preview tags. Keep GitHub release tags and assets for historical releases.
+After publishing a new stable patch, verify the exact tag, series alias, and `latest` as applicable. Keep every stable 1.3 patch on Docker Hub. For earlier series, keep the newest stable patch and its series alias. Retire superseded patches from those earlier series and obsolete preview tags. Keep GitHub release tags and assets for historical releases.
