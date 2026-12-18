@@ -11,7 +11,7 @@ const lineups = new Map([
 
 export function clientAddresses(profile) {
   const base = (profile.tuner_url || '').replace(/\/+$/, '');
-  return {plex:base, playlist:base && base + '/playlist.m3u', guide:base && base + '/guide.xml'};
+  return {plex:base, playlist:base && base + '/playlist.m3u', guide:profile.xmltv_disabled || profile.guides_disabled ? '' : base && base + '/guide.xml'};
 }
 
 function address(root, title, value) {
@@ -74,7 +74,8 @@ export function clientConnections(profile, initial = '') {
     } else {
       pane.append(el('p','In Jellyfin, open Dashboard → Live TV and add an M3U tuner.'));
       address(pane,'M3U playlist URL',urls.playlist);
-      if (profile.guides_disabled) pane.append(el('p','XMLTV is disabled for this tuner.'));
+      if (profile.xmltv_disabled) pane.append(el('p','XMLTV is turned off in Settings → Guides.'));
+      else if (profile.guides_disabled) pane.append(el('p','XMLTV is disabled for this tuner.'));
       else address(pane,'XMLTV guide URL',urls.guide);
     }
     if (profile.address_error) pane.append(el('p',profile.address_error,'warning-text'));

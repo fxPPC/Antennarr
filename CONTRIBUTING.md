@@ -37,7 +37,7 @@ Use `gofmt` and British English. Keep bug fixes focused. Test failure and cancel
 
 Open development PRs against `main` and stable fixes against `stable`. Describe the problem, the change, and what you tested. Update the docs and include screenshots for UI changes. Discuss changes to architecture or data formats first. [Versioning](docs/VERSIONING.md) · [Testing and compatibility](docs/TESTING.md)
 
-Changes limited to documentation, documentation images, and issue or PR templates use the lightweight documentation and repository settings check. Code, deployment configuration, and workflow changes run the full checks. Release workflows always run the full suite.
+Changes limited to documentation, documentation images, and issue or PR templates use the lightweight documentation and repository settings check. Code, deployment configuration, and workflow changes run source, upgrade, and container checks in parallel. Revisions of a PR cancel outdated source and desktop runs. Releases test the exact candidate images and run the full applicable [platform checks](docs/TESTING.md#github-checks).
 
 GitHub deletes merged PR branches automatically. If a combined PR replaces several others, check which changes landed, link the combined PR from each one it supersedes, then close those PRs and delete their branches.
 

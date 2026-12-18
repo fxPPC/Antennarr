@@ -6,6 +6,7 @@ import (
 	"antennarr/internal/activity"
 	"antennarr/internal/catalog"
 	"antennarr/internal/engine"
+	"antennarr/internal/guide"
 	"antennarr/internal/roster"
 	"antennarr/internal/stream"
 	"antennarr/internal/transfer"
@@ -16,7 +17,8 @@ import (
 )
 
 type Snapshot struct {
-	Transfers *transfer.Snapshot `json:"upstream_transfers,omitempty"`
+	Transfers      *transfer.Snapshot `json:"upstream_transfers,omitempty"`
+	GuideBandwidth *guide.Bandwidth   `json:"guide_bandwidth,omitempty"`
 
 	DatabaseError string                 `json:"database_error,omitempty"`
 	Collected     int64                  `json:"collected"`
@@ -27,7 +29,8 @@ type Snapshot struct {
 	Checker       roster.CheckerState    `json:"checker"`
 }
 type Collector struct {
-	Transfers *transfer.Meter
+	Transfers      *transfer.Meter
+	GuideBandwidth func() guide.Bandwidth
 
 	Store      *catalog.Store
 	Playback   func() stream.Status
@@ -63,7 +66,12 @@ func (c *Collector) Snapshot(ctx context.Context) (Snapshot, error) {
 		totals := c.Transfers.Snapshot()
 		transfers = &totals
 	}
-	return Snapshot{Transfers: transfers, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
+	var bandwidth *guide.Bandwidth
+	if c.GuideBandwidth != nil {
+		usage := c.GuideBandwidth()
+		bandwidth = &usage
+	}
+	return Snapshot{Transfers: transfers, GuideBandwidth: bandwidth, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
 }
 
 func (c *Collector) refresh() {

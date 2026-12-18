@@ -3,6 +3,7 @@ import {
   $,
   api,
   notice,
+  patchSettings,
   setAuthorization,
   download,
   help
@@ -35,14 +36,23 @@ for (const [selector, text, name] of staticHelp) {
   if (label && n.matches('input,textarea,select')) n.setAttribute('aria-label', label.firstChild?.textContent.trim() || name);
   help(label || n, text, name)
 }
-help($('#live-streams').previousElementSibling, 'Outgoing viewers share one channel pipeline when they watch the same channel. Each active channel maintains a primary feed and a continuously receiving hot backup when sources are available.', 'Outgoing streams');
 help($('#current-work').previousElementSibling, 'Live startup, backup replacement, imports, and background checks appear here while running. Background checks yield to playback.', 'Working on');
 help($('#upcoming-title'), 'The next work depends on roster vacancies, continuous check passes, and provider pacing. Routine checks pause during playback; optional replenishment serves playing channels only.', 'Up next');
 bindAppearance();
-overview.bind();
 bindImport();
-setup.bind(output.invalidateProfiles);
+setup.bind(output.invalidateProfiles, saveGuideSetting);
 network.bind();
+
+// Settings is initialised once. Keep its checkbox and cached tuner links
+// in sync when the wizard changes the same preference.
+async function saveGuideSetting(enabled) {
+  const saved = await patchSettings({xmltv_disabled: !enabled});
+  const xmltv = $('#maintain-xmltv');
+  xmltv.checked = !saved.settings.xmltv_disabled;
+  $('#xmltv-status').textContent = xmltv.checked ? 'XMLTV follows each tuner’s guide setting.' : 'XMLTV guides are off for all tuners.';
+  output.invalidateProfiles();
+}
+
 let adminLoaded = false;
 const admin = {
   init: async () => {
@@ -53,6 +63,23 @@ const admin = {
     help(lf,'None suppresses application logs. Normal logs warnings and errors only. Debug includes source IDs, check results, and recovery diagnostics. Credentials and stream URLs remain hidden.','Application logging');
     lf.onchange=async()=>{try{await api('/api/settings','POST',{logging_level:lf.elements.logging_level.value});$('#logging-result').textContent='Saved.'}catch(e){notice(e.message)}};
     $('#login-form').elements.username.value = login.username;
+    const xmltv = $('#maintain-xmltv');
+    const status = $('#xmltv-status');
+    xmltv.checked = !ls.xmltv_disabled;
+    xmltv.disabled = false;
+    xmltv.onchange = async () => {
+      const enabled = xmltv.checked;
+      xmltv.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        await saveGuideSetting(enabled);
+      } catch (error) {
+        xmltv.checked = !enabled;
+        status.textContent = error.message;
+      } finally {
+        xmltv.disabled = false;
+      }
+    };
     adminLoaded = true
   },
   route: async () => {
@@ -60,7 +87,7 @@ const admin = {
     const route = routeParams();
     const view = route.has('ports') ? 'network' : route.get('view');
     for (const [id, active] of Object.entries({
-      'strike-settings': !view, 'scan-controls': view === 'scanning',
+      'guide-controls': view === 'guides', 'strike-settings': !view, 'scan-controls': view === 'scanning',
       'playback-controls': view === 'playback', 'network-controls': view === 'network',
       'maintenance-controls': view === 'maintenance', 'recovery-controls': view === 'maintenance'
     })) $('#' + id).hidden = !active;

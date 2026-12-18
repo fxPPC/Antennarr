@@ -1,3 +1,16 @@
+# v1.3.2
+
+- Added the [Unraid Docker template](https://github.com/fxPPC/Antennarr/blob/main/templates/antennarr.xml) and [Community Apps repository profile](https://github.com/fxPPC/Antennarr/blob/main/ca_profile.xml). The template follows the stable Docker image.
+- Updated the Linux container base and its OpenSSL packages from Wolfi. The [Linux runtime security review](https://github.com/fxPPC/Antennarr/blob/v1.3.2/docs/security/1.3.2-runtime-review.md) documents the remaining package findings.
+
+Download the universal macOS or Windows installer, the standalone Linux archive for AMD64 or ARM64, or the Docker image for either Linux architecture. Standalone Linux installations require FFmpeg and FFprobe on your PATH.
+
+Back up your appdata and deployment settings before upgrading. Version 1.3.2 keeps database schema 12. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.2/docs/INSTALL.md)
+
+```sh
+docker pull antennarr/antennarr:v1.3.2
+```
+
 # v1.3.1
 
 - Turn XMLTV guide maintenance on or off for all tuners in Settings. First-run setup asks which to use. M3U playlists remain available when XMLTV is off.

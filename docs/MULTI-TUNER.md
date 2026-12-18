@@ -27,9 +27,9 @@ Each tuner has its own channels and Plex address. Choose from these 20 presets. 
 
 ## First-run setup
 
-Open the web interface on the first port (39192 by default). Sign in with `admin/admin` and change the login. The wizard under **Status** starts with an empty installation. Choose a city, enable its tuner, and import your source list. Add the tuner address from the last step in Plex, or use **Connect to Jellyfin** for the playlist and guide URLs. [Docker setup](INSTALL.md#start-a-fresh-installation) · [Desktop setup](NATIVE.md)
+Open the web interface on the first port (39192 by default). Sign in with `admin/admin` and change the login. On a fresh installation, open **Overview** and choose a city in the setup wizard. In 1.3.1, the first screen also asks whether to [maintain XMLTV guides](#plex-and-guides). Select **Next** to save your choice and enable the tuner. Import your sources, then add the tuner address in Plex or use **Connect to Jellyfin** for the playlist and any available guide URL. [Docker setup](INSTALL.md#start-a-fresh-installation) · [Desktop setup](NATIVE.md)
 
-You can skip the wizard and reopen it under **Admin**. Add other cities in **Tuners**. New tuners start disabled until you enable them. An upgrade keeps your tuners, channels, and enabled settings.
+You can skip the wizard and reopen it under **Settings → Login & backups**. Add other cities in **Tuners**. New tuners start disabled until you enable them. An upgrade keeps your tuners, channels, and enabled settings.
 
 After **Finish setup**, allow time to find feeds. Filling every channel can take more than 24 hours. **Open Sources** lets you add accounts for missing channels and backups.
 
@@ -59,11 +59,15 @@ If Plex shares Antennarr’s private Docker network, give Antennarr the `antenna
 
 ### Upgrading an existing Plex installation
 
-Make a full backup in **Admin → Backup & restore** and save your deployment configuration. Stop playback and change the image tag. Keep your existing Compose files, network and aliases, port mappings, listener variables, advertised address, and appdata. Plex can keep using its saved addresses and device IDs.
+Make a full backup in **Settings → Login & backups** and save your deployment configuration. Stop playback and change the image tag. Keep your existing Compose files, network and aliases, port mappings, listener variables, advertised address, and appdata. Plex can keep using its saved addresses and device IDs.
 
 Older setups keep their primary tuner on 9192, additional tuners from 9200, and the primary-only listener on 5004 if previously enabled. Switch to the range overlay only for a fresh installation or when you’re ready to update the ports in Plex.
 
 ## Plex and guides
+
+If you only use [Plex’s own guide](https://support.plex.tv/articles/using-an-xmltv-guide/), choose **No, save data** in the wizard or turn off **Maintain XMLTV guides** under **Settings → Guides**. This stops guide downloads, disables XMLTV exports, and hides XMLTV links across all tuners. Leave it on if any client uses Antennarr’s listings.
+
+The global switch preserves saved listings and each tuner’s guide preference. Turning off **Maintain programme guides** under an individual tuner’s **Tuner settings** clears that tuner’s listings.
 
 Add each enabled tuner separately in Plex. For New York, try ZIP **10001**. For London, try **SW1A 1AA** and choose BBC One London and ITV1 London. London’s preset numbers are local tuner numbers. When two tuners use the same number, check the guide mapping for each device.
 
@@ -77,18 +81,18 @@ Choose **Automatic**, **720p**, **1080p**, or **UHD (4K)** for each tuner. Enter
 
 A preset copies channel definitions when you add it. It contains no accounts or playable URLs. Updates preserve your edits. To add a market, add a preset to the registry and test its matching rules. For example, London accepts a UK-labelled CNN feed as CNN International when the guide ID is `cnn.uk`. Conflicting or uncertain UK/US labels stay unassigned.
 
-Stable 1.2 upgrades older catalogues to schema 11 before workers start. Save a full backup before upgrading, and keep your Docker settings and media server database separately. [Upgrade and rollback](INSTALL.md#upgrade)
+Version 1.3 upgrades older catalogues to schema 12 before workers start. Save a full backup before upgrading, and keep your Docker settings and media server database separately. [Upgrade and rollback](INSTALL.md#upgrade)
 
-## Connect Jellyfin Live TV in 1.2
+## Connect Jellyfin Live TV
 
 1. In the wizard or **Tuners**, choose a city and select **Connect to Jellyfin**.
 2. In Jellyfin **Dashboard → Live TV**, add an **M3U Tuner** and paste that tuner’s `/playlist.m3u` URL.
-3. Under guide data providers, add **XMLTV**, paste the same tuner’s `/guide.xml` URL, and refresh. Use an address the Jellyfin server can reach.
+3. If you want Antennarr’s listings, choose **Yes, keep listings up to date** in the wizard and leave the tuner’s own guide enabled. In Jellyfin, add **XMLTV** under guide data providers, paste the tuner’s `/guide.xml` URL, and refresh. Use an address the Jellyfin server can reach.
 
 Repeat for each city. The playlist and guide share persistent channel IDs.
 
-## Account programme guides in 1.2
+## Account programme guides
 
 In **Tuners**, filter the city’s channels by **Missing guide** or **Conflicting listings**. Open **Compare guide sources** on a channel to see candidate stations, the last successful update, and why listings are missing. Use **Find another guide station** to search by name or ID. Check the local edition and programme times before choosing **Pin station**. **Use automatic selection** clears that station’s listings and lets the next refresh fill them again.
 
-Antennarr first looks for guide data in the tuner’s subscriptions. To add an external feed, open **Programme guide settings**, enter the **External XMLTV URL**, select **Save feed**, then **Refresh listings**. Valid listings stay available during outages. The tuner exports them at `/guide.xml` using the channel IDs from `/playlist.m3u`.
+Antennarr first looks for guide data in the tuner’s subscriptions. To add an external feed, open **Programme guide settings**, enter the **External XMLTV URL**, select **Save feed**, then **Refresh listings**. Valid listings stay available during outages. While guides are enabled, the tuner exports them at `/guide.xml` using the channel IDs from `/playlist.m3u`.

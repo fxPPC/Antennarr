@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Antennarr turns posts on r/IPTV_ZONENEW into Plex  and Jellyfin Live TV and DVR. Use GitHub Discussions for setup and support. Add live shows, news, and sports to your media setup. Comes with channel presets for 20 different TV markets and you can add your own. Designed to turn long, unreliable login lists into reliable channels using failover backups and a "roster" system for checking and deleting accounts. It also provides electronic programme guides (XMLTV) using the source streams and a built-in consensus system. Requires a free Redlisten API key for the autofeed function.</Profile>
+  <Icon>https://raw.githubusercontent.com/fxPPC/Antennarr/stable/internal/admin/favicon.png</Icon>
+  <WebPage>https://github.com/fxPPC/Antennarr</WebPage>
+  <Forum>https://github.com/fxPPC/Antennarr/discussions</Forum>
+</CommunityApplications>

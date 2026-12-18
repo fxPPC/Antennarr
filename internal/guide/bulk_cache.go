@@ -37,6 +37,8 @@ type bulkResult struct {
 }
 
 type bulkCache struct {
+	history map[bulkKey]bulkSample
+	turn    uint64
 	entries map[bulkKey]bulkResult
 	size    int
 }
@@ -86,7 +88,11 @@ func (s *Service) readBulk(ctx context.Context, run *refreshRun, j *job) (map[st
 	selectStation := run.accountStations(j)
 	now := time.Now()
 	result, cached := s.bulk.entries[key]
-	if !run.force && cached && now.Before(result.due) {
+	due := result.due
+	if !result.failed && j.priority > 0 {
+		due = due.Add(bulkFreshFor - coveredFreshFor)
+	}
+	if !run.force && cached && now.Before(due) {
 		if result.failed {
 			return nil, "", false, errGuideBackoff
 		}
@@ -108,11 +114,16 @@ func (s *Service) readBulk(ctx context.Context, run *refreshRun, j *job) (map[st
 	if !run.force && run.receivedBytes >= bulkPassBytes {
 		return nil, "", false, errGuideBacklog
 	}
-	stations, origin, err := s.fetch(withGuideBytes(ctx, &run.receivedBytes), j, run.now, selectStation)
+	need := s.bulk.estimate(key)
+	if s.traffic.remaining(now, true) < need {
+		run.waitForBulk(need)
+		return nil, "", false, errGuideBacklog
+	}
+	stations, origin, err := s.download(ctx, run, j, selectStation)
 	now = time.Now()
 	if err == nil {
-		s.bulk.put(key, bulkResult{stations: stations, origin: origin, size: bulkResultSize(stations), due: now.Add(bulkFreshFor)}, now)
-	} else if ctx.Err() == nil && !errors.Is(err, errGuideBusy) && !errors.Is(err, errGuideChanged) && ingest.FailureKind(err) != "provider_pacing" {
+		s.bulk.put(key, bulkResult{stations: stations, origin: origin, size: bulkResultSize(stations), due: now.Add(coveredFreshFor)}, now)
+	} else if !errors.Is(err, errGuideBacklog) && ctx.Err() == nil && !errors.Is(err, errGuideBusy) && !errors.Is(err, errGuideChanged) && ingest.FailureKind(err) != "provider_pacing" {
 		s.bulk.put(key, bulkResult{failed: true, due: now.Add(bulkFailureDelay)}, now)
 	}
 	return stations, origin, false, err

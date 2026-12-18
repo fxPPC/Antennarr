@@ -8,13 +8,13 @@ Keep the documented HTTP API, tuner endpoints and identities, environment variab
 
 On startup, recognise older supported data and migrate it before serving requests or starting workers. Keep the existing `/data` and preserve accounts, settings, channels, and tuners. Users should be able to upgrade directly without exporting data or installing intermediate versions.
 
-Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from the stable 1.0 and 1.1 data formats to 1.2.
+Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from the latest stable 1.2 release to 1.3.
 
 ## Data compatibility within a stable series
 
-Stable patches within a minor series share a data format. Switching from 1.1.3 to 1.1.0 and back uses the same data. Stop Antennarr before changing versions. Only one instance can open a data directory at a time.
+Stable patches within a minor series share a data format. A 1.3 patch must be able to read and write data from earlier stable 1.3 patches. Stop Antennarr before changing versions. Only one instance can open a data directory at a time.
 
-**Before upgrading between minor versions, make a full backup in the older version.** For example, 1.2 upgrades 1.1 data automatically. To go back to 1.1, restore the 1.1 backup. It includes changes up to the time you made it. Test alphas and betas on a separate copy. Release candidates should pass the stable checks before promotion. [Upgrade and backup guide](INSTALL.md#upgrade)
+**Before upgrading between minor versions, make a full backup in the older version.** For example, 1.3 upgrades 1.2 data automatically. To go back to 1.2, restore the 1.2 backup. It includes changes up to the time you made it. Test alphas and betas on a separate copy. Release candidates should pass the stable checks before promotion. [Upgrade and backup guide](INSTALL.md#upgrade)
 
 For each stable patch, test every earlier patch as both reader and writer using synthetic data. Change settings and channels, let background cleanup run, make and restore a backup, and upgrade again. Keep user settings, credentials, channel rules, identities, and unknown optional metadata. Health and roster checks can run again without discarding user choices. If an older patch would ignore a new security or identity rule and make rollback unsafe, change the release plan.
 
@@ -35,7 +35,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Series | Published version | Docker alias |
 | --- | --- | --- |
-| 1.3 | `v1.3.1` | `1.3`, `latest` |
+| 1.3 | `v1.3.2` | `1.3`, `latest` |
 | 1.2 | `v1.2.3` | `1.2` |
 | 1.1 | `v1.1.4` | `1.1` |
 | 1.0 | `v1.0.9` | `1.0` |
