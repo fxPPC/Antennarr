@@ -173,6 +173,16 @@ func (s *Store) rosterObserved(id int64, success bool, allowed map[string]bool) 
 	return nil
 }
 func (s *Store) QueueAccount(now int64, cache time.Duration) (Account, error) {
+	return s.queueAccount(now, now-int64(cache.Seconds()))
+}
+
+// QueuePendingAccount still admits new and invalidated catalogues, failures
+// and capacity retries. Only a routine age-based refresh waits for a real gap.
+func (s *Store) QueuePendingAccount(now int64) (Account, error) {
+	return s.queueAccount(now, 0)
+}
+
+func (s *Store) queueAccount(now, refreshBefore int64) (Account, error) {
 	var a Account
 	tx, e := s.DB.Begin()
 	if e != nil {
@@ -186,7 +196,7 @@ func (s *Store) QueueAccount(now int64, cache time.Duration) (Account, error) {
  AND NOT EXISTS(SELECT 1 FROM work_leases l WHERE l.kind='account' AND l.resource=a.id AND l.until>?)
  AND NOT EXISTS(SELECT 1 FROM provider_rates p WHERE p.provider=a.rate_key AND max(p.next_api,p.blocked_until)>?)
  ORDER BY (a.last_failure_kind='full_connections' AND a.next_check-a.last_check>=21600 AND a.next_check> ?-3600),
- coalesce((SELECT position FROM queue_positions q WHERE q.kind='account' AND q.source_id=a.id),0),a.id LIMIT 1`, policyIn(tx).AccountFailures > 0, now, now-int64(cache.Seconds()), now, now*1000, now).Scan(&a.ID, &a.Provider, &a.Kind, &a.State, &a.Limit, &a.LastCheck)
+ coalesce((SELECT position FROM queue_positions q WHERE q.kind='account' AND q.source_id=a.id),0),a.id LIMIT 1`, policyIn(tx).AccountFailures > 0, now, refreshBefore, now, now*1000, now).Scan(&a.ID, &a.Provider, &a.Kind, &a.State, &a.Limit, &a.LastCheck)
 	if e != nil {
 		return a, e
 	}
