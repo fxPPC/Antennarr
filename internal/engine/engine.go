@@ -489,13 +489,18 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	var clock media.SpliceClock
 	var timeline media.MuxTimeline
 	var leading media.RecoveryPictures
+	var pictures h264Boundary
 	var preferIDRUntil time.Time
 	switchPending := false
 	var switchReason string
 	var outgoingAccount int64
 	var thumbnailInput func([]byte) bool
 	sendOutput := func(f *feed, b []byte) bool {
-		b = clock.Rewrite(leading.Filter(b))
+		b = leading.Filter(b)
+		if f.info.Codec == "h264" {
+			b = pictures.push(b)
+		}
+		b = clock.Rewrite(b)
 		if len(b) == 0 {
 			return true
 		}
@@ -562,6 +567,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			clock.Switch()
 		}
 		leading = media.RecoveryPictures{}
+		pictures = h264Boundary{needAccess: switchPending && f.info.Codec == "h264"}
 		if _, kind := f.h264Point(); f.info.Codec == "h264" && kind == avc.Recovery {
 			leading.Start()
 		}
@@ -926,6 +932,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 					if mux.Stopped() {
 						outputFailed("Output process stopped")
+					} else if pictures.needAccess {
+						if pictures.expired(now) {
+							failSource(primary, now, "no complete H.264 entry picture")
+							continue
+						}
 					} else if now.Sub(at) > 5*time.Second {
 						outputFailed("Output stopped delivering media")
 					}
