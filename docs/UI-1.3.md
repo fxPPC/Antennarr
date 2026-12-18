@@ -8,6 +8,7 @@
 | Time to first output and last switch gap | The [monitor API](API.md#administration) reports `first_output_ms` and `switch_gap_ms` for each live channel. |
 | Roster coverage and warnings | Overview → Channel health and Needs attention. |
 | Live tasks, queue progress, and upcoming checks | Overview → Background work and Up next. |
+| [Playback totals and verification age](images/monitor-overview.png) | Overview → Account activity shows counts since restart. Open Background work → Queue and check progress for the oldest verification and the count at least 24 hours old. [Monitor fields](API.md#roster-verification-and-playback-totals) |
 | Provider data totals and [hourly guide bandwidth](images/guide-bandwidth.png) | Sources → Accounts → Upstream data received. |
 | Manual account import and MAC playlist refresh | Sources → Import list or the selected source account. |
 | Account and stream search, unknown/unchecked accounts, queue removal | Sources → Accounts and Queue and maintenance. Channel match search is in Tuners. |

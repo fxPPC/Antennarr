@@ -26,6 +26,16 @@ export function bind() {
   $('#overview-filter').onchange = () => refresh().catch(e => notice(e.message));
 }
 
+export function playbackSummary(totals) {
+  if (!totals?.starts && !totals?.source_failures) return '';
+  const count = (n, label, plural = label + 's') => n.toLocaleString() + ' ' + (n === 1 ? label : plural);
+  const starts = count(totals.starts, 'channel start');
+  const switches = count(totals.failovers, 'source switch', 'source switches');
+  const failures = count(totals.source_failures, 'source failure');
+  const primary = totals.source_failures ? ` (${totals.primary_failures.toLocaleString()} primary)` : '';
+  return `Since restart · ${starts} · ${switches} · ${failures}${primary}`;
+}
+
 export async function refresh(snapshot = null) {
   const ticket = ++sequence;
   const [profiles, channels, data] = await Promise.all([
@@ -95,7 +105,8 @@ export async function refresh(snapshot = null) {
     if (row.ghost) uses.push([row.ghost, tuner?.name, channel?.name, 'Backup']);
   }
   const saved = data.database?.queue?.saved_accounts;
-  const signature = JSON.stringify([rows, uses, saved]);
+  const playback = playbackSummary(data.playback_totals);
+  const signature = JSON.stringify([rows, uses, saved, playback]);
   if (signature === previous) return;
   previous = signature;
   $('#overview-channels').replaceChildren(rows.length
@@ -107,10 +118,11 @@ export async function refresh(snapshot = null) {
     ]))
     : el('p', selected ? 'No channels match this view.' : 'Add a tuner to start building a lineup.'));
   const accounts = new Set(uses.map(row => row[0])).size;
-  $('#overview-accounts').replaceChildren(
-    el('p', `${accounts} ${accounts === 1 ? 'account' : 'accounts'} in use${saved == null ? '' : ' · ' + saved.toLocaleString() + ' saved'}`),
-    uses.length ? table(['Account', 'Tuner', 'Channel', 'Role'], uses.map(([id,...rest]) =>
-      [link('Account #' + id, pageURL('input', {account:id})), ...rest])) : el('p', 'No accounts in use.'));
+  const accountActivity = $('#overview-accounts');
+  accountActivity.replaceChildren(el('p', `${accounts} ${accounts === 1 ? 'account' : 'accounts'} in use${saved == null ? '' : ' · ' + saved.toLocaleString() + ' saved'}`));
+  if (uses.length) accountActivity.append(table(['Account', 'Tuner', 'Channel', 'Role'], uses.map(([id,...rest]) =>
+      [link('Account #' + id, pageURL('input', {account:id})), ...rest])));
+  if (playback) accountActivity.append(el('p', playback, 'muted'));
 }
 
 function renderCards(playing, outgoing, live, listings) {
