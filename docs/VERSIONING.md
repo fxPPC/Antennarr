@@ -40,7 +40,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 | 1.1 | `v1.1.4` | `1.1` |
 | 1.0 | `v1.0.9` | `1.0` |
 
-Docker Hub retains the most recent stable image in each series. The highest published stable version is both Docker `latest` and GitHub Latest. GitHub keeps older tagged source and release downloads. [Save your current Docker image for rollback](INSTALL.md#upgrade).
+Docker Hub retains every stable 1.3 release and the newest stable release from each earlier series. The highest published stable version is both Docker `latest` and GitHub Latest. GitHub keeps older tagged source and release downloads. [Save your current Docker image for rollback](INSTALL.md#upgrade).
 
 ## 1.2 data format
 
