@@ -36,6 +36,7 @@ type Output interface {
 }
 type Engine struct {
 	metrics      sync.WaitGroup
+	Meter        *PlaybackMeter
 	Activity     *activity.Tracker
 	NewOutput    func(context.Context, func([]byte), int) (Output, error)
 	RaceSize     int
@@ -287,6 +288,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		})
 	}
 	recordEvent := func(kind, channel string, id int64, reason string, accounts ...int64) {
+		e.Meter.record(kind, reason)
 		j := e.Activity.Begin("stream_recovery", reason, 0, id)
 		outcome := "finished"
 		if kind == "source_failure" {

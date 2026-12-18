@@ -167,3 +167,63 @@ func TestMonitorDistinguishesProviderCooldownAndAccountCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorVerificationAgesFollowEnabledRosterPlaces(t *testing.T) {
+	s, ch, cs := rosterFixtureProviders(t, 5, 5)
+	if err := s.EnableRosters(RosterPolicy{5, "stability", 5}); err != nil {
+		t.Fatal(err)
+	}
+	const now = int64(2000000000)
+	read := func() CoverageSnapshot {
+		t.Helper()
+		got, err := s.MonitorSummary(context.Background(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Coverage
+	}
+	if c := read(); c.OldestAgeSeconds != nil || c.NewestAgeSeconds != nil || c.UnknownVerification != 0 || c.Overdue != 0 || c.OverdueAfterSeconds != 86400 {
+		t.Fatalf("empty roster: %+v", c)
+	}
+	// The due column used to drive scheduling. Deliberately disagree with it.
+	for i, stamp := range []int64{now - 86400, now - 86399, now, 0, now + 30} {
+		stream := cs[i].StreamID
+		if err := s.Record(stream, Result{Success: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec("UPDATE roster SET verified=?,due=? WHERE stream_id=?", stamp, now+600, stream); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, err := s.SaveChannel(Channel{Name: "Second output", Number: "2", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same stream can hold places verified at different times.
+	if _, err = s.DB.Exec(`INSERT INTO roster(channel_id,stream_id,account_id,admitted,verified,due)
+        SELECT ?,stream_id,account_id,admitted,?,0 FROM roster WHERE channel_id=? AND stream_id=?`, other, now-90000, ch, cs[0].StreamID); err != nil {
+		t.Fatal(err)
+	}
+	if c := read(); c.Verified != 6 || c.Overdue != 2 || c.UnknownVerification != 2 ||
+		c.OldestAgeSeconds == nil || *c.OldestAgeSeconds != 90000 || c.NewestAgeSeconds == nil || *c.NewestAgeSeconds != 0 {
+		t.Fatalf("wrong verification ages: %+v", c)
+	}
+	if _, err := s.DB.Exec("UPDATE channels SET enabled=0 WHERE id=?", other); err != nil {
+		t.Fatal(err)
+	}
+	if c := read(); c.Overdue != 1 || c.OldestAgeSeconds == nil || *c.OldestAgeSeconds != 86400 {
+		t.Fatalf("included a disabled channel: %+v", c)
+	}
+	if _, err := s.DB.Exec("UPDATE roster SET verified=0"); err != nil {
+		t.Fatal(err)
+	}
+	if c := read(); c.UnknownVerification != 5 || c.Overdue != 0 || c.OldestAgeSeconds != nil || c.NewestAgeSeconds != nil {
+		t.Fatalf("unknown verification time counted as an age: %+v", c)
+	}
+	if _, err := s.DB.Exec("UPDATE output_profiles SET enabled=0"); err != nil {
+		t.Fatal(err)
+	}
+	if c := read(); c.Total != 0 || c.Verified != 0 || c.UnknownVerification != 0 {
+		t.Fatalf("included a disabled tuner: %+v", c)
+	}
+}
