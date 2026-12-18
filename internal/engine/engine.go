@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -317,6 +316,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	// A feed gets one attempt per acquisition pass. Exhaust the alternatives
 	// before cycling the pool again; this is not a timed source cooldown.
 	failedPass := map[int64]int64{}
+	retries := retryHistory{}
 	var primary, ghost *feed
 	hadPrimary := false
 	var mux Output
@@ -482,7 +482,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				lastRecruit = time.Time{}
 			}
 			recordEvent("source_failure", channel, f.candidate.StreamID, f.role+": "+reason)
-			failedPass[f.candidate.StreamID] = time.Now().Unix()
+			now := time.Now()
+			failedPass[f.candidate.StreamID] = now.Unix()
+			retries.failed(f.candidate.StreamID, now)
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: stalls, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
@@ -648,12 +650,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			diversity = policy.PreferDiversity(channel)
 		}
 		pool = catalog.OrderCandidates(pool, false, diversity)
-		if primary != nil && diversity {
-			same := catalog.ProviderKey(primary.candidate.Provider)
-			sort.SliceStable(pool, func(i, j int) bool {
-				return catalog.ProviderKey(pool[i].Provider) != same && catalog.ProviderKey(pool[j].Provider) == same
-			})
-		}
+		levels := retries.order(pool, primary, diversity, time.Now())
 		allowUHD := uhdAllowed()
 		preferredUHD := allowUHD
 		if primary != nil {
@@ -662,12 +659,18 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		targetHeight := preferredHeight()
 		used := map[int64]bool{}
 		starting := false
+		best := maxRetryLevel
 		pendingPreferred := false
 		pendingHeight := false
 		for _, f := range feeds {
 			used[f.candidate.AccountID] = true
 			if !f.ready {
 				starting = true
+				// Protect a better standby attempt while it decodes. With no
+				// primary, let retries join a slow race at the next check.
+				if primary != nil {
+					best = min(best, levels[f.candidate.StreamID])
+				}
 			}
 			if f != primary && f != ghost && f.candidate.UHD == preferredUHD {
 				pendingPreferred = true
@@ -693,19 +696,19 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				fallback = append(fallback, c)
 			}
 		}
-		if len(preferred)+len(fallback) == 0 && !pendingPreferred && len(failedPass) > 0 {
-			clear(failedPass) // Next channel-wide retry starts a fresh pass.
-		}
+		// Race the best available group together. Only a successful launch
+		// narrows the group, so a busy account cannot block a last resort.
 		launched := 0
 		launchTier := func(tier []catalog.Candidate) {
 			for _, c := range tier {
-				if len(feeds) >= race {
+				if len(feeds) >= race || levels[c.StreamID] > best {
 					break
 				}
 				if used[c.AccountID] {
 					continue
 				}
 				if launch(c) {
+					best = levels[c.StreamID]
 					launched++
 					used[c.AccountID] = true
 				}
@@ -728,6 +731,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			recruitDelay = 500 * time.Millisecond
 			poolWaiting = false
 		} else {
+			// Untried streams may all be at capacity. Start a new pass on
+			// the next retry without losing the session's failure ranking.
+			clear(failedPass)
 			recruitDelay = min(10*time.Second, recruitDelay*2)
 			if !poolWaiting && ghost == nil {
 				recordEvent("source_pool", channel, 0, "No additional eligible source slots; retrying automatically")
