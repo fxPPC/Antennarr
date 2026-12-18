@@ -178,7 +178,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	probeHTTP := netguard.Client(30 * time.Second)
 	probeClient := backgroundClient(probeHTTP, transfer.Probe, true)
 	portalClient := backgroundClient(probeHTTP, transfer.Catalogue, true)
-	checkGateway, err := media.NewGateway(probeClient)
+	checkGateway, err := media.NewProbeGateway(probeClient)
 	if err != nil {
 		slog.Error("check gateway unavailable")
 		return false, errServerStopped

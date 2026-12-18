@@ -17,9 +17,23 @@ import (
 	"time"
 )
 
-func (s *Service) discover(parent context.Context, v config.Settings, urgent bool) (started bool) {
+type discoveryMode int
+
+const (
+	routineDiscovery discoveryMode = iota
+	pendingDiscovery
+	urgentDiscovery
+)
+
+func (s *Service) discover(parent context.Context, v config.Settings, mode discoveryMode) (started bool) {
 	now := time.Now().Unix()
-	a, e := s.Store.QueueAccount(now, time.Duration(v.CatalogueHours)*time.Hour)
+	var a catalog.Account
+	var e error
+	if mode == pendingDiscovery {
+		a, e = s.Store.QueuePendingAccount(now)
+	} else {
+		a, e = s.Store.QueueAccount(now, time.Duration(v.CatalogueHours)*time.Hour)
+	}
 	if e != nil {
 		if e != sql.ErrNoRows {
 			s.report("Select queued account", e)
@@ -34,7 +48,7 @@ func (s *Service) discover(parent context.Context, v config.Settings, urgent boo
 	if s.replenishing {
 		reserve = func(id int64, p string, l int, _ bool) (func(), bool) { return s.Budget.ReserveReplenishment(id, p, l) }
 	}
-	release, ok := reserve(a.ID, catalog.ProviderKey(a.Provider), a.Limit, urgent)
+	release, ok := reserve(a.ID, catalog.ProviderKey(a.Provider), a.Limit, mode == urgentDiscovery)
 	if !ok {
 		return
 	}

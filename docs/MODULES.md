@@ -30,3 +30,11 @@ Accounts are shared. Profiles store their market, country, time zone, guide loca
 The primary DeviceID lives in config. Additional device IDs live in profile records. Separate listeners distinguish overlapping channel numbers. Check guide mapping and recording on a real Plex client.
 
 Roster checks resume saved passes. Legacy hours/due fields remain readable for compatibility. Background discovery and manual refresh use the same deletion policy for repeated account failures.
+
+## Background traffic
+
+During the wait between idle probes, the checker gives priority to new or invalidated channel lists, failed checks, and accounts due for a capacity retry. If every channel below target still has two provider groups, routine refreshes of older lists can wait for recruitment to try saved candidates. The usual queue gets another turn when those candidates run out, a channel below target lacks a second provider, or the wait persists for a minute. Provider limits and the configured channel-list cache still apply.
+
+The background gateway asks the operating system for a smaller loopback send buffer and tells FFmpeg to skip the duration estimate that can fetch the end of a seekable MPEG-TS input. A sustained clock fault ends an unsuccessful probe early. A successful check still needs the configured sample interval, progressing timestamps, and decodable video and audio. Live playback uses a separate gateway.
+
+The generated-fixture test `TestProbeSkipsDurationSeek` compares the two gateway configurations. It records HTTP requests and bytes read from response bodies. Read-ahead varies by system and source. A live stream that sends only at playback speed may show little difference.
