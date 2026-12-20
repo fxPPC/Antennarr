@@ -33,7 +33,9 @@ Check sustained playback and failover on a real Plex client. An open HTTP connec
 
 ### H.264 source changes
 
-With the generated fixtures available, run `go test -race ./internal/engine -run 'TestH264Boundary|TestRepeatedSourceSplicesRemainPackageable|TestHotH264Wait'`. The packaging test interrupts 32 synthetic spans at different offsets inside video pictures, changes resolution and frame rate, and checks both the decoded sequence and FFprobe's error output.
+With the generated fixtures available, run `go test -race ./internal/engine -run 'TestH264Boundary|TestRepeatedSourceSplicesRemainPackageable|TestHotH264Wait'`. The packaging test interrupts 32 synthetic spans at different offsets inside video pictures, changes resolution and frame rate, and checks the decoded sequence, presentation timestamps, and FFprobe's error output.
+
+Run `go test -race ./internal/media -run 'TestSpliceAudio|TestRemuxSwitchesWithReorderedPictures'` to check overlapping AAC at a source change. An audio clock jump can make FFmpeg move both tracks while video pictures are still being reordered. The splice clock uses the sample duration of complete ADTS frames to correct short overlaps before remuxing. The tests check packet decode order, decoded presentation order, and AAC frame spacing. The source health checks still see the original timestamps.
 
 Antennarr holds the current H.264 picture and interleaved packets until the next video picture starts. This typically adds one frame of delay. A handoff discards the unfinished tail and requires a replacement with in-band parameter sets and an IDR or supported recovery picture. If a picture exceeds the 4 MiB buffer, the tuner waits for another suitable entry point. After five seconds without one it tries another source. This protects the join but cannot repair damage already present in the upstream video.
 

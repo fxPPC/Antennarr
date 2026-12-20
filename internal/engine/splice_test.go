@@ -130,7 +130,7 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 			t.Fatal(fmt.Sprintf("corrupt splice: %s", stderr.String()))
 		}
 	}
-	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height", "-of", "json", "pipe:0")
+	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height,pts", "-of", "json", "pipe:0")
 	probe.Stdin = &captured
 	var diagnostics bytes.Buffer
 	probe.Stderr = &diagnostics
@@ -141,12 +141,23 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	if diagnostics.Len() != 0 {
 		t.Fatalf("decoder errors at interrupted handoffs:\n%s", diagnostics.String())
 	}
-	var decoded struct{ Frames []struct{ Height int } }
+	var decoded struct {
+		Frames []struct {
+			Height int
+			PTS    *int64
+		}
+	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
 	spans, height := 0, 0
-	for _, frame := range decoded.Frames {
+	for i, frame := range decoded.Frames {
+		if frame.PTS == nil {
+			t.Fatalf("decoded frame %d has no presentation timestamp", i)
+		}
+		if i > 0 && *frame.PTS <= *decoded.Frames[i-1].PTS {
+			t.Fatalf("decoded frame %d went from %d to %d", i, *decoded.Frames[i-1].PTS, *frame.PTS)
+		}
 		if frame.Height != height {
 			if want := []int{720, 480, 180, 480}[spans%4]; frame.Height != want {
 				t.Fatalf("span %d: got %d lines, want %d", spans, frame.Height, want)

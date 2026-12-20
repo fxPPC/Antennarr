@@ -138,20 +138,9 @@ func (a *Analyzer) observeRate(pid int, pes []byte, stamp uint64, now time.Time)
 	if issue := a.audioRate.observe(stamp, now, ClockAudioFast, ClockAudioSlow); issue != "" {
 		return issue
 	}
-	start := 9 + int(pes[8])
-	if start <= len(pes) && (a.audioCodec == "" || a.audioCodec == "aac") {
-		remaining := int(pes[4])<<8 | int(pes[5])
-		if remaining == 0 {
-			remaining = -1
-		} else {
-			remaining -= start - 6
-			if remaining < 0 {
-				a.audioCadence = audioCadence{}
-				return ""
-			}
-		}
+	if payload, remaining, ok := audioPayload(pes); ok && (a.audioCodec == "" || a.audioCodec == "aac") {
 		issue := a.audioCadence.begin(stamp, remaining)
-		a.audioCadence.frames.push(pes[start:])
+		a.audioCadence.frames.push(payload)
 		return issue
 	}
 	a.audioCadence = audioCadence{}
