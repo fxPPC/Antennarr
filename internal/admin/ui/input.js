@@ -4,6 +4,7 @@ import {link, pageControls, table, tabs} from './workspace.js';
 import {refreshImport} from './source-import.js';
 
 let request = 0;
+let transferRequest = 0;
 let signature = '';
 let loadedAt = 0;
 const statusLabels = {ready:'Ready', full:'Full', suspect:'Needs attention', needs_playlist:'Needs subscriber playlist',
@@ -39,6 +40,10 @@ export async function init() {
   controls.forEach(([key,title,min,max]) => field(f, key, title, s[key], min, max));
   autosave(f, () => patchSettings(numeric(f, controls.map(([key]) => key))));
   $('#open-import').onclick = () => $('#import-dialog').showModal();
+  const upstream = $('#upstream-info');
+  upstream.ontoggle = () => {
+    if (upstream.open) void refreshTransfers();
+  };
   $('#queue-filter').onsubmit = event => {
     event.preventDefault();
     const {q, status} = event.currentTarget.elements;
@@ -65,6 +70,8 @@ export async function route() {
   const route = routeParams();
   const view = route.get('view');
   $('#account-browser').hidden = !!view;
+  // Guide preferences may have changed since the last visit to Sources.
+  $('#upstream-info').hidden = true;
   $('#import-history').hidden = view !== 'history';
   $('#import-api').hidden = view !== 'api';
   $('#queue-filter').elements.q.value = route.get('q') || '';
@@ -79,11 +86,7 @@ export async function refresh() {
   const view = params.get('view');
   await refreshImport().catch(error => { notice(error.message); });
   if (ticket !== request || route !== location.hash || Date.now() - loadedAt < 10000) return;
-  if (!view) {
-    void api('/api/monitor').then(snapshot => {
-      if (location.hash === route) renderTransfers(snapshot);
-    }).catch(() => {});
-  }
+  if (!view) void refreshTransfers();
   const index = params.get('offset') || '0';
   if (view === 'history') {
     const id = Number(params.get('job'));
@@ -257,16 +260,29 @@ function renderGuideBandwidth(usage) {
     : el('p', 'No guide downloads in the last hour.', 'muted'));
 }
 
-function renderTransfers(snapshot) {
+async function refreshTransfers() {
+  const panel = $('#upstream-info');
+  // Check once to decide whether to offer the panel, then poll only while open.
+  if (!panel.hidden && !panel.open) return;
+  const ticket = ++transferRequest;
+  const route = location.hash;
+  const [snapshot, profiles] = await Promise.all([
+    api('/api/monitor').catch(() => null),
+    api('/api/profiles').catch(() => [])
+  ]);
+  if (!snapshot || ticket !== transferRequest || route !== location.hash) return;
+  const guidesEnabled = profiles.some(p => p.enabled && !p.xmltv_disabled && !p.guides_disabled);
   const transfers = snapshot.upstream_transfers;
-  $('#upstream-info').hidden = !transfers && !snapshot.guide_bandwidth;
-  renderGuideBandwidth(snapshot.guide_bandwidth);
+  const bandwidth = guidesEnabled ? snapshot.guide_bandwidth : null;
+  panel.hidden = !transfers && !bandwidth;
+  renderGuideBandwidth(bandwidth);
   $('#upstream-total').hidden = $('#upstream-breakdown').hidden = !transfers;
   if (transfers) {
     $('#upstream-total').textContent = `${formatBytes(transfers.total_body_bytes)} read from provider responses since ${date(transfers.since)}. Includes ${formatBytes(transfers.transport_decoded_bytes)} measured after HTTP decompression.`;
     const breakdown = $('#upstream-breakdown');
     breakdown.replaceChildren();
     for (const [key, label] of Object.entries({ guide: 'Programme guides', catalogue_access: 'Catalogue and account access', media_probe: 'Media checks', live_candidate: 'Live candidates', live_primary: 'Live primaries', live_standby: 'Live standbys', other: 'Other' })) {
+      if (key === 'guide' && !guidesEnabled) continue;
       breakdown.append(el('dt', label), el('dd', formatBytes(transfers.body_bytes[key] || 0)));
     }
   }

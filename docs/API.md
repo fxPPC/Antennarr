@@ -63,6 +63,28 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | POST `/api/restore` | Upload/validate/restore a full backup; requires idle playback |
 | POST `/api/reset` | Confirmed application reset; requires idle playback |
 
+### Roster verification and playback totals
+
+`GET /api/monitor` reports roster freshness in `database.coverage`. Counts cover enabled channels on enabled tuners. A stream shared by two channels occupies two roster places.
+
+- `oldest_verification_age_seconds` and `newest_verification_age_seconds` measure the time since the last successful verification of each place, relative to `database.collected`. Both are `null` when no usable timestamps exist. An age of zero means the verification and snapshot were in the same second.
+- `overdue` counts places last verified at least `overdue_after_seconds` ago (86,400 seconds, or 24 hours). This is a freshness indicator. The checker still runs continuous passes and keeps older entries eligible for playback.
+- `unknown_verification` counts places with missing, non-positive, or future timestamps. These still occupy roster places but are excluded from the ages and overdue count. Wait for `database.collected` to be non-zero before using the cached figures. Check `database_error` for delayed updates.
+
+The same endpoint samples `playback_totals` on every request. Counts cover all tuners since the server started (`since`, Unix seconds). They reset on restart. Pruning a source, clearing the queue, or expiring detailed events leaves the totals intact. The counters store no identifiers or provider data.
+
+| Field | What it counts |
+| --- | --- |
+| `starts` | Channel pipelines that started playback. Additional viewers sharing a pipeline do not add starts. |
+| `failovers` | Source switches, including promotions of live backups and switches to replacement feeds. |
+| `source_failures` | All failed playback sources. `primary_failures`, `standby_failures`, and `candidate_failures` distinguish the on-air feed, its live backup, and attempts to find a primary or backup. |
+| `source_releases` | Sources released without a failure, including unused startup candidates. |
+| `output_recoveries` | Output recovery events, including retries. |
+
+These are engine events. A failed candidate can leave playback uninterrupted. Activity and `/api/events` show bounded details and can have fewer entries because the engine counts events before queueing history writes.
+
+[Overview](images/monitor-overview.png) shows playback totals under **Account activity** after the first start or source failure. Open **Background work → Queue and check progress** for verification age and the number of places at least 24 hours old.
+
 ### Upstream transfers
 
 `GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The same figures appear under **Sources → Accounts → Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.
@@ -70,6 +92,8 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 `transport_decoded_bytes` is the subset measured **after** the HTTP client transparently decompressed a response. A compressed file delivered as identity-encoded content counts at its compressed size. HTTP headers, TLS and network overhead, unread bodies, and loopback exchanges are outside these measurements. Totals reset when the server restarts. The public tuner and XMLTV interfaces do not expose them.
 
 The same endpoint reports `guide_bandwidth` for the rolling hour. Its `used_bytes` includes downloads in progress. The display shows this alongside `limit_bytes`, `remaining_bytes`, and the amount reserved for individual lookups (`station_reserve_bytes`). The reserve is part of the limit. The `top_feeds` array lists up to five feeds by `received_bytes`, using the same opaque `feed_id` and `kind` as the guide transfer logs. An idle hour returns an empty array.
+
+When XMLTV is off or no enabled tuner maintains guides, [Sources hides the guide figures](UI-1.3.md). The monitor still reports `guide_bandwidth` and `body_bytes.guide`, and `total_body_bytes` still includes earlier guide traffic.
 
 ### Operation payloads
 

@@ -99,7 +99,7 @@ func TestLiveClockDriftFailsOnlyTheAffectedSource(t *testing.T) {
 						}
 					}
 				}
-				e := &Engine{Catalogue: cat, Budget: budget.New(4, 4), RaceSize: 2, Copy: copyFeed,
+				e := &Engine{Meter: NewPlaybackMeter(), Catalogue: cat, Budget: budget.New(4, 4), RaceSize: 2, Copy: copyFeed,
 					Inspect: func(_ context.Context, sample []byte) (media.Info, error) {
 						if role == "startup candidate" && sample[22] == 1 && time.Since(start) < 12*time.Second {
 							return media.Info{}, errors.New("waiting for a decodable picture")
@@ -140,6 +140,10 @@ func TestLiveClockDriftFailsOnlyTheAffectedSource(t *testing.T) {
 				state := e.Status()
 				if len(state) != 1 || state[0].Primary != finalID || state[0].Ghost != 0 || state[0].Failovers != switches || state[0].OutputRestarts != 0 || state[0].LastIssue == "" {
 					t.Fatalf("incorrect state after %s drift: %+v", role, state)
+				}
+				totals := e.Meter.Snapshot()
+				if totals.Starts != 1 || totals.Failovers != uint64(switches) || totals.SourceFailures != 1 || totals.PrimaryFailures != uint64(switches) {
+					t.Fatalf("incorrect playback totals after %s drift: %+v", role, totals)
 				}
 				if cat.rejected.Load() != badID || len(cat.strikes) != 1 || len(cat.reasons) != 1 {
 					t.Fatalf("wrong rejection: stream=%d strikes=%d events=%d", cat.rejected.Load(), len(cat.strikes), len(cat.reasons))

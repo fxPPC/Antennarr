@@ -70,6 +70,61 @@ func TestSpliceWaitsForRandomAccessAcrossChunks(t *testing.T) {
 	}
 }
 
+// Six 40-byte ADTS frames at 48 kHz. The fifth header spans two TS packets.
+func spliceAAC(stamp uint64) []byte {
+	p := clockPacket(257, stamp, stamp)
+	p[7], p[9] = 0xc0, 13+240 // PES fields after the length, then audio
+	frame := make([]byte, 40)
+	copy(frame, []byte{0xff, 0xf1, 0x4c, 0x80, 5, 0x1f, 0xfc})
+	payload := bytes.Repeat(frame, 6)
+	n := copy(p[23:], payload)
+	tail := make([]byte, 188)
+	copy(tail, []byte{0x47, 1, 1, 0x11})
+	copy(tail[4:], payload[n:])
+	return append(p, tail...)
+}
+
+func TestSpliceAudioOverlapAcrossReadsAndWrap(t *testing.T) {
+	const duration = 6 * 1920
+	var c SpliceClock
+	first := spliceAAC(1<<33 - duration)
+	c.Rewrite(first[:188])
+	c.Rewrite(first[188:])
+	c.Switch()
+	for _, tc := range []struct{ input, want uint64 }{
+		{1<<33 - 5000, 0},                 // wraps during the overlapping join
+		{duration - 3000, duration},       // count from the corrected end
+		{2*duration - 3000, 2 * duration}, // regular cadence retains the same correction
+		{4 * duration, 4 * duration},      // a gap lets the original timestamp stand
+		{1000, 1000},                      // a clock reset, beyond the mux discontinuity threshold
+	} {
+		video := clockPacket(256, 15000, 12000)
+		in := append(spliceAAC(tc.input), video...)
+		original := bytes.Clone(in)
+		out := c.Rewrite(in)
+		if pts(out[13:]) != tc.want || pts(out[18:]) != tc.want {
+			t.Fatalf("input %d: got PTS %d DTS %d, want %d", tc.input, pts(out[13:]), pts(out[18:]), tc.want)
+		}
+		if !bytes.Equal(in, original) || !bytes.Equal(out[len(out)-188:], video) {
+			t.Fatal("audio correction changed the shared source or video")
+		}
+	}
+}
+
+func TestSpliceAudioRequiresCompleteADTS(t *testing.T) {
+	aac := spliceAAC(10000)
+	other := bytes.Clone(aac)
+	other[23], other[24] = 0x0b, 0x77 // AC-3
+	for _, pair := range [][2][]byte{{aac[:188], aac}, {other, aac}, {aac, other}} {
+		var c SpliceClock
+		c.Rewrite(pair[0])
+		c.Switch()
+		if got := c.Rewrite(pair[1]); pts(got[13:]) != 10000 {
+			t.Fatal("incomplete or non-ADTS audio shifted the replacement")
+		}
+	}
+}
+
 // Cut in the middle of a GOP, switch to a source with no B pictures, then
 // switch back. Decode the production remux to distinguish harmless packet
 // PTS reordering from actual backwards presentation across either cut.
@@ -86,7 +141,7 @@ func TestRemuxSwitchesWithReorderedPictures(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	// The replacement's audio clock is 100 ms later relative to its video.
+	// The replacement's audio clock is 250 ms later relative to its video.
 	// Each source still has a regular audio cadence of its own.
 	for i := 0; i+188 <= len(flat); i += 188 {
 		packet := flat[i : i+188]
@@ -94,7 +149,7 @@ func TestRemuxSwitchesWithReorderedPictures(t *testing.T) {
 			continue
 		}
 		if start, _ := clockFields(packet); start != 0 {
-			shiftPES(packet[start+9:], 9000)
+			shiftPES(packet[start+9:], 22500)
 		}
 	}
 	cut := func(data []byte, n int) []byte {
@@ -119,7 +174,24 @@ func TestRemuxSwitchesWithReorderedPictures(t *testing.T) {
 	}
 	defer mux.Close()
 	var clock SpliceClock
-	for i, source := range [][]byte{cut(b, 45), cut(flat, 52), b} {
+	// Join the final source two audio packets late. Its first AAC timestamp
+	// overlaps the preceding source while B pictures are being reordered.
+	// FFmpeg used to shift both tracks and reverse decoded video by ~95 ms.
+	var replacement []byte
+	audio := 0
+	for i := 0; i+188 <= len(b); i += 188 {
+		p := b[i : i+188]
+		if p[1]&31 == 1 && p[2] == 1 {
+			if p[1]&0x40 != 0 {
+				audio++
+			}
+			if audio <= 2 {
+				continue
+			}
+		}
+		replacement = append(replacement, p...)
+	}
+	for i, source := range [][]byte{cut(b, 45), cut(flat, 52), replacement} {
 		if i > 0 {
 			clock.Switch()
 		}
