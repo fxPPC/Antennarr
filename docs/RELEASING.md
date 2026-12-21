@@ -13,14 +13,14 @@ Some earlier alphas have a separate ARM64 Docker preview. For an explicitly requ
 ## Checks and candidates
 
 1. Update the version in `cmd/antennarr/main.go`, `internal/admin/index.html`, the Dockerfile defaults, and the release notes. Set `RELEASE_LINE` to the intended major/minor series.
-2. Use `main` for development previews and `stable` for current 1.2 releases. The final 1.1.4 backport uses the release workflow in `release/1.1`. Before running **Actions → Approved release**, check that the selected branch’s [release policy](../scripts/release-policy.py) accepts the tag and branch. Preflight checks the source, branch, version, and published history.
+2. Use the protected `release/1.2` branch for the final v1.2.4 backport. The release workflow checks the branch, version labels, release notes, and published history. The default branch `main` and current `stable` series stay on 1.3.
 3. Check the source, media, and upgrade results. GitHub-hosted Linux amd64 and ARM64 runners build candidates, test fresh defaults and permissions, generate SPDX inventories, and record image digests. They use generated media and disposable data. Fork checks receive no release secrets. Candidates remain short-lived workflow artefacts until approval.
 
-The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.2`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
+Leave `promote_latest` off. This branch can publish only a stable 1.2 patch when a newer stable series exists. It updates the exact version and `1.2` on Docker Hub and leaves GitHub Latest and Docker `latest` on 1.3.
 
 ## Required approval
 
-Use the protected `release` environment. Require `fxPPC` as reviewer, allow self-approval, and restrict deployments to the designated release branches. For the final 1.1.4 backport, check that the environment allows `release/1.1`. For 1.2 releases and development previews, use `stable` and `main` respectively.
+Use the protected `release` environment. Require `fxPPC` as reviewer and restrict deployments to designated branches. Include the exact branch `release/1.2` for this release.
 
 Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in that environment. The token needs read/write access without deletion. The personal Docker account grants access across the repositories it manages. Replace the token there when its 90-day lifetime ends. Never use a personal password.
 
@@ -32,6 +32,6 @@ Review the checks and both platform digests before approving. The job publishes 
 - For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. Before a stable 1.2 patch, run the same-minor downgrade tests against every earlier stable patch.
 - Publishing does not deploy to a running installation. Backups are manual. Keep appdata, host operations, credentials, test executables, and private development history out of the public repo and runtime image.
 
-After promoting `latest`, check the public Docker Hub overview. The workflow copies it from the release checkout. For a later documentation correction, merge it into `main` and run **Sync Docker Hub** there. If the update fails, use the repository owner account to save `docs/DOCKER-HUB.md` and the short description in `scripts/update-hub-description.py`, then read back both public fields.
+Keep the Docker Hub overview on 1.3. Publish documentation changes from `main`.
 
 The sync updates the overview by default. To repair Docker `latest`, select `sync_latest`. It compares GitHub Latest with published stable releases, verifies the versioned image against the release digest, and moves `latest` to that digest.

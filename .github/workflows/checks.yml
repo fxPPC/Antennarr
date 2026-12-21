@@ -1,7 +1,7 @@
 name: Source checks
 on:
   push:
-    branches: [main, stable]
+    branches: [main, stable, release/1.2]
   pull_request:
   workflow_dispatch:
 permissions:

@@ -63,7 +63,7 @@ func TestHLSInputFormats(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("fixture generation: %v %s", err, out)
 			}
-			g, err := NewGateway(&http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
+			g, err := NewProbeGateway(&http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
 				b, err := os.ReadFile(filepath.Join(dir, filepath.Base(r.URL.Path)))
 				if err != nil {
 					return nil, err

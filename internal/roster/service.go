@@ -44,6 +44,7 @@ type Service struct {
 	emergency              map[string]bool
 	cleanupNeeded          bool
 	lastCleanup            int64
+	refreshAfter           time.Time // accessed only by the serial checker
 	lastRecruitChannel     string
 	lastIndependentChannel string
 	turn                   int
@@ -291,7 +292,7 @@ func (s *Service) step(ctx context.Context) {
 	if live {
 		s.state("playback_priority", 0)
 		if emergency {
-			s.discover(ctx, v, true)
+			s.discover(ctx, v, urgentDiscovery)
 		}
 		return
 	}
@@ -324,6 +325,9 @@ func (s *Service) step(ctx context.Context) {
 		s.report("Read roster state", e)
 		return
 	}
+	if summary.Deficit == 0 {
+		s.refreshAfter = time.Time{}
+	}
 	// Global pacing applies before candidate selection. Previously a future slot
 	// generated a deferred job every tick, obscuring real progress and deferring
 	// streams unnecessarily. Catalogue discovery has its own independent budget.
@@ -335,7 +339,7 @@ func (s *Service) step(ctx context.Context) {
 	if nextProbe > time.Now().UnixMilli() {
 		s.state("probe_cooldown", (nextProbe+999)/1000)
 		if summary.Deficit > 0 {
-			s.discover(ctx, v, false)
+			s.discover(ctx, v, s.cooldownDiscovery(summary.Channels, time.Now()))
 		}
 		return
 	}
@@ -366,14 +370,45 @@ func (s *Service) step(ctx context.Context) {
 		}
 		return
 	}
-	if s.recruit(ctx, summary.Channels, v) {
+	// If a deferred refresh comes due just as the probe window opens,
+	// give it a turn even when another channel still has candidates.
+	// The maintenance turn above always retains its priority.
+	refreshDue := !s.refreshAfter.IsZero() && !time.Now().Before(s.refreshAfter)
+	if !refreshDue && s.recruit(ctx, summary.Channels, v) {
 		return
 	}
-	if s.discover(ctx, v, false) {
+	s.refreshAfter = time.Time{}
+	if s.discover(ctx, v, routineDiscovery) {
+		return
+	}
+	if refreshDue && s.recruit(ctx, summary.Channels, v) {
 		return
 	}
 	s.maintainPass(ctx, now, v)
 }
+
+// While waiting for the next probe, avoid downloading old catalogues for
+// transient vacancies. Never hold back a channel without independent backup.
+// Even with an endless supply of failed auditions, offer a normal discovery
+// turn every minute. Outside the wait, exhausted recruitment still falls
+// through to ordinary discovery immediately.
+func (s *Service) cooldownDiscovery(channels []catalog.ChannelRoster, now time.Time) discoveryMode {
+	for _, ch := range channels {
+		if ch.Count < ch.Policy.Target && ch.Providers < 2 {
+			s.refreshAfter = time.Time{}
+			return routineDiscovery
+		}
+	}
+	if s.refreshAfter.IsZero() {
+		s.refreshAfter = now.Add(time.Minute)
+	}
+	if now.Before(s.refreshAfter) {
+		return pendingDiscovery
+	}
+	s.refreshAfter = now.Add(time.Minute)
+	return routineDiscovery
+}
+
 func (s *Service) operation(parent context.Context) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(parent, 70*time.Second)
 	s.mu.Lock()
@@ -438,5 +473,5 @@ func (s *Service) replenishActive(ctx context.Context, v config.Settings) {
 	}
 	// Metadata discovery is necessary to find candidates for the playing channels.
 	// Media auditions remain scoped to those channels on the next turn.
-	s.discover(ctx, v, false)
+	s.discover(ctx, v, routineDiscovery)
 }

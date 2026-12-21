@@ -56,6 +56,14 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | POST `/api/restore` | Upload/validate/restore a full backup; requires idle playback |
 | POST `/api/reset` | Confirmed application reset; requires idle playback |
 
+### Roster verification age
+
+`GET /api/monitor` reports verification ages under `database.coverage`. Counts cover enabled channels on enabled tuners. A stream shared by two channels occupies two roster places. Open **Status → Queue and check progress** to see the oldest verification and any overdue places.
+
+- `oldest_verification_age_seconds` and `newest_verification_age_seconds` measure time since successful verification relative to `database.collected`. Both are `null` if no valid times exist. Zero means the verification and the snapshot occurred in the same second.
+- `overdue` counts places last verified at least `overdue_after_seconds` ago (86,400 seconds, or 24 hours). This indicator leaves continuous checks and playback eligibility unchanged.
+- `unknown_verification` counts places with missing, non-positive, or future verification times. The ages and overdue count exclude those places. Wait for `database.collected` to be non-zero before using the figures. Check `database_error` for delayed updates.
+
 ### Upstream transfers
 
 `GET /api/monitor` includes `upstream_transfers`, which reports the application bytes read from guarded external HTTP response bodies since the server start time in `since`. The status dashboard shows the same figures under **Upstream data received**. `body_bytes` contains fixed buckets for `guide`, `catalogue_access` (including imports and subscription renewal), `media_probe`, `live_candidate`, `live_primary`, `live_standby`, and `other`. `total_body_bytes` is their sum. Open live responses follow the feed's role at each read, including across promotions. HLS manifests, keys, and segments count at their external response, before the local gateway forwards them. Bytes read while a source is relinquishing its role count as `other`.

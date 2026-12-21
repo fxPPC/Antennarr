@@ -36,7 +36,7 @@ func Inspect(ctx context.Context, binary string, sample []byte) (Info, error) {
 		return info, err
 	}
 	// Audio and video each get one decoder thread; filter graphs use one thread each.
-	decode := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-v", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-threads", "1", "-frames:v", "1", "-t", "2", "-progress", "pipe:1", "-f", "null", "-")
+	decode := exec.CommandContext(ctx, binary, "-nostdin", "-hide_banner", "-v", "error", "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1", "-noautorotate", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-threads", "1", "-frames:v", "1", "-t", "2", "-progress", "pipe:1", "-f", "null", "-")
 	decode.Stdin = bytes.NewReader(sample)
 	progress, decodeErr := decode.Output()
 	frames := 0

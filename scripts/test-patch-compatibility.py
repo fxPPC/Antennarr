@@ -3,6 +3,7 @@
 import argparse
 import base64
 from contextlib import contextmanager, ExitStack
+import errno
 import json
 import os
 from pathlib import Path
@@ -21,15 +22,35 @@ def check(actual, expected, label):
         raise RuntimeError(f'{label} changed: expected {expected!r}, got {actual!r}')
 
 
+def listener_ports():
+    # These addresses must survive multiple restarts. A port chosen by bind(0)
+    # can become an outgoing HTTP client's source port between server runs.
+    try:
+        first, last = map(int, Path('/proc/sys/net/ipv4/ip_local_port_range').read_text().split())
+    except FileNotFoundError:
+        first, last = 32768, 65535
+    # The browser tests use this installation too. Avoid low service ports
+    # that Chromium blocks, even when a local bind succeeds.
+    pool = max(range(16384, first), range(max(16384, last + 1), 65536), key=len)
+    with ExitStack() as leases:
+        ports = []
+        for port in secrets.SystemRandom().sample(pool, min(64, len(pool))):
+            sock = leases.enter_context(socket.socket())
+            try:
+                sock.bind(('127.0.0.1', port))
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    continue
+                raise
+            ports.append(port)
+            if len(ports) == 3:
+                return ports
+    raise RuntimeError('Could not find three free loopback ports outside the ephemeral range')
+
+
 class Installation:
     def __init__(self, root):
-        # Reserve all three ports together so they are distinct, even on a busy runner.
-        with ExitStack() as leases:
-            ports = []
-            for _ in range(3):
-                sock = leases.enter_context(socket.socket())
-                sock.bind(('127.0.0.1', 0))
-                ports.append(sock.getsockname()[1])
+        ports = listener_ports()
         self.admin = f'http://127.0.0.1:{ports[0]}'
         self.tuner = f'http://127.0.0.1:{ports[1]}'
         self.login = 'admin:admin'

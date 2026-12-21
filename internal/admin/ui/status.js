@@ -29,6 +29,18 @@ function taskLabel(j, result=false) {
  if(j.failure_kind)text+=' · '+[j.phase,j.failure_kind.replaceAll('_',' '),j.http_status?'HTTP '+j.http_status:''].filter(Boolean).join(' · ');
  return text;
 }
+export function verificationSummary(c) {
+  if (!c.verified || !c.overdue_after_seconds) return '';
+  const duration = s => s >= 3600 ? Math.floor(s / 3600) + ' h' : s >= 60 ? Math.floor(s / 60) + ' min' : s + ' s';
+  const parts = [];
+  if (c.oldest_verification_age_seconds != null) {
+    parts.push(`Oldest verification ${duration(c.oldest_verification_age_seconds)} ago`);
+    if (c.overdue) parts.push(`${c.overdue.toLocaleString()} roster ${c.overdue === 1 ? 'place' : 'places'} last verified at least ${duration(c.overdue_after_seconds)} ago`);
+  }
+  if (c.unknown_verification) parts.push(`${c.unknown_verification.toLocaleString()} with unknown verification time`);
+  return parts.join(' · ');
+}
+
 export async function refresh() {
   const [snapshot, events] = await Promise.all([api('/api/monitor'), api('/api/events')]);
   const { playback: status, live: liveData, work, checker, database: db } = snapshot;
@@ -63,7 +75,10 @@ export async function refresh() {
   if (checker.next && !status.viewers) tasks.append(el('small', 'Next eligible check ' + countdown(checker.next)));
   tasks.append(el('small', 'Last saved media result: ' + age(p.last_check)), el('small', 'Last successful media result: ' + age(p.last_success)), el('small', 'Last channel discovery: ' + age(p.last_discovery)), el('small','Last account access check: '+age(p.last_access)));
   const recruitment = $('#recruitment'), queueExpanded = recruitment.querySelector('details')?.open || false; recruitment.replaceChildren();
-  recruitment.append(el('h3', `${compactNumber(c.verified)} / ${compactNumber(c.target)} verified roster places`), el('p', `${compactNumber(need)} vacancies · ${db.check_pass?.remaining || 0} streams left in this check pass`), el('p', `Past hour: ${compactNumber(p.successful)} successful media results · ${compactNumber(p.failed)} failed results · ${compactNumber(p.added)} roster additions · ${compactNumber(p.removed)} removals`));
+  recruitment.append(el('h3', `${compactNumber(c.verified)} / ${compactNumber(c.target)} verified roster places`), el('p', `${compactNumber(need)} vacancies · ${db.check_pass?.remaining || 0} streams left in this check pass`));
+  const freshness = verificationSummary(c);
+  if (freshness) recruitment.append(el('p', freshness));
+  recruitment.append(el('p', `Past hour: ${compactNumber(p.successful)} successful media results · ${compactNumber(p.failed)} failed results · ${compactNumber(p.added)} roster additions · ${compactNumber(p.removed)} removals`));
   const stages = el('div', undefined, 'status-metrics');
   stat(stages, db.collected ? q.access : null, 'Awaiting access check'); stat(stages, db.collected ? q.discovery : null, 'Awaiting channel discovery'); stat(stages, db.collected ? q.available : null, 'Examined reserve accounts'); stat(stages, db.collected ? q.resting : null, 'Accounts on provider cooldown'); stat(stages, db.collected ? q.capacity_wait : null, 'Accounts waiting for a free connection'); stat(stages, db.collected ? q.in_rosters : null, 'Accounts supplying rosters');
   const details = el('details'); details.open = queueExpanded; details.append(el('summary', 'Account stages and queued streams'), stages, el('p', `${compactNumber(q.streams)} known streams waiting outside rosters. Streams and accounts are different units; each eligible account appears in exactly one stage. Accounts can supply several channels.`)); recruitment.append(details);

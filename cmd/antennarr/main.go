@@ -173,7 +173,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	probeHTTP := netguard.Client(30 * time.Second)
 	probeClient := backgroundClient(probeHTTP, transfer.Probe, true)
 	portalClient := backgroundClient(probeHTTP, transfer.Catalogue, true)
-	checkGateway, err := media.NewGateway(probeClient)
+	checkGateway, err := media.NewProbeGateway(probeClient)
 	if err != nil {
 		slog.Error("check gateway unavailable")
 		return false, errServerStopped
@@ -428,7 +428,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.2.3", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.2.4", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

@@ -32,9 +32,9 @@ case "$target" in
         ;;
     windows-amd64|windows-arm64)
         case "$target" in windows-amd64) cpu=x86_64 ;; *) cpu=aarch64 ;; esac
-        archive=llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64.tar.xz
-        curl --fail --location --silent --show-error --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/$archive" -o "$archive"
-        verify "$archive" e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701
+        archive=llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz
+        curl --fail --location --silent --show-error --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/$archive" -o "$archive"
+        verify "$archive" a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
         tar -xf "$archive"
         export PATH="$work/${archive%.tar.xz}/bin:$PATH"
         prefix=$cpu-w64-mingw32-

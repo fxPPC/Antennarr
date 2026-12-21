@@ -2851,5 +2851,210 @@
         "severity": "Low"
       }
     ]
+  },
+  "v1.2.4": {
+    "reviewed_on": "2026-12-21",
+    "decision": "The Linux package versions and reported findings match the v1.3.3 runtime. The 1.2 gateway copies video and probes run in separate processes with automatic rotation disabled for decoding. This branch has no thumbnail pipeline. Only the exact reviewed findings on both architectures are accepted. See docs/security/1.2.4-runtime-review.md.",
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-150003",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-150646",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151018",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151019",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151020",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151021",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151022",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151023",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151024",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151025",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151026",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151027",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-151028",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151029",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151030",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151031",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-151032",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151033",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151034",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151035",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151036",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151037",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151038",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151039",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151040",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151041",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151042",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151043",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151044",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151045",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-145112",
+        "package": "glibc-2.44",
+        "version": "2.44-r37",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-146837",
+        "package": "glibc-2.44",
+        "version": "2.44-r37",
+        "severity": "High"
+      }
+    ]
   }
 }

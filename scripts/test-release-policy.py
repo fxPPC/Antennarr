@@ -88,6 +88,38 @@ class ReleasePolicyTests(unittest.TestCase):
         result = policy.plan("v1.10.0", "refs/heads/stable", "1.10", [released("v1.9.9")], True)
         self.assertTrue(result["promote_latest"])
 
+    def test_maintenance_branch_never_promotes_or_accepts_a_preview(self):
+        ref = "refs/heads/release/1.2"
+        history = [released("v1.2.3"), released("v1.3.3")]
+        result = policy.plan("v1.2.4", ref, "1.2", history)
+        self.assertEqual(result, dict(version="v1.2.4", minor_tag="1.2", promote_latest=False,
+                                      native_apps=True, prerelease=False))
+        for version, line, prior, promote in [
+            ("v1.2.4", "1.2", history, True),
+            ("v1.2.4", "1.2", [], False),
+            ("v1.2.4", "1.2", [released("v1.2.3"), released("v1.3.3", draft=True)], False),
+            ("v1.2.4", "1.2", [released("v1.3.0-beta.1")], False),
+            ("v1.2.4-rc.1", "1.2", history, False),
+            ("v1.2.3", "1.2", history, False),
+            ("v1.2.2", "1.2", history, False),
+            ("v1.1.5", "1.1", history, False),
+            ("v1.3.4", "1.3", history, False),
+        ]:
+            with self.subTest(version=version, prior=prior), self.assertRaises(ValueError):
+                policy.plan(version, ref, line, prior, promote)
+
+    def test_release_notes_select_the_exact_version_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "docs").mkdir()
+            path = root / "docs/RELEASE-NOTES.md"
+            path.write_text("# v1.3.10\nDifferent patch\n# v1.3.1\n\nFixes\n## Upgrade\nSafe\n# v1.3.0\nOld")
+            self.assertEqual(policy.release_notes("v1.3.1", root), "Fixes\n## Upgrade\nSafe\n")
+            for invalid in ("# v1.3.10\nOther", "# v1.3.1\n  \n# v1.3.0\nOld", "# v1.3.1\nA\n# v1.3.1\nB"):
+                path.write_text(invalid)
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    policy.release_notes("v1.3.1", root)
+
     def test_mislabelled_release_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

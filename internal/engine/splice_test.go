@@ -54,7 +54,7 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	}
 	defer mux.Close()
 	samples := [][]byte{}
-	for _, name := range []string{"720.ts", "480.ts"} {
+	for _, name := range []string{"720.ts", "480.ts", "bframes-5994.ts", "480.ts"} {
 		b, e := os.ReadFile(filepath.Join(dir, name))
 		if e != nil {
 			t.Fatal(e)
@@ -63,7 +63,7 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 	}
 	var clock media.SpliceClock
 	for n := 0; n < 32; n++ {
-		data := samples[n%2]
+		data := samples[n%len(samples)]
 		f := &feed{bufferDuration: time.Hour}
 		// Each backup joins at a different packet offset and unrelated clock.
 		start := ((n * 113) % 700) * 188
@@ -74,12 +74,13 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 		if len(replay) == 0 {
 			t.Fatal("no keyframe replay")
 		}
-		// The generated feeds contain 25 pictures per second. End each span at
+		// Alternate resolutions and 25/59.94 fps sources. End each span at
 		// a different packet inside its 25th to 32nd picture, just as an
 		// abrupt upstream interruption can leave an incomplete final PES.
 		if n != 0 {
 			clock.Switch()
 		}
+		boundary := h264Boundary{needAccess: n != 0}
 		pictures, target := 0, 25+n%8
 		for _, b := range replay {
 			for i := 0; i+188 <= len(b); i += 188 {
@@ -92,11 +93,11 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 					}
 				}
 			}
-			b = clock.Rewrite(b)
+			b = clock.Rewrite(boundary.push(b))
 			// Fixtures arrive many times faster than real-time video. Let the
 			// bounded packager drain rather than confusing overload with corruption.
 			deadline := time.Now().Add(5 * time.Second)
-			for !mux.Send(b) {
+			for len(b) != 0 && !mux.Send(b) {
 				if mux.Stopped() || time.Now().After(deadline) {
 					t.Fatal("packager did not drain splice burst")
 				}
@@ -116,7 +117,7 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	mux.Close()
+	mux.Finish()
 	input.Close()
 	e = consumer.Wait()
 	mu.Lock()
@@ -129,19 +130,38 @@ func TestRepeatedSourceSplicesRemainPackageable(t *testing.T) {
 			t.Fatal(fmt.Sprintf("corrupt splice: %s", stderr.String()))
 		}
 	}
-	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height", "-of", "json", "pipe:0")
+	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries", "frame=height,pts", "-of", "json", "pipe:0")
 	probe.Stdin = &captured
+	var diagnostics bytes.Buffer
+	probe.Stderr = &diagnostics
 	raw, err := probe.Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("decode: %v\n%s", err, diagnostics.String())
 	}
-	var decoded struct{ Frames []struct{ Height int } }
+	if diagnostics.Len() != 0 {
+		t.Fatalf("decoder errors at interrupted handoffs:\n%s", diagnostics.String())
+	}
+	var decoded struct {
+		Frames []struct {
+			Height int
+			PTS    *int64
+		}
+	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
 	spans, height := 0, 0
-	for _, frame := range decoded.Frames {
+	for i, frame := range decoded.Frames {
+		if frame.PTS == nil {
+			t.Fatalf("decoded frame %d has no presentation timestamp", i)
+		}
+		if i > 0 && *frame.PTS <= *decoded.Frames[i-1].PTS {
+			t.Fatalf("decoded frame %d went from %d to %d", i, *decoded.Frames[i-1].PTS, *frame.PTS)
+		}
 		if frame.Height != height {
+			if want := []int{720, 480, 180, 480}[spans%4]; frame.Height != want {
+				t.Fatalf("span %d: got %d lines, want %d", spans, frame.Height, want)
+			}
 			spans++
 			height = frame.Height
 		}
