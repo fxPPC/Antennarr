@@ -6,7 +6,7 @@ Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city
 
 ## Latest stable release · v1.3.3
 
-Use 1.3 for new installations. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
+Use 1.3 for new installations and ongoing updates. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
 
 [Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.3.3/antennarr-v1.3.3-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.3.3/antennarr-v1.3.3-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
 
