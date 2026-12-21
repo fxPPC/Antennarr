@@ -77,7 +77,9 @@ Stable 1.3 uses schema 12. Antennarr upgrades the catalogue before serving reque
 
 Download the Linux archive for AMD64 or ARM64 from the release. Extract `antennarr`, install `ffmpeg` and `ffprobe` on your PATH, and run Antennarr as an unprivileged user with `ANTENNARR_DATA` set to a writable directory.
 
-Before upgrading from 1.2, save a full backup. To return to 1.2, stop 1.3, set aside its schema 12 data, switch to the `1.2` image (currently v1.2.3) or the original 1.2 installer, and restore the 1.2 backup. Backups are under **Settings → Login & backups**. **Settings → Network** can save the tuner URL and an application-managed port range for the next restart. When Compose supplies listener settings, edit its port mappings and environment together.
+### Upgrade and rollback for 1.2
+
+Before upgrading from 1.2, save a full backup. To return to 1.2, stop 1.3, set aside its schema 12 data, switch to the `1.2` image or install [v1.2.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.4), and restore the 1.2 backup. Backups are under **Settings → Login & backups**. **Settings → Network** can save the tuner URL and an application-managed port range for the next restart. When Compose supplies listener settings, edit its port mappings and environment together.
 
 **Save the current Docker image.** For a container named `antennarr` running v1.2.2, run these commands before upgrading. Substitute your container name and current version as needed. Keep the archive with your deployment backup.
 

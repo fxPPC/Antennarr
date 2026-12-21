@@ -23,20 +23,20 @@ For each stable patch, test every earlier patch as both reader and writer using 
 | Series | Status |
 | --- | --- |
 | 1.3 | Current stable series, default for new installations, and the focus of development. |
-| 1.2 | Previous stable series. One final bug-fix backport is planned. |
+| 1.2 | Unmaintained. [v1.2.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.4) is its final release. |
 | 1.1 | Unmaintained. v1.1.4 is its final release. |
 | 1.0 | Unmaintained. v1.0.9 is its final release. |
 
 - `main` is the default development branch, including the current download and installation guidance.
 - `stable` is the release branch for the current stable series. Backport fixes here by PR. The `RELEASE_LINE` file identifies the series in each checkout.
-- The protected `release/1.1` branch records the final 1.1 backport. Historical releases are preserved as Git tags.
+- The protected `release/1.1` and `release/1.2` branches preserve the final backports for those series. Historical releases are preserved as Git tags.
 
 ## Release tags
 
 | Series | Published version | Docker alias |
 | --- | --- | --- |
 | 1.3 | `v1.3.3` | `1.3`, `latest` |
-| 1.2 | `v1.2.3` | `1.2` |
+| 1.2 | `v1.2.4` | `1.2` |
 | 1.1 | `v1.1.4` | `1.1` |
 | 1.0 | `v1.0.9` | `1.0` |
 
