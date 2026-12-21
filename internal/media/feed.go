@@ -138,20 +138,9 @@ func (a *Analyzer) observeRate(pid int, pes []byte, stamp uint64, now time.Time)
 	if issue := a.audioRate.observe(stamp, now, ClockAudioFast, ClockAudioSlow); issue != "" {
 		return issue
 	}
-	start := 9 + int(pes[8])
-	if start <= len(pes) && (a.audioCodec == "" || a.audioCodec == "aac") {
-		remaining := int(pes[4])<<8 | int(pes[5])
-		if remaining == 0 {
-			remaining = -1
-		} else {
-			remaining -= start - 6
-			if remaining < 0 {
-				a.audioCadence = audioCadence{}
-				return ""
-			}
-		}
+	if payload, remaining, ok := audioPayload(pes); ok && (a.audioCodec == "" || a.audioCodec == "aac") {
 		issue := a.audioCadence.begin(stamp, remaining)
-		a.audioCadence.frames.push(pes[start:])
+		a.audioCadence.frames.push(payload)
 		return issue
 	}
 	a.audioCadence = audioCadence{}
@@ -188,7 +177,13 @@ func (g *Gateway) Copy(ctx context.Context, binary, raw string, emit func([]byte
 	// external-resource fetching (for example DASH/IMF) bypass HLS rewriting.
 	// FFmpeg stops probing when satisfied; the caller's startup deadline still
 	// caps slow sources. Video and audio remain codec-copy at this input stage.
-	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "http,tcp,crypto", "-format_whitelist", "mpegts,hls,mov,aac,mp3,ac3,eac3", "-rw_timeout", "10000000", "-threads", "1", "-re", "-probesize", "4194304", "-analyzeduration", "5000000", "-fflags", "+genpts+discardcorrupt", "-i", local, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-streamid", "0:256", "-streamid", "1:257", "-mpegts_flags", "+resend_headers+initial_discontinuity", "-f", "mpegts", "pipe:1"}
+	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "http,tcp,crypto", "-format_whitelist", "mpegts,hls,mov,aac,mp3,ac3,eac3", "-rw_timeout", "10000000", "-threads", "1", "-re", "-probesize", "4194304", "-analyzeduration", "5000000", "-fflags", "+genpts+discardcorrupt"}
+	// A probe checks current media. Seeking to the end of a finite MPEG-TS
+	// input to estimate total duration can open two extra range requests.
+	if g.probe {
+		args = append(args, "-skip_estimate_duration_from_pts", "1")
+	}
+	args = append(args, "-i", local, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-streamid", "0:256", "-streamid", "1:257", "-mpegts_flags", "+resend_headers+initial_discontinuity", "-f", "mpegts", "pipe:1")
 	cmd := exec.CommandContext(ctx, binary, args...)
 	var diagnostic processDiagnostic
 	cmd.Stderr = &diagnostic
@@ -291,18 +286,32 @@ func (g *Gateway) captureProbeSample(parent context.Context, binary, raw string,
 				cancel()
 				return
 			}
+			// A sustained clock fault is sticky. More samples cannot
+			// qualify this input, so close the upstream immediately.
+			if analyzer.Snapshot().ClockIssue != "" {
+				cancel()
+				return
+			}
 			select {
 			case first <- time.Now():
 			default:
 			}
 		})
 	}()
+	// Read the final reason after the copy goroutine exits. A deliberate
+	// cancellation on a clock fault must retain the specific failure reason.
+	endReason := func() string {
+		if issue := analyzer.Snapshot().ClockIssue; issue != "" && !invalid {
+			return issue
+		}
+		return probeEndReason(copyErr, invalid)
+	}
 	result := ProbeResult{Reason: "no progressing media"}
 	select {
 	case at := <-first:
 		result.StartupMS = at.Sub(start).Milliseconds()
 	case <-done:
-		result.Reason = probeEndReason(copyErr, invalid)
+		result.Reason = endReason()
 		return result, nil
 	}
 	timer := time.NewTimer(duration)
@@ -312,7 +321,7 @@ func (g *Gateway) captureProbeSample(parent context.Context, binary, raw string,
 		cancel()
 		<-done
 	case <-done:
-		result.Reason = probeEndReason(copyErr, invalid)
+		result.Reason = endReason()
 		return result, nil
 	}
 	stats := analyzer.Snapshot()

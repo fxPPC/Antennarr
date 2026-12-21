@@ -46,10 +46,10 @@ func TestSummaryFailureKeepsLiveStatusAndWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Collector{Store: store, Playback: func() stream.Status { return stream.Status{Viewers: 2} }, Live: func() []engine.Status { return nil }, Work: func() activity.Snapshot { return activity.Snapshot{} }, Checker: func() roster.CheckerState { return roster.CheckerState{} }}
+	c := Collector{Store: store, PlaybackMeter: engine.NewPlaybackMeter(), Playback: func() stream.Status { return stream.Status{Viewers: 2} }, Live: func() []engine.Status { return nil }, Work: func() activity.Snapshot { return activity.Snapshot{} }, Checker: func() roster.CheckerState { return roster.CheckerState{} }}
 	store.Close()
 	v, err := waitSnapshot(t, &c)
-	if err != nil || v.DatabaseError == "" || v.Playback.Viewers != 2 || v.Database.Channels == nil {
+	if err != nil || v.DatabaseError == "" || v.PlaybackTotals == nil || v.PlaybackTotals.Since == 0 || v.Playback.Viewers != 2 || v.Database.Channels == nil {
 		t.Fatal("failed summary blanked live status", v, err)
 	}
 }

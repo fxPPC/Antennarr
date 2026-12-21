@@ -72,6 +72,25 @@ type adtsFrames struct {
 
 var adtsRates = [...]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
 
+// The caller has already validated the PES timestamp header. A zero
+// packet length leaves the payload open until the next start.
+func audioPayload(pes []byte) (payload []byte, remaining int, ok bool) {
+	start := 9 + int(pes[8])
+	if start > len(pes) {
+		return nil, 0, false
+	}
+	length := int(pes[4])<<8 | int(pes[5])
+	if length == 0 {
+		return pes[start:], -1, true
+	}
+	remaining = length - (start - 6)
+	return pes[start:], remaining, remaining >= 0
+}
+
+func (f *adtsFrames) complete() bool {
+	return f.valid && f.used == 0 && f.skip == 0 && f.remaining <= 0 && f.ticks > 0
+}
+
 func (f *adtsFrames) push(b []byte) {
 	if !f.valid {
 		return
@@ -119,7 +138,7 @@ func (c *audioCadence) begin(stamp uint64, remaining int) string {
 	f := &c.frames
 	delta := clockDelta(stamp, c.lastPTS)
 	c.lastPTS = stamp
-	if !f.valid || f.used != 0 || f.skip != 0 || f.remaining > 0 || f.ticks == 0 || delta <= 0 || delta > 2*90000 {
+	if !f.complete() || delta <= 0 || delta > 2*90000 {
 		c.duration, c.elapsed, c.bad = 0, 0, 0
 	} else {
 		c.duration += f.ticks

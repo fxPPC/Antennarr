@@ -178,7 +178,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	probeHTTP := netguard.Client(30 * time.Second)
 	probeClient := backgroundClient(probeHTTP, transfer.Probe, true)
 	portalClient := backgroundClient(probeHTTP, transfer.Catalogue, true)
-	checkGateway, err := media.NewGateway(probeClient)
+	checkGateway, err := media.NewProbeGateway(probeClient)
 	if err != nil {
 		slog.Error("check gateway unavailable")
 		return false, errServerStopped
@@ -216,7 +216,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		guides.Preempt()
 		checks.Preempt()
 	}
-	eng := &engine.Engine{Activity: work, RaceSize: c.Settings.StartupRace, Buffer: time.Duration(c.Settings.BufferSeconds) * time.Second, StallTimeout: time.Duration(c.Settings.StallTimeoutMS) * time.Millisecond, Catalogue: checks, Budget: limits, Binary: binary, Preempt: preempt, Copy: func(ctx context.Context, u string, emit func([]byte)) error {
+	eng := &engine.Engine{Meter: engine.NewPlaybackMeter(), Activity: work, RaceSize: c.Settings.StartupRace, Buffer: time.Duration(c.Settings.BufferSeconds) * time.Second, StallTimeout: time.Duration(c.Settings.StallTimeoutMS) * time.Millisecond, Catalogue: checks, Budget: limits, Binary: binary, Preempt: preempt, Copy: func(ctx context.Context, u string, emit func([]byte)) error {
 		url, err := store.ResolvePortalStream(ctx, portalClient, u)
 		if err != nil {
 			return err
@@ -280,7 +280,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		state := checks.CheckerState().State
 		return m.Status().Viewers > 0, state == "checking" || state == "discovering"
 	})
-	statusCollector := &monitor.Collector{Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers, GuideBandwidth: guides.Bandwidth}
+	statusCollector := &monitor.Collector{PlaybackMeter: eng.Meter, Store: store, Playback: m.Status, Live: eng.Status, Work: work.Snapshot, Checker: checks.CheckerState, Transfers: transfers, GuideBandwidth: guides.Bandwidth}
 	s := tuner.Server{Guide: guides, Guard: guard, ChannelList: channelList, Admin: &admin.API{GuideAdmin: guides.Admin, GuidePreferencesChanged: guides.PreferencesChanged, PortalBudget: limits.Reserve, PortalWork: portalWork, TunerPorts: ports, PrimaryDeviceID: c.DeviceID, PrimaryListen: listeners.Primary, AdminListen: listeners.Admin, CompatListen: listeners.Compat, PortRange: listeners.Range, Desktop: desktop, WithIdle: m.WithIdle, SystemInfo: system.Snapshot, Monitor: statusCollector.Snapshot, StopStream: m.Stop, WithChecksPaused: checks.WithPaused, WithProtectedAccounts: limits.WithProtectedAccounts, ReadLogin: login.Current, ChangeLogin: login.Change, DataRoot: root, BaseURL: base, Idle: func() bool { return m.Status().Viewers == 0 }, Restart: func() {
 		restartRequested.Store(true)
 		stop()
@@ -449,7 +449,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		}
 		_ = srv.Shutdown(shutdown)
 	}()
-	slog.Info("tuner starting", "version", "v1.3.2", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
+	slog.Info("tuner starting", "version", "v1.3.3", "schema", catalog.SchemaVersion, "replenish_while_playing", c.Settings.ReplenishWhilePlaying, "stage", "ready", "maximum_viewers", c.Settings.MaxOutgoingStreams, "profiles", len(profiles))
 	if err = srv.Serve(primaryListener); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed")
 		return false, errServerStopped

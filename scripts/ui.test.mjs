@@ -228,3 +228,24 @@ test('setup retries a failed return to Status and leaves completed setup idle', 
   assert.equal(node('#setup-outcome').textContent,'');
   assert.equal(attempts,8);
 });
+
+import {verificationSummary} from '../internal/admin/ui/status.js';
+import {playbackSummary} from '../internal/admin/ui/overview.js';
+
+test('verification age distinguishes fresh, stale, and unknown roster places', () => {
+  const c = {verified:3, overdue_after_seconds:86400, overdue:1, oldest_verification_age_seconds:90000, unknown_verification:1};
+  assert.equal(verificationSummary({}), '');
+  assert.equal(verificationSummary({...c, verified:0}), '');
+  assert.equal(verificationSummary(c), 'Oldest verification 25 h ago · 1 roster place last verified at least 24 h ago · 1 with unknown verification time');
+  assert.equal(verificationSummary({...c, oldest_verification_age_seconds:null, unknown_verification:3}), '3 with unknown verification time');
+  assert.equal(verificationSummary({...c, oldest_verification_age_seconds:0, overdue:0, unknown_verification:0}), 'Oldest verification 0 s ago');
+});
+
+test('overview distinguishes channel starts and primary failures from all failed attempts', () => {
+  assert.equal(playbackSummary(), '');
+  assert.equal(playbackSummary({starts:0, source_failures:0}), '');
+  assert.equal(playbackSummary({starts:1, failovers:1, source_failures:3, primary_failures:1}),
+    'Since restart · 1 channel start · 1 source switch · 3 source failures (1 primary)');
+  assert.equal(playbackSummary({starts:0, failovers:0, source_failures:1, primary_failures:0}),
+    'Since restart · 0 channel starts · 0 source switches · 1 source failure (0 primary)');
+});

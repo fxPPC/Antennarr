@@ -1,3 +1,20 @@
+# v1.3.3
+
+- Antennarr remembers recent playback failures when choosing a replacement stream and prefers a backup on a different host when equally suitable sources are available.
+- H.264 source changes discard unfinished pictures and wait for a usable entry point. Overlapping AAC audio no longer moves the video clock backwards during a handoff.
+- Overview reports the age of roster checks and distinguishes primary, standby, and startup failures. Removing a source no longer erases its contribution to playback totals.
+- Background checks avoid unnecessary catalogue downloads and read less media during probes.
+- Sources hides guide bandwidth and the Programme guides row when XMLTV is off or no enabled tuner uses it.
+- Updated the Linux container base and cleared source colour primaries before resizing thumbnails. The [Linux runtime review](https://github.com/fxPPC/Antennarr/blob/v1.3.3/docs/security/1.3.3-runtime-review.md) covers the remaining package findings.
+
+Download the universal macOS or Windows installer, the standalone Linux archive for AMD64 or ARM64, or the Docker image for either Linux architecture. Standalone Linux installations require FFmpeg and FFprobe on your PATH.
+
+Back up your appdata and deployment settings before upgrading. Version 1.3.3 keeps database schema 12. [Installation and recovery](https://github.com/fxPPC/Antennarr/blob/v1.3.3/docs/INSTALL.md)
+
+```sh
+docker pull antennarr/antennarr:v1.3.3
+```
+
 # v1.3.2
 
 - Added the [Unraid Docker template](https://github.com/fxPPC/Antennarr/blob/main/templates/antennarr.xml) and [Community Apps repository profile](https://github.com/fxPPC/Antennarr/blob/main/ca_profile.xml). The template follows the stable Docker image.
