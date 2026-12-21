@@ -136,8 +136,11 @@ jobs:
           name: vulnerabilities-source-${{ matrix.runner }}
           path: /tmp/image-vulnerabilities.json
           if-no-files-found: error
-      - name: Reject fixable high and critical vulnerabilities
-        run: python3 scripts/check-image-vulnerabilities.py < /tmp/image-vulnerabilities.json
+      - name: Compare the entire scan with the maintenance release review
+        run: |
+          version=$(sed -n 's/^ARG VERSION=//p' Dockerfile)
+          test -n "$version"
+          python3 scripts/check-image-vulnerabilities.py --require-clean --release-version "$version" < /tmp/image-vulnerabilities.json
 
   test:
     name: Source and media tests

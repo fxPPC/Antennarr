@@ -1,4 +1,7 @@
 import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 import tempfile
@@ -107,6 +110,21 @@ class ReleasePolicyTests(unittest.TestCase):
         ]:
             with self.subTest(version=version, prior=prior), self.assertRaises(ValueError):
                 policy.plan(version, ref, line, prior, promote)
+
+    def test_maintenance_checkout_refuses_current_and_other_branches(self):
+        releases = json.dumps([[released("v1.2.3"), released("v1.3.3")]])
+        command = [sys.executable, str(Path(policy.__file__)), "v1.2.4"]
+        for branch in ("main", "stable", "release/1.1", "release/1.20"):
+            with self.subTest(branch=branch):
+                result = subprocess.run(command + ["refs/heads/" + branch], input=releases,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("only from release/1.2", result.stderr)
+        result = subprocess.run(command + ["refs/heads/release/1.2"], input=releases,
+                                capture_output=True, text=True, check=True)
+        plan = json.loads(result.stdout)
+        self.assertFalse(plan["promote_latest"])
+        self.assertEqual(plan["minor_tag"], "1.2")
 
     def test_release_notes_select_the_exact_version_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
