@@ -25,7 +25,7 @@ async function run(viewport) {
   const channels = ['BBC One','BBC Two'].map((name,i)=>({name,number:String(i+1),profile_id:'primary',id:'channel-'+i,enabled:true,aliases:[],region:'GB'}));
   const roster = {channels:channels.map((ch,i)=>({channel_id:ch.id,count:i?1:3,providers:2,policy:{target:4}}))};
   const transfers = {since:1700000000, total_body_bytes:1500, transport_decoded_bytes:100, body_bytes:{guide:100, catalogue_access:200, media_probe:300, live_candidate:100, live_primary:500, live_standby:300, other:0}};
-  const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{},queue:{},progress:{}}};
+  const monitor = {upstream_transfers:transfers,playback:{viewers:0,outgoing_streams:[]},live:[],work:{},checker:{},database:{channels:{},coverage:{verified:4,target:8,overdue:1,overdue_after_seconds:86400,oldest_verification_age_seconds:90000,unknown_verification:1},queue:{},progress:{}}};
   const summary = {state:'conflict',origins:2,until:1700007200,first_gap:1700007200,coverage_seconds:7200,busy_source:true,...programmes};
   let pin = '',externalURL = '',receivedImport = null;
   let setup = {state:'active',step:'plex',profile_id:'primary',has_sources:true};
@@ -180,6 +180,8 @@ async function run(viewport) {
   else await dismiss.click();
   await completion.waitFor({state:'hidden'});
   assert.equal(await page.locator('#status-heading').evaluate(e=>document.activeElement===e),true);
+  await page.getByText('Queue and check progress',{exact:true}).click();
+  await page.locator('#recruitment').getByText('Oldest verification 25 h ago · 1 roster place last verified at least 24 h ago · 1 with unknown verification time',{exact:true}).waitFor();
   const upstream = page.locator('#upstream-info');
   await upstream.locator('summary').click();
   await upstream.getByText(/1.5 kB read from provider responses/).waitFor();

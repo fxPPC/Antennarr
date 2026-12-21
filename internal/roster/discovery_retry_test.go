@@ -50,7 +50,7 @@ func TestBrokenCatalogueCountsTwiceDespiteSuccessfulLogins(t *testing.T) {
 	settings := config.Settings{}
 	settings.Defaults()
 	for i := 1; i <= 2; i++ {
-		s.discover(context.Background(), settings, false)
+		s.discover(context.Background(), settings, routineDiscovery)
 		s.pruneFailedAccounts()
 		var n int
 		s.Store.DB.QueryRow("SELECT count(*) FROM accounts WHERE id=?", id).Scan(&n)
@@ -81,7 +81,7 @@ func TestProviderPacingAndCancellationAreNotAccountFailures(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			s.discover(ctx, settings, false)
+			s.discover(ctx, settings, routineDiscovery)
 			var n int
 			s.Store.DB.QueryRow("SELECT failures FROM accounts WHERE kind='xtream'").Scan(&n)
 			want := 0
@@ -134,7 +134,7 @@ func TestBusyAccountCanRecoverWithoutRefetchingSavedCatalogue(t *testing.T) {
 	s.Client = &http.Client{Transport: tr}
 	settings := config.Settings{}
 	settings.Defaults()
-	if !s.discover(context.Background(), settings, false) {
+	if !s.discover(context.Background(), settings, routineDiscovery) {
 		t.Fatal("retry not attempted")
 	}
 	var failures int
@@ -160,7 +160,7 @@ func TestAccessAndCatalogueTimeoutsReachStatus(t *testing.T) {
 			})}
 			v := config.Settings{}
 			v.Defaults()
-			s.discover(context.Background(), v, false)
+			s.discover(context.Background(), v, routineDiscovery)
 			recent := s.Activity.Snapshot().Recent
 			if len(recent) != 1 || recent[0].Outcome != "timeout" || recent[0].AccountID == 0 {
 				t.Fatal(recent)
@@ -217,7 +217,7 @@ func TestFullAccountDefaultPreservesAccountAndFailureStreak(t *testing.T) {
 	s.Client = &http.Client{Transport: tr}
 	v := config.Settings{}
 	v.Defaults()
-	s.discover(context.Background(), v, false)
+	s.discover(context.Background(), v, routineDiscovery)
 	var failures int
 	s.Store.DB.QueryRow("SELECT failures FROM accounts WHERE id=?", id).Scan(&failures)
 	if failures != 0 || tr.lists != 0 {

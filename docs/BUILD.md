@@ -1,22 +1,22 @@
 # Build Antennarr
 
-Build v1.2.3 from the same tag on every machine. Keep output outside the checkout so Docker doesn’t include it in the build.
+To reproduce stable v1.2.4, start from its tag on every machine and follow the [build guide from that tag](https://github.com/fxPPC/Antennarr/blob/v1.2.4/docs/BUILD.md) for the matching tools and checksums. The tool versions listed on this page apply to the 1.2.4 release. Keep output outside the checkout so Docker doesn’t include it in the build.
 
 ```sh
-git clone --branch v1.2.3 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.2.4 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
 out=$(mktemp -d)
 ```
 
-Use Go 1.27.4 and Python 3.9 or later. Go checks modules against `go.sum`. The desktop build checks the SHA-256 of FFmpeg 9.1 and the Windows cross-compiler. To supply FFmpeg yourself, set `FFMPEG_SOURCE_ARCHIVE` to the absolute path of `ffmpeg-9.1.tar.xz`. The same check applies.
+Use Go 1.27.5 and Python 3.9 or later. Go checks modules against `go.sum`. The desktop build checks the SHA-256 of FFmpeg 9.1 and the Windows cross-compiler. To supply FFmpeg yourself, set `FFMPEG_SOURCE_ARCHIVE` to the absolute path of `ffmpeg-9.1.tar.xz`. The same check applies.
 
 ## Linux Docker image
 
-The Dockerfile pins the Go builder and Wolfi base by digest. The build applies the pinned Wolfi updates to each verified runtime layer, including FFmpeg 9.1-r1, its seven media libraries, and the glibc iconv modules. Archive `wolfi-runtime-linux-amd64.tar.gz` and `wolfi-runtime-linux-arm64.tar.gz` with the release source. [Runtime digests](../packaging/runtime/lock.json)
+The Dockerfile pins the Go builder and Wolfi base by digest. It installs the complete locked runtime inventory from Wolfi's signed package index and verifies the package checksums and installed versions. [Runtime package lock](../packaging/runtime/updates.lock)
 
-`docker build -t antennarr:local .` fetches the runtime layer. To cache it first, run `go run ./packaging/runtime -arch amd64 -out packaging/runtime/wolfi-runtime-linux-amd64.tar.gz`. Use `arm64` in both places on ARM64. The build verifies pinned updates against Wolfi’s signed package index. For an archived build, extract the release’s `wolfi-updates-linux-<arch>.tar.gz` under `packaging/runtime/`. You’ll also need the pinned base images and Go modules. [Pinned updates](../packaging/runtime/updates.lock)
+Run `docker build -t antennarr:local .` to build with the pinned packages. To reuse the release's package cache, extract `wolfi-updates-linux-<arch>.tar.gz` under `packaging/runtime/`. The build also needs the pinned base images and Go modules.
 
 Run the release checks on a disposable Linux runner for each architecture. CI uses Ubuntu 24.04, Docker Buildx, Skopeo, and FFmpeg.
 
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.2.3 has the Docker tags `v1.2.3`, `1.2`, and `latest`. The `testing` tag follows published previews. [Release procedure](RELEASING.md)
+The workflow scans each tested image and publishes both architectures together under `v1.2.4` and `1.2`. The `latest` tag stays on 1.3. [Release procedure](RELEASING.md)
 
 ## Universal macOS disk image
 
@@ -60,7 +60,7 @@ The test mounts the image, copies the app, ejects the image, and runs the instal
 
 ## Windows installer for x64 and ARM64
 
-Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261117 and verifies its SHA-256.
+Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261202 and verifies its SHA-256.
 
 ```sh
 for target in windows-amd64 windows-arm64; do

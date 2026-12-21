@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -308,6 +307,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	// A feed gets one attempt per acquisition pass. Exhaust the alternatives
 	// before cycling the pool again; this is not a timed source cooldown.
 	failedPass := map[int64]int64{}
+	retries := retryHistory{}
 	var primary, ghost *feed
 	hadPrimary := false
 	var mux Output
@@ -473,18 +473,23 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				lastRecruit = time.Time{}
 			}
 			recordEvent("source_failure", channel, f.candidate.StreamID, f.role+": "+reason)
-			failedPass[f.candidate.StreamID] = time.Now().Unix()
+			now := time.Now()
+			failedPass[f.candidate.StreamID] = now.Unix()
+			retries.failed(f.candidate.StreamID, now)
 			record(f.candidate.StreamID, catalog.Result{Success: false, Reason: reason, Stalls: stalls, PlaybackSeconds: time.Since(f.lastRecorded).Seconds()})
 		}
 	}
 	var clock media.SpliceClock
 	var timeline media.MuxTimeline
-	var leading media.RecoveryPictures
+	var pictures h264Boundary
 	var preferIDRUntil time.Time
 	switchPending := false
 	var switchReason string
 	sendOutput := func(f *feed, b []byte) bool {
-		b = clock.Rewrite(leading.Filter(b))
+		if f.info.Codec == "h264" {
+			b = pictures.push(b)
+		}
+		b = clock.Rewrite(b)
 		if len(b) == 0 {
 			return true
 		}
@@ -542,9 +547,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		} else if switchPending {
 			clock.Switch()
 		}
-		leading = media.RecoveryPictures{}
+		pictures = h264Boundary{needAccess: switchPending && f.info.Codec == "h264"}
 		if _, kind := f.h264Point(); f.info.Codec == "h264" && kind == avc.Recovery {
-			leading.Start()
+			pictures.leading.Start()
 		}
 		for _, b := range f.replay() {
 			if !sendOutput(f, b) {
@@ -629,12 +634,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			diversity = policy.PreferDiversity(channel)
 		}
 		pool = catalog.OrderCandidates(pool, false, diversity)
-		if primary != nil && diversity {
-			same := catalog.ProviderKey(primary.candidate.Provider)
-			sort.SliceStable(pool, func(i, j int) bool {
-				return catalog.ProviderKey(pool[i].Provider) != same && catalog.ProviderKey(pool[j].Provider) == same
-			})
-		}
+		levels := retries.order(pool, primary, diversity, time.Now())
 		allowUHD := uhdAllowed()
 		preferredUHD := allowUHD
 		if primary != nil {
@@ -643,12 +643,18 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		targetHeight := preferredHeight()
 		used := map[int64]bool{}
 		starting := false
+		best := maxRetryLevel
 		pendingPreferred := false
 		pendingHeight := false
 		for _, f := range feeds {
 			used[f.candidate.AccountID] = true
 			if !f.ready {
 				starting = true
+				// Protect a better standby attempt while it decodes. With no
+				// primary, let retries join a slow race at the next check.
+				if primary != nil {
+					best = min(best, levels[f.candidate.StreamID])
+				}
 			}
 			if f != primary && f != ghost && f.candidate.UHD == preferredUHD {
 				pendingPreferred = true
@@ -674,19 +680,19 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				fallback = append(fallback, c)
 			}
 		}
-		if len(preferred)+len(fallback) == 0 && !pendingPreferred && len(failedPass) > 0 {
-			clear(failedPass) // Next channel-wide retry starts a fresh pass.
-		}
+		// Race the best available group together. Only a successful launch
+		// narrows the group, so a busy account cannot block a last resort.
 		launched := 0
 		launchTier := func(tier []catalog.Candidate) {
 			for _, c := range tier {
-				if len(feeds) >= race {
+				if len(feeds) >= race || levels[c.StreamID] > best {
 					break
 				}
 				if used[c.AccountID] {
 					continue
 				}
 				if launch(c) {
+					best = levels[c.StreamID]
 					launched++
 					used[c.AccountID] = true
 				}
@@ -709,6 +715,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			recruitDelay = 500 * time.Millisecond
 			poolWaiting = false
 		} else {
+			// Untried streams may all be at capacity. Start a new pass on
+			// the next retry without losing the session's failure ranking.
+			clear(failedPass)
 			recruitDelay = min(10*time.Second, recruitDelay*2)
 			if !poolWaiting && ghost == nil {
 				recordEvent("source_pool", channel, 0, "No additional eligible source slots; retrying automatically")
@@ -907,6 +916,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 					if mux.Stopped() {
 						outputFailed("Output process stopped")
+					} else if pictures.needAccess {
+						if pictures.expired(now) {
+							failSource(primary, now, "no complete H.264 entry picture")
+							continue
+						}
 					} else if now.Sub(at) > 5*time.Second {
 						outputFailed("Output stopped delivering media")
 					}

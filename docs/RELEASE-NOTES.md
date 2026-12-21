@@ -1,3 +1,16 @@
+# v1.2.4
+
+This is the final maintenance release for 1.2. For new installations, use [Antennarr 1.3](https://github.com/fxPPC/Antennarr/releases/latest).
+
+- During H.264 source changes, Antennarr drops unfinished pictures and waits for a clean starting point. AAC overlap and timestamp wraparound no longer make video run backwards.
+- Playback retries avoid recently failed feeds and prefer a backup on another host when equally suitable sources are available.
+- Status reports how long ago the roster was checked. Background checks avoid unnecessary catalogue downloads and read less media during probes.
+- The Linux images use the same locked runtime packages as v1.3.3. [Runtime review](https://github.com/fxPPC/Antennarr/blob/v1.2.4/docs/security/1.2.4-runtime-review.md)
+
+Back up your installation first. This release keeps schema 11. To return from 1.3, restore a backup made on 1.2. [Upgrade and rollback](https://github.com/fxPPC/Antennarr/blob/v1.2.4/docs/INSTALL.md#upgrade)
+
+Use Docker tag `1.2` or `v1.2.4`, the universal macOS or Windows installer, or the Linux AMD64 or ARM64 archive. Standalone Linux installations need FFmpeg and FFprobe on your PATH.
+
 # v1.2.3
 
 Full backups now stop with an error if they would exceed the 10,000-file restore limit. Restore preserves files named like `antennarr.db-wal` or `antennarr.db-shm` outside the catalogue directory.

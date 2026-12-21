@@ -6,8 +6,12 @@ import (
 	"time"
 )
 
-// MonitorSummary is a read-only database snapshot. Counts refer to saved
-// verification, not a promise that an idle upstream is currently working.
+// Continuous passes own scheduling. This age threshold is only a reporting
+// convention. The legacy roster.due column mirrors the verification time.
+const overdueAfterSeconds int64 = 24 * 60 * 60
+
+// Coverage counts roster places on enabled channels, including a place for
+// each channel sharing the same stream. Ages are relative to Collected.
 type CoverageSnapshot struct {
 	Vacancies int `json:"vacancies"`
 	Total     int `json:"total"`
@@ -18,6 +22,11 @@ type CoverageSnapshot struct {
 	Verified  int `json:"verified"`
 	Target    int `json:"target"`
 	Overdue   int `json:"overdue"`
+
+	OverdueAfterSeconds int64  `json:"overdue_after_seconds"`
+	UnknownVerification int    `json:"unknown_verification"`
+	OldestAgeSeconds    *int64 `json:"oldest_verification_age_seconds"`
+	NewestAgeSeconds    *int64 `json:"newest_verification_age_seconds"`
 }
 type QueueSnapshot struct {
 	Access            int   `json:"access"`
@@ -72,14 +81,21 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 	if p := s.rosterPolicy.Load(); p != nil {
 		target = p.Target
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT c.id,c.name,coalesce(nullif(p.target,0),?),count(r.stream_id),0 FROM active_channels c LEFT JOIN channel_policies p ON p.channel_id=c.id LEFT JOIN roster r ON r.channel_id=c.id WHERE c.enabled=1 GROUP BY c.id`, target)
+	out.Coverage.OverdueAfterSeconds = overdueAfterSeconds
+	rows, e := tx.QueryContext(ctx, `WITH ages AS (
+ SELECT channel_id,stream_id,CASE WHEN verified BETWEEN 1 AND ? THEN ?-verified END AS age FROM roster
+) SELECT c.id,c.name,coalesce(nullif(p.target,0),?),count(r.stream_id),count(r.age),
+ count(*) FILTER (WHERE r.age>=?),max(r.age),min(r.age)
+ FROM active_channels c LEFT JOIN channel_policies p ON p.channel_id=c.id
+ LEFT JOIN ages r ON r.channel_id=c.id WHERE c.enabled=1 GROUP BY c.id`, now, now, target, overdueAfterSeconds)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
-		var t, n, d int
+		var t, n, known, d int
+		var oldest, newest sql.NullInt64
 		var id, name string
-		if e = rows.Scan(&id, &name, &t, &n, &d); e != nil {
+		if e = rows.Scan(&id, &name, &t, &n, &known, &d, &oldest, &newest); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -89,6 +105,13 @@ func (s *Store) MonitorSummary(ctx context.Context, now int64) (MonitorSummary, 
 		out.Coverage.Verified += n
 		out.Coverage.Vacancies += max(0, t-n)
 		out.Coverage.Overdue += d
+		out.Coverage.UnknownVerification += n - known
+		if oldest.Valid && (out.Coverage.OldestAgeSeconds == nil || oldest.Int64 > *out.Coverage.OldestAgeSeconds) {
+			out.Coverage.OldestAgeSeconds = &oldest.Int64
+		}
+		if newest.Valid && (out.Coverage.NewestAgeSeconds == nil || newest.Int64 < *out.Coverage.NewestAgeSeconds) {
+			out.Coverage.NewestAgeSeconds = &newest.Int64
+		}
 		switch n {
 		case 0:
 			out.Coverage.Empty++
