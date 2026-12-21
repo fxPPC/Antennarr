@@ -14,9 +14,9 @@ Future alpha milestones are planned for GitHub only. For a source preview, merge
 
 The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.3`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
 
-## 1.2 maintenance backports
+## Final 1.2 backport
 
-Use v1.2.3 or the latest 1.2 release as the starting point for a dedicated maintenance branch when a backport is ready. Review and test the bug fixes against 1.2. Configure the release policy and protected environment to allow that branch before dispatching. Publish the patch and move the Docker `1.2` alias to it. GitHub Latest and Docker `latest` continue to track 1.3.
+The final 1.2 backport, [v1.2.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.4), shipped from the protected `release/1.2` branch. Docker `1.2` points to that release. GitHub Latest and Docker `latest` continue to track 1.3.
 
 ## Required approval
 
