@@ -472,9 +472,43 @@ async function run(viewport) {
   assert.match(await bandwidth.locator('tbody tr').last().textContent(),/Station lookup.*1.5 MB/);
   assert.equal(await bandwidth.locator('.table-wrap').evaluate(n => n.scrollWidth <= n.clientWidth),true);
   if (imageDir) await upstream.screenshot({path:join(imageDir,'guide-bandwidth-'+viewport.width+'.png')});
+
+  // Historical usage remains in the monitor even when XMLTV is switched off.
+  const guideRow = upstream.getByText('Programme guides',{exact:true});
+  const maintain = page.getByRole('checkbox',{name:'Maintain XMLTV guides'});
+  await checkGuides(true);
+  await maintain.uncheck();
+  await page.getByText('XMLTV guides are off for all tuners.').waitFor();
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
+  await upstream.getByText(/360 MB read from provider responses/).waitFor();
+  await bandwidth.waitFor({state:'hidden'});
+  assert.equal(await guideRow.count(),0);
+  assert.equal(await upstream.locator('dt').count(),6);
+  assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
+  await checkGuides(false);
+  await maintain.check();
+  await page.getByText('XMLTV follows each tuner’s guide setting.').waitFor();
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
+  await bandwidth.getByText('360 MB of 500 MB used').waitFor();
+  assert.equal(await guideRow.locator('+ dd').textContent(),'360 MB');
+
+  // A disabled tuner cannot keep the meter visible. One active tuner can.
+  v13 = true;
+  profile.guides_disabled = second.guides_disabled = true;
+  transfers.body_bytes.guide = 0;
+  transfers.total_body_bytes = 1400;
   Object.assign(monitor.guide_bandwidth,{used_bytes:0, remaining_bytes:500000000, top_feeds:[]});
   await refreshSources();
+  await upstream.getByText(/1.4 kB read from provider responses/).waitFor();
+  assert.equal(await bandwidth.isVisible(),false);
+  assert.equal(await guideRow.count(),0);
+  if (imageDir) await upstream.screenshot({path:join(imageDir,'guides-off-'+viewport.width+'.png')});
+  second.guides_disabled = false;
+  await refreshSources();
   await bandwidth.getByText('No guide downloads in the last hour.').waitFor();
+  assert.equal(await guideRow.locator('+ dd').textContent(),'0 B');
+  profile.guides_disabled = false;
+  v13 = false;
   assert.equal(await bandwidth.locator('table').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Overview',exact:true}).click();
@@ -482,7 +516,9 @@ async function run(viewport) {
   v13 = true;
   monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
   monitor.playback.viewers = 2;
-  Object.assign(monitor.database,{collected:1700000000,coverage:{total:33,verified:11,target:138},eligible_discovery:12,
+  monitor.playback_totals = {since:1699990000,starts:8,failovers:2,source_failures:5,primary_failures:2,standby_failures:1,candidate_failures:2};
+  Object.assign(monitor.database,{collected:1700000000,coverage:{total:33,verified:11,target:138,
+      oldest_verification_age_seconds:97200,newest_verification_age_seconds:20,overdue:1,overdue_after_seconds:86400,unknown_verification:0},eligible_discovery:12,
     queue:{access:0,discovery:12,available:0,resting:0,capacity_wait:0},
     progress:{last_check:1699999980,last_success:1699999980,last_discovery:1699999900,last_access:1699999890}});
   monitor.live = [{channel_id:'channel-0',primary:12,ghost:9,standby:'receiving'},{channel_id:'new-york',primary:12}];
@@ -496,6 +532,12 @@ async function run(viewport) {
   assert.equal(await page.locator('#overview-diagnostics, #live-streams, #status-hero, #status-collected').count(),0);
   assert.equal(await page.getByText('Playback and background diagnostics',{exact:true}).count(),0);
   assert.equal(await page.locator('#overview-accounts tbody tr').count(),3);
+  await Overview.locator('#overview-accounts').getByText('Since restart · 8 channel starts · 2 source switches · 5 source failures (2 primary)').waitFor();
+  const progress = Overview.getByText('Queue and check progress', {exact:true});
+  await progress.press('Enter');
+  await Overview.locator('#recruitment').getByText('Oldest verification 27 h ago · 1 roster place last verified at least 24 h ago').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  await progress.press('Space');
   await Overview.locator('#current-work').getByText('Finding a backup for New York One').waitFor();
   await Overview.locator('#needs-attention').getByText('1 active channel without a confirmed receiving backup.').waitFor();
   await Overview.getByRole('button',{name:'Stop playback'}).click();
@@ -705,7 +747,17 @@ async function runReal(admin) {
   page.on('response',r=>{if(r.url().startsWith(admin+'/api/') && r.status()>=400) errors.push(r.status()+' '+new URL(r.url()).pathname);});
   page.setDefaultTimeout(12000);
   try {
+    // The first response can precede the catalogue snapshot. Observe the
+    // regular Overview poll so this test issues no extra admin requests.
+    const initialMonitor = page.waitForResponse(async r =>
+      r.url() === admin+'/api/monitor' && r.ok() && (await r.json()).database.collected > 0);
     await page.goto(admin+'/admin#status');
+    const snapshot = await (await initialMonitor).json();
+    assert.ok(snapshot.playback_totals.since > 0 && snapshot.playback_totals.since <= snapshot.collected);
+    assert.equal(snapshot.playback_totals.starts, 0);
+    assert.equal(snapshot.database.coverage.overdue_after_seconds, 86400);
+    assert.equal(snapshot.database.coverage.oldest_verification_age_seconds, null);
+    assert.equal(snapshot.database.coverage.newest_verification_age_seconds, null);
     const wizard=page.locator('#setup-guide');
     await wizard.locator('#setup-tuner').selectOption('preset:uk-london');
     assert.equal(await wizard.locator('#setup-next').isDisabled(),true,'A fresh tuner needs an explicit guide choice');

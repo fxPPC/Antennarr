@@ -32,7 +32,7 @@ func mediaProbeFixture(t *testing.T, change func([]byte)) (*Gateway, string) {
 	client := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(sample)), Header: http.Header{"Content-Type": []string{"video/mp2t"}}, Request: r}, nil
 	})}
-	g, e := NewGateway(client)
+	g, e := NewProbeGateway(client)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -71,10 +71,15 @@ func TestRealMediaProbeRejectsCompressedAudioClock(t *testing.T) {
 			}
 		}
 	})
-	for _, duration := range []time.Duration{time.Second, 2 * time.Second, 3 * time.Second} {
+	for _, duration := range []time.Duration{time.Second, 2 * time.Second, 3 * time.Second, 10 * time.Second} {
 		t.Run(duration.String(), func(t *testing.T) {
 			t.Parallel()
 			result := g.Probe(context.Background(), binary, "https://authorised-fixture.example/test.ts", duration)
+			// The fixture ends before ten seconds. Once the sustained fault
+			// is known, closing the source should not wait out that sample.
+			if duration == 10*time.Second && result.DurationMS >= duration.Milliseconds() {
+				t.Fatalf("waited for a full sample after clock failure: %+v", result)
+			}
 			if kind, _ := result.FailureDetail(); result.Success || result.Reason != ClockAudioCadence || kind != "clock_drift" {
 				t.Fatalf("source with overlapping AAC timestamps qualified: %+v (kind %s)", result, kind)
 			}
@@ -139,7 +144,7 @@ func TestMediaProbeWaitsForDelayedAudio(t *testing.T) {
 	client := &http.Client{Transport: rt(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(delayed)), Header: http.Header{"Content-Type": []string{"video/mp2t"}}, Request: r}, nil
 	})}
-	g, err := NewGateway(client)
+	g, err := NewProbeGateway(client)
 	if err != nil {
 		t.Fatal(err)
 	}

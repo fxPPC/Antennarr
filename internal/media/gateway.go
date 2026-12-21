@@ -28,6 +28,7 @@ type Gateway struct {
 	server   *http.Server
 	base     string
 	slots    chan struct{}
+	probe    bool
 }
 type origin struct {
 	ctx       context.Context
@@ -41,6 +42,17 @@ type origin struct {
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 
 func NewGateway(client *http.Client) (*Gateway, error) {
+	return newGateway(client, false)
+}
+
+// NewProbeGateway applies backpressure to the background FFmpeg reader only.
+// On fast responses a large loopback send buffer can otherwise hold several
+// seconds of media that the probe discards when the sample timer expires.
+func NewProbeGateway(client *http.Client) (*Gateway, error) {
+	return newGateway(client, true)
+}
+
+func newGateway(client *http.Client, probe bool) (*Gateway, error) {
 	if client == nil {
 		client = netguard.Client(0)
 	}
@@ -48,8 +60,18 @@ func NewGateway(client *http.Client) (*Gateway, error) {
 	if e != nil {
 		return nil, e
 	}
-	g := &Gateway{sessions: map[string]*origin{}, client: client, base: "http://" + ln.Addr().String(), slots: make(chan struct{}, 256)}
+	g := &Gateway{sessions: map[string]*origin{}, client: client, base: "http://" + ln.Addr().String(), slots: make(chan struct{}, 256), probe: probe}
 	g.server = &http.Server{Handler: g, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	if probe {
+		g.server.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+			// Buffer tuning is best effort. Never refuse a source if the OS
+			// declines the hint, or change the upstream socket or timeouts.
+			if tcp, ok := conn.(*net.TCPConn); ok {
+				_ = tcp.SetWriteBuffer(64 << 10)
+			}
+			return ctx
+		}
+	}
 	go g.server.Serve(ln)
 	return g, nil
 }
