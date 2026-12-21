@@ -71,6 +71,8 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 
 The same endpoint reports `guide_bandwidth` for the rolling hour. Its `used_bytes` includes downloads in progress. The display shows this alongside `limit_bytes`, `remaining_bytes`, and the amount reserved for individual lookups (`station_reserve_bytes`). The reserve is part of the limit. The `top_feeds` array lists up to five feeds by `received_bytes`, using the same opaque `feed_id` and `kind` as the guide transfer logs. An idle hour returns an empty array.
 
+When XMLTV is off or no enabled tuner maintains guides, [Sources hides the guide figures](UI-1.3.md). The monitor still reports `guide_bandwidth` and `body_bytes.guide`, and `total_body_bytes` still includes earlier guide traffic.
+
 ### Operation payloads
 
 Send JSON with `Content-Type: application/json`, Basic authentication, and `X-Antennarr-Request: 1`.

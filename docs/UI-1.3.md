@@ -22,6 +22,8 @@
 
 The setup wizard, tuner URLs, account IDs and channel IDs continue to use the same underlying application state. The new appearance selection is local to the browser.
 
+Under **Sources → Accounts → Upstream data received**, the hourly meter, feed details, and **Programme guides** row appear only when at least one enabled tuner maintains guides. [With guides off](images/guides-off.png), the provider total still includes any guide downloads since the last restart.
+
 On the first screen, [choose a tuner and decide whether to maintain XMLTV guides](images/setup-xmltv.png). Choose **No, save data** if you rely on Plex’s own guide. Choose **Yes, keep listings up to date** if any player needs Antennarr’s listings. Regular guide downloads can use a lot of data.
 
 **Next** saves the choice for all tuners before you add sources. **Back** shows the saved choice. **Skip for now** leaves the current guide setting unchanged. You can change it later under **Settings → Guides**.

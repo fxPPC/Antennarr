@@ -472,9 +472,43 @@ async function run(viewport) {
   assert.match(await bandwidth.locator('tbody tr').last().textContent(),/Station lookup.*1.5 MB/);
   assert.equal(await bandwidth.locator('.table-wrap').evaluate(n => n.scrollWidth <= n.clientWidth),true);
   if (imageDir) await upstream.screenshot({path:join(imageDir,'guide-bandwidth-'+viewport.width+'.png')});
+
+  // Historical usage remains in the monitor even when XMLTV is switched off.
+  const guideRow = upstream.getByText('Programme guides',{exact:true});
+  const maintain = page.getByRole('checkbox',{name:'Maintain XMLTV guides'});
+  await checkGuides(true);
+  await maintain.uncheck();
+  await page.getByText('XMLTV guides are off for all tuners.').waitFor();
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
+  await upstream.getByText(/360 MB read from provider responses/).waitFor();
+  await bandwidth.waitFor({state:'hidden'});
+  assert.equal(await guideRow.count(),0);
+  assert.equal(await upstream.locator('dt').count(),6);
+  assert.equal(await upstream.getByText('Live primaries',{exact:true}).locator('+ dd').textContent(),'500 B');
+  await checkGuides(false);
+  await maintain.check();
+  await page.getByText('XMLTV follows each tuner’s guide setting.').waitFor();
+  await page.getByRole('link',{name:'Sources',exact:true}).click();
+  await bandwidth.getByText('360 MB of 500 MB used').waitFor();
+  assert.equal(await guideRow.locator('+ dd').textContent(),'360 MB');
+
+  // A disabled tuner cannot keep the meter visible. One active tuner can.
+  v13 = true;
+  profile.guides_disabled = second.guides_disabled = true;
+  transfers.body_bytes.guide = 0;
+  transfers.total_body_bytes = 1400;
   Object.assign(monitor.guide_bandwidth,{used_bytes:0, remaining_bytes:500000000, top_feeds:[]});
   await refreshSources();
+  await upstream.getByText(/1.4 kB read from provider responses/).waitFor();
+  assert.equal(await bandwidth.isVisible(),false);
+  assert.equal(await guideRow.count(),0);
+  if (imageDir) await upstream.screenshot({path:join(imageDir,'guides-off-'+viewport.width+'.png')});
+  second.guides_disabled = false;
+  await refreshSources();
   await bandwidth.getByText('No guide downloads in the last hour.').waitFor();
+  assert.equal(await guideRow.locator('+ dd').textContent(),'0 B');
+  profile.guides_disabled = false;
+  v13 = false;
   assert.equal(await bandwidth.locator('table').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Overview',exact:true}).click();
