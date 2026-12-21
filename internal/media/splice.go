@@ -2,7 +2,10 @@ package media
 
 import "bytes"
 
-const clockMask = 1<<33 - 1
+const (
+	clockMask       = 1<<33 - 1
+	clockResetTicks = 90000 / 2 // matches the mux's 0.5 s discontinuity threshold
+)
 
 // clockDelta compares 90 kHz MPEG timestamps across their 33-bit wrap.
 func clockDelta(a, b uint64) int64 {
@@ -12,18 +15,69 @@ func clockDelta(a, b uint64) int64 {
 // SpliceClock joins successive normalised feeds sent to the same output mux.
 // At a replacement keyframe, place the new pictures after the last outgoing
 // picture in presentation order, even if the decoder has it queued.
-// A single offset preserves frame reordering and the relative A/V clock.
+// A common offset preserves frame reordering and the relative A/V clock.
+// Overlapping AAC samples receive a separate correction before demuxing.
 // Callers serialise access in the channel controller.
 type SpliceClock struct {
 	haveVideo, switching bool
 	maxPTS, lastDTS      uint64
 	frameTicks           int64
 	offset               uint64
+	audio                spliceAudio
 }
 
 func (c *SpliceClock) Switch() {
 	c.switching = c.haveVideo
 	c.offset = 0
+	// Carry only complete audio across a switch. A replacement cannot
+	// extend a previous PES, even if its length was unspecified.
+	if c.audio.frames.complete() {
+		c.audio.frames.remaining = 0
+	} else {
+		c.audio = spliceAudio{}
+	}
+}
+
+// FFmpeg can apply an audio discontinuity to both tracks between a reference
+// picture and its B pictures. Correct overlapping ADTS timestamps before
+// that happens. The output AAC filter runs too late to protect the video.
+type spliceAudio struct {
+	frames        adtsFrames
+	input, output uint64
+}
+
+func (a *spliceAudio) overlap(p []byte, start int, offset uint64) uint64 {
+	if start == 0 {
+		if p[1]&0x40 != 0 {
+			a.frames = adtsFrames{} // a new PES without a usable timestamp
+		} else if p[3]&0x10 != 0 {
+			pos := 4
+			if p[3]&0x20 != 0 {
+				pos += 1 + int(p[4])
+			}
+			if pos <= len(p) {
+				a.frames.push(p[pos:])
+			}
+		}
+		return 0
+	}
+	pes := p[start:]
+	payload, remaining, ok := audioPayload(pes)
+	prev := a.frames
+	a.frames = adtsFrames{valid: ok, remaining: remaining}
+	a.frames.push(payload)
+	stamp := (pts(pes[9:]) + offset) & clockMask
+	var advance uint64
+	if prev.complete() && a.frames.valid && a.frames.ticks > 0 {
+		// Compare raw clocks for large resets, so repeated small overlaps
+		// cannot be mistaken for a new time origin. Preserve forward gaps.
+		ticks := uint64(prev.ticks)
+		if jump := clockDelta(stamp, a.input+ticks); jump >= -clockResetTicks && jump <= clockResetTicks {
+			advance = uint64(max(0, clockDelta(a.output+ticks, stamp)))
+		}
+	}
+	a.input, a.output = stamp, (stamp+advance)&clockMask
+	return advance
 }
 
 func (c *SpliceClock) video(pts, dts uint64) {
@@ -37,7 +91,7 @@ func (c *SpliceClock) video(pts, dts uint64) {
 	}
 	pts, dts = (pts+c.offset)&clockMask, (dts+c.offset)&clockMask
 	delta := clockDelta(dts, c.lastDTS)
-	if !c.haveVideo || delta < -45000 || delta > 45000 {
+	if !c.haveVideo || delta < -clockResetTicks || delta > clockResetTicks {
 		// FFmpeg corrects independent in-feed clock discontinuities over 0.5 s.
 		c.maxPTS, c.frameTicks = pts, 0
 	} else {
@@ -79,7 +133,11 @@ func (c *SpliceClock) Rewrite(data []byte) []byte {
 			}
 			c.video(v, d)
 		}
-		if c.offset == 0 || (!hasPTS && !pcr) {
+		offset := c.offset
+		if pid == 257 {
+			offset += c.audio.overlap(p, start, c.offset)
+		}
+		if offset == 0 || (!hasPTS && !pcr) {
 			continue
 		}
 		if !copied {
@@ -88,9 +146,9 @@ func (c *SpliceClock) Rewrite(data []byte) []byte {
 		}
 		p = out[i : i+188]
 		if hasPTS {
-			shiftPES(p[start+9:], c.offset)
+			shiftPES(p[start+9:], offset)
 			if hasDTS {
-				shiftPES(p[start+14:], c.offset)
+				shiftPES(p[start+14:], offset)
 			}
 		}
 		if pcr {

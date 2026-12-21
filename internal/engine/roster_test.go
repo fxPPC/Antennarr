@@ -86,7 +86,7 @@ func TestStartupAndUnusedRacerCancellationRetainEntireRoster(t *testing.T) {
 		store.Record(v.StreamID, catalog.Result{Success: true})
 	}
 	var opened, closed atomic.Int32
-	e := &Engine{Catalogue: &roster.Service{Store: store}, Budget: budget.New(15, 5), Copy: progressingFixture(&opened, &closed), Inspect: func(context.Context, []byte) (media.Info, error) {
+	e := &Engine{Meter: NewPlaybackMeter(), Catalogue: &roster.Service{Store: store}, Budget: budget.New(15, 5), Copy: progressingFixture(&opened, &closed), Inspect: func(context.Context, []byte) (media.Info, error) {
 		return media.Info{Codec: "h264", AudioCodec: "aac"}, nil
 	}, NewOutput: func(_ context.Context, emit func([]byte), _ int) (Output, error) {
 		return &testOutput{emit: emit}, nil
@@ -120,4 +120,26 @@ func TestStartupAndUnusedRacerCancellationRetainEntireRoster(t *testing.T) {
 	if n != 12 || failed != 0 {
 		t.Fatal("healthy/untried racers evicted from roster", n, failed)
 	}
+	t.Run("pruning the selected stream preserves the start count", func(t *testing.T) {
+		before := e.Meter.Snapshot()
+		if before.Starts != 1 || before.SourceFailures != 0 || before.SourceReleases == 0 {
+			t.Fatalf("wrong totals after startup: %+v", before)
+		}
+		// The channel has stopped and all history writes have drained.
+		if _, err := store.DB.Exec(`UPDATE streams SET state='retired'
+            WHERE id IN (SELECT source_id FROM events WHERE kind='playback_started')`); err != nil {
+			t.Fatal(err)
+		}
+		removed, err := store.PruneCatalogue(nil)
+		if err != nil || removed.Streams != 1 {
+			t.Fatal("expected one retired stream", removed, err)
+		}
+		var starts int
+		if err := store.DB.QueryRow("SELECT count(*) FROM events WHERE kind='playback_started'").Scan(&starts); err != nil || starts != 0 {
+			t.Fatal("expected detail to be pruned", starts, err)
+		}
+		if got := e.Meter.Snapshot(); got != before {
+			t.Fatalf("pruning changed totals: %+v", got)
+		}
+	})
 }

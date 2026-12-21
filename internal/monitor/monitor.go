@@ -17,8 +17,9 @@ import (
 )
 
 type Snapshot struct {
-	Transfers      *transfer.Snapshot `json:"upstream_transfers,omitempty"`
-	GuideBandwidth *guide.Bandwidth   `json:"guide_bandwidth,omitempty"`
+	PlaybackTotals *engine.PlaybackTotals `json:"playback_totals,omitempty"`
+	Transfers      *transfer.Snapshot     `json:"upstream_transfers,omitempty"`
+	GuideBandwidth *guide.Bandwidth       `json:"guide_bandwidth,omitempty"`
 
 	DatabaseError string                 `json:"database_error,omitempty"`
 	Collected     int64                  `json:"collected"`
@@ -29,6 +30,7 @@ type Snapshot struct {
 	Checker       roster.CheckerState    `json:"checker"`
 }
 type Collector struct {
+	PlaybackMeter  *engine.PlaybackMeter
 	Transfers      *transfer.Meter
 	GuideBandwidth func() guide.Bandwidth
 
@@ -61,6 +63,11 @@ func (c *Collector) Snapshot(ctx context.Context) (Snapshot, error) {
 	db := c.cached
 	dbError := c.lastError
 	c.mu.Unlock()
+	var playbackTotals *engine.PlaybackTotals
+	if c.PlaybackMeter != nil {
+		totals := c.PlaybackMeter.Snapshot()
+		playbackTotals = &totals
+	}
 	var transfers *transfer.Snapshot
 	if c.Transfers != nil {
 		totals := c.Transfers.Snapshot()
@@ -71,7 +78,7 @@ func (c *Collector) Snapshot(ctx context.Context) (Snapshot, error) {
 		usage := c.GuideBandwidth()
 		bandwidth = &usage
 	}
-	return Snapshot{Transfers: transfers, GuideBandwidth: bandwidth, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
+	return Snapshot{PlaybackTotals: playbackTotals, Transfers: transfers, GuideBandwidth: bandwidth, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
 }
 
 func (c *Collector) refresh() {
