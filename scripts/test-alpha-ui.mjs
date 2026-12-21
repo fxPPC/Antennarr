@@ -7,7 +7,10 @@ import {join} from 'node:path';
 import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined, headless:true});
+const server = process.argv[2] === '--server' ? process.argv[3] : '';
+// Keep automated navigation within the real server's admin request budget.
+// The mocked views need no pacing. Real 429 responses still fail the test.
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined, headless:true, slowMo:server ? 30 : 0});
 const viewportSizes = [{width:1280,height:900},{width:375,height:812},{width:2280,height:1000}];
 const imageDir = process.env.ANTENNARR_UI_SCREENSHOTS === '1'
   ? fileURLToPath(new URL('../.artifacts/alpha12-screenshots/', import.meta.url))
@@ -889,7 +892,6 @@ async function runReal(admin) {
   } finally { await context.close(); }
 }
 
-const server = process.argv[2] === '--server' ? process.argv[3] : '';
 try {
   if (imageDir) await mkdir(imageDir,{recursive:true});
   if (server) await runReal(server);
