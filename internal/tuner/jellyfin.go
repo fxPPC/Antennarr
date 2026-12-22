@@ -80,15 +80,23 @@ func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(out, "#EXTM3U")
 	for _, ch := range s.channels() {
 		id := s.broadcastID(ch.ID)
-		fmt.Fprintf(out, "#EXTINF:-1 tvg-id=%q tvg-chno=%q%s\n%s/stream/%s\n", id, ch.Number, playlistLabel(ch.Number, ch.Name), strings.TrimRight(s.BaseURL, "/"), id)
+		var logo string
+		if src := s.logoURLs[ch.ID]; src != "" {
+			logo = fmt.Sprintf(" tvg-logo=%q", src)
+		}
+		fmt.Fprintf(out, "#EXTINF:-1 tvg-id=%q tvg-chno=%q%s%s\n%s/stream/%s\n", id, ch.Number, logo, playlistLabel(ch.Number, ch.Name), strings.TrimRight(s.BaseURL, "/"), id)
 	}
 	_ = out.Flush()
 }
 
+type xmlIcon struct {
+	Src string `xml:"src,attr"`
+}
 type xmlChannel struct {
 	XMLName xml.Name `xml:"channel"`
 	ID      string   `xml:"id,attr"`
 	Name    string   `xml:"display-name"`
+	Icon    *xmlIcon `xml:"icon,omitempty"`
 }
 type xmlEpisode struct {
 	System string `xml:"system,attr,omitempty"`
@@ -140,7 +148,11 @@ func (s *Server) xmltv(w http.ResponseWriter, r *http.Request) {
 	}
 	channels := s.channels()
 	for _, ch := range channels {
-		if err := out.Encode(xmlChannel{ID: s.broadcastID(ch.ID), Name: ch.Name}); err != nil {
+		channel := xmlChannel{ID: s.broadcastID(ch.ID), Name: ch.Name}
+		if src := s.logoURLs[ch.ID]; src != "" {
+			channel.Icon = &xmlIcon{Src: src}
+		}
+		if err := out.Encode(channel); err != nil {
 			return
 		}
 	}

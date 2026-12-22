@@ -3,6 +3,7 @@ package tuner
 import (
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
+	"antennarr/internal/logos"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -33,6 +34,21 @@ func (f *Fleet) Handler(offset int) http.Handler {
 			http.Error(w, "Tuner disabled", 503)
 			return
 		}
+		// Serve the cached PNG without rebuilding the lineup for every image.
+		if strings.HasPrefix(r.URL.Path, "/logos/") {
+			rev, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/logos/"), ".png")
+			if !ok || len(rev) != 64 || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+				http.NotFound(w, r)
+				return
+			}
+			data, err := f.Store.TunerLogo(r.Context(), profile.ID, rev)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			logos.Serve(w, r, rev, data)
+			return
+		}
 		base, err := f.Ports.URL(f.Template.BaseURL, offset)
 		if err != nil {
 			http.Error(w, "Tuner address unavailable", 503)
@@ -42,6 +58,14 @@ func (f *Fleet) Handler(offset int) http.Handler {
 		s.BaseURL = base
 		s.profileID = profile.ID
 		s.FriendlyName = profile.Name
+		if r.URL.Path == "/playlist.m3u" || r.URL.Path == "/guide.xml" {
+			// Missing artwork must never prevent tuning or guide delivery.
+			art, _ := f.Store.ChannelLogos(r.Context(), profile.ID)
+			s.logoURLs = make(map[string]string, len(art))
+			for id, logo := range art {
+				s.logoURLs[id] = strings.TrimRight(base, "/") + "/logos/" + logo.Revision + ".png"
+			}
+		}
 		s.Config.DeviceID = profile.EffectiveDeviceID(s.Config.DeviceID)
 		selected, err := f.Store.TunerLineup(profile.ID)
 		if err != nil {
@@ -64,7 +88,7 @@ func tunerPath(path string) bool {
 	case "/discover.json", "/lineup.json", "/lineup_status.json", "/lineup.post", "/device.xml", "/playlist.m3u", "/guide.xml":
 		return true
 	}
-	return strings.HasPrefix(path, "/auto/") || strings.HasPrefix(path, "/stream/")
+	return strings.HasPrefix(path, "/logos/") || strings.HasPrefix(path, "/auto/") || strings.HasPrefix(path, "/stream/")
 }
 
 // PrimaryHandler preserves the original device address and legacy protected

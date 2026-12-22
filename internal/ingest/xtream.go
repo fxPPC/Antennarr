@@ -170,6 +170,20 @@ func (x Xtream) Validate(ctx context.Context, a Entry) (AccountInfo, error) {
 	}, nil
 }
 func fmtString(v any) string { s, _ := v.(string); return s }
+
+// Some catalogues use non-string placeholders for missing artwork. Ignore
+// these without rejecting the whole account or buffering arbitrary JSON.
+type streamIcon string
+
+func (icon *streamIcon) UnmarshalJSON(b []byte) error {
+	var value string
+	// Allow six bytes per escaped character plus the two JSON quotes.
+	if len(b) <= 6*maxLogoURLBytes+2 && json.Unmarshal(b, &value) == nil {
+		*icon = streamIcon(LogoURL(value))
+	}
+	return nil
+}
+
 func (x Xtream) Live(ctx context.Context, a Entry) ([]Entry, error) {
 	r, err := x.response(ctx, a, "get_live_streams")
 	if err != nil {
@@ -213,6 +227,7 @@ func (x Xtream) Live(ctx context.Context, a Entry) ([]Entry, error) {
 			Name string      `json:"name"`
 			ID   json.Number `json:"stream_id"`
 			EPG  string      `json:"epg_channel_id"`
+			Icon streamIcon  `json:"stream_icon"`
 		}
 		if err = decoder.Decode(&r); err != nil {
 			return nil, readError(err)
@@ -224,6 +239,7 @@ func (x Xtream) Live(ctx context.Context, a Entry) ([]Entry, error) {
 		v.Kind = "xtream"
 		v.Name = r.Name
 		v.TVGID = r.EPG
+		v.LogoURL = string(r.Icon)
 		v.URL = a.Endpoint + "/live/" + url.PathEscape(a.Username) + "/" + url.PathEscape(a.Password) + "/" + string(r.ID) + ".ts"
 		out = append(out, v)
 	}

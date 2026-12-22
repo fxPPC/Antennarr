@@ -89,6 +89,21 @@
     <details id="edit-channel"><summary>Add or edit a channel</summary>
       <form id="channel-form">
         <input name="id" type="hidden"><input name="profile_id" type="hidden">
+        <small id="logo-hint">Antennarr uses a provider logo when available. Save the channel to upload your own.</small>
+        <fieldset id="logo-editor" hidden>
+          <legend>Channel logo <span id="logo-channel"></span></legend>
+          <div class="row">
+            <span id="logo-preview"></span>
+            <div class="logo-info">
+              <strong id="logo-source"></strong>
+              <small id="logo-help">PNG, JPEG, or WebP up to 2 MiB and 8 megapixels. Logo changes save immediately.</small>
+            </div>
+            <input id="logo-file" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" aria-label="Channel logo file" hidden>
+            <button type="button" id="logo-upload" aria-describedby="logo-help">Upload logo</button>
+            <button type="button" id="logo-reset" class="secondary" hidden>Use automatic logo</button>
+          </div>
+          <small id="logo-result" role="status"></small>
+        </fieldset>
         <div class="settings-grid">
           <label>Number<input name="number" required maxlength="10"></label>
           <label>Channel name<input name="name" required maxlength="100"></label>
@@ -107,7 +122,7 @@
       <p id="bulk-result" role="status"></p>
     </details>
     <details id="lineup-transfer"><summary>Channel lineup export &amp; import</summary>
-      <p>Channel files include names, numbers, country, required station IDs, aliases, exclusions, and channel policies. Rosters and source streams are not backed up. Uploading replaces the selected tuner’s channels and restarts its roster building when enabled. Other tuners are kept. Stop playback first.</p>
+      <p>Channel files include names, numbers, country, required station IDs, aliases, exclusions, and channel policies. Use a full backup to keep logos, rosters, and source streams. Uploading replaces the selected tuner’s channels, removes their custom logos, and restarts roster building when enabled. Other tuners are kept. Stop playback first.</p>
       <button type="button" id="export-lineup">Export this tuner’s lineup</button>
       <form id="lineup-import"><label>Channel lineup JSON<input name="lineup" type="file" accept=".json,application/json" required></label><button>Replace this tuner’s channels from file</button><p id="lineup-result" role="status"></p></form>
     </details>

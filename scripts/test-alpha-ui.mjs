@@ -332,6 +332,7 @@ async function run(viewport) {
   await output.getByText('External feed · epg.example').waitFor();
   await output.getByRole('button',{name:'Remove feed'}).click();
   await output.getByText('External guide removed.').waitFor();
+  await testChannelLogos(page, channels[0], row);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.getByRole('link',{name:'Sources',exact:true}).click();
   assert.equal(await page.locator('#portal-form').count(),0);
@@ -688,6 +689,43 @@ async function run(viewport) {
   await page.close();
   console.log('PASS real browser UI ' + viewport.width + 'x' + viewport.height);
 }
+async function testChannelLogos(page, channel, row) {
+  const png = await readFile(new URL('../internal/admin/favicon.png', import.meta.url));
+  const writes = [];
+  await page.route('**/api/channel-logo?*', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({body:png,contentType:'image/png'});
+    writes.push([request.method(), new URL(request.url()).search]);
+    channel.logo_custom = request.method() === 'POST';
+    channel.logo_revision = channel.logo_custom ? 'custom-' + writes.length : 'automatic';
+    await route.fulfill({json:{ok:true}});
+  });
+  // Start in Guide. Editing should reveal the Lineup editor even on a narrow screen.
+  await row.getByRole('button',{name:'Edit channel'}).click();
+  const editor = page.locator('#logo-editor');
+  await editor.getByRole('button',{name:'Upload logo'}).waitFor();
+  const name = page.locator('#channel-form [name=name]');
+  await name.fill('Unsaved change');
+  for (const [index, label] of ['Upload logo','Replace logo'].entries()) {
+    const picker = page.waitForEvent('filechooser');
+    await editor.getByRole('button',{name:label}).click();
+    await (await picker).setFiles({name:'logo.png',mimeType:'image/png',buffer:png});
+    await editor.locator('img[src$="v=custom-' + (index+1) + '"]').waitFor();
+    await editor.getByText('Custom logo saved.').waitFor();
+    assert.equal(await name.inputValue(),'Unsaved change');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
+  await editor.getByRole('button',{name:'Use automatic logo'}).click();
+  await editor.getByText('Automatic logo selection restored.').waitFor();
+  await row.locator('summary img[src$="v=automatic"]').waitFor();
+  assert.equal(await editor.locator('#logo-reset').isVisible(), false);
+  assert.deepEqual(writes, ['POST','POST','DELETE'].map(method => [method,'?profile_id=primary&id=channel-0']));
+  await page.locator('#clear-channel').click();
+  assert.equal(await editor.isVisible(), false);
+  delete channel.logo_revision;
+  delete channel.logo_custom;
+}
+
 // Exercise both a failed selected tuner and a superseded request that finishes late.
 async function switchTuners(page,first,channels,roster) {
   const second={...first,id:'other',name:'Second tuner',tuner_url:'http://tv.test:39194'};
@@ -804,6 +842,22 @@ async function runReal(admin) {
     await health.selectOption('missing');
     const row=tuner.locator('.tuner-channels > details:visible').first();
     await row.locator(':scope > summary').click();
+    await row.getByRole('button',{name:'Edit channel'}).click();
+    const editor = tuner.locator('#logo-editor');
+    await editor.locator('#logo-file').setInputFiles(fileURLToPath(new URL('../internal/admin/favicon.png', import.meta.url)));
+    await editor.getByText('Custom logo saved.').waitFor();
+    await editor.locator('img').evaluate(img => img.decode());
+    const withLogo = await (await fetch(playlistURL)).text();
+    const logoURL = withLogo.match(/tvg-logo="([^"]+)"/)?.[1];
+    assert.equal(new URL(logoURL).origin,address);
+    assert.ok((await (await fetch(guideURL)).text()).includes(`<icon src="${logoURL}"`));
+    const image = await fetch(logoURL);
+    assert.equal(image.status,200);
+    assert.equal(image.headers.get('content-type'),'image/png');
+    await editor.getByRole('button',{name:'Use automatic logo'}).click();
+    await editor.getByText('Automatic logo selection restored.').waitFor();
+    assert.equal(await (await fetch(playlistURL)).text(),playlist,'Reset preserves station IDs and playback URLs');
+    await tuner.locator('#clear-channel').click();
     await row.getByText('Compare guide sources',{exact:true}).click();
     await row.getByText('No current candidates.',{exact:false}).waitFor();
     await row.getByRole('searchbox',{name:'Find another guide station'}).fill('synthetic-station');
@@ -888,7 +942,7 @@ async function runReal(admin) {
     assert.equal(settings.key_set, false);
     assert.equal(settings.settings.enabled, false);
     assert.deepEqual(errors,[]);
-    console.log('PASS production server UI: wizard, client URLs, guide actions, network settings, Autofeed key save/removal, and responsive layout');
+    console.log('PASS production server UI: wizard, client URLs, channel logos, guide actions, network settings, Autofeed key save/removal, and responsive layout');
   } finally { await context.close(); }
 }
 

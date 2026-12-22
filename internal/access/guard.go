@@ -20,7 +20,7 @@ type allowance struct {
 type entry struct {
 	failures                                    int
 	blocked, last, heavyAt, backupAt, restoreAt time.Time
-	api, assets                                 allowance
+	api, assets, logos                          allowance
 }
 type Guard struct {
 	mu      sync.Mutex
@@ -91,7 +91,7 @@ func (g *Guard) get(key string, now time.Time) *entry {
 			}
 		}
 		initial := allowance{credit: 60, at: now}
-		v = &entry{api: initial, assets: initial}
+		v = &entry{api: initial, assets: initial, logos: allowance{credit: 200, at: now}}
 		g.entries[key] = v
 	}
 	if now.Sub(v.last) > 30*time.Minute {
@@ -127,6 +127,16 @@ func (g *Guard) Success(key string) {
 	v.failures = 0
 	v.blocked = time.Time{}
 }
+
+// A lineup can show many lazy-loaded images alongside the dashboard.
+// Image bursts should not consume the allowance for edits and navigation.
+func (g *Guard) AllowLogo(key string) time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.now()
+	return g.get(key, now).logos.take(now, 200, 40)
+}
+
 func (g *Guard) Allow(key string, dashboardAsset bool) time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -136,7 +146,10 @@ func (g *Guard) Allow(key string, dashboardAsset bool) time.Duration {
 	if dashboardAsset {
 		budget = &v.assets
 	}
-	budget.credit = math.Min(60, budget.credit+now.Sub(budget.at).Seconds()*10)
+	return budget.take(now, 60, 10)
+}
+func (budget *allowance) take(now time.Time, burst, rate float64) time.Duration {
+	budget.credit = math.Min(burst, budget.credit+now.Sub(budget.at).Seconds()*rate)
 	budget.at = now
 	if budget.credit < 1 {
 		return 100 * time.Millisecond

@@ -14,6 +14,7 @@ Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-
 | POST `/lineup.post` | Plex-compatible scan acknowledgement |
 | GET `/auto/v{number}` | MPEG-TS session; viewers of a channel share its upstream pair |
 | GET `/playlist.m3u`, `/guide.xml` | Jellyfin M3U playlist and XMLTV guide for the selected tuner |
+| GET `/logos/{revision}.png` | Cached channel image for the private tuner's enabled lineup (planned for 1.4) |
 | GET `/stream/{id}` | MPEG-TS session for a persistent Jellyfin channel ID |
 | GET `/healthz` | Process liveness |
 
@@ -26,6 +27,7 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 | GET `/`, `/admin` | Web interface |
 | GET `/api/status` | Viewer and channel-controller counts |
 | GET `/api/timeline` | Paginated playback, source checks, capacity, retirements and imports. Optional `profile` (a tuner ID or `shared`), `type`, `hours` (1–720), `q`, and `offset`. |
+| GET, POST, DELETE `/api/channel-logo?profile_id=…&id=…` | Read, replace, or remove a saved channel’s custom logo. [Channel logos](#channel-logos-planned-for-14) |
 | GET `/api/outgoing/{id}/thumbnail` | Cached JPEG from the live outgoing channel, 204 while pending and 404 when inactive. Use `playback.outgoing_streams[].thumbnail_revision` from monitor as the image revision. |
 | GET `/api/monitor` | Playback, primary/backup feeds, work, coverage, queue stages, and saved check-pass progress |
 | GET `/api/connection` | Active client addresses |
@@ -158,6 +160,20 @@ Imports validate endpoints before the first write and commit in small batches so
 - `POST /api/lineup`: `{ "confirmed": true, "lineup": { "version": 1, "channels": [...] } }`; 2 MiB maximum, strict portable fields, idle playback required. Replacement is atomic; sources/settings/device identity remain.
 - Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
 - Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
+
+## Channel logos (planned for 1.4)
+
+`GET /api/channels` includes `logo_revision` when an image is available and `logo_custom: true` for an uploaded image. Both are read-only. Use the channel’s `profile_id` and `id` with the authenticated `/api/channel-logo` endpoint.
+
+| Method | Behaviour |
+| --- | --- |
+| GET or HEAD | Returns the current PNG or 404. Optional `v` must match the revision. Use it for browser caching. |
+| POST | Send the image bytes directly with the usual write header. Accepts PNG, JPEG, or WebP up to 2 MiB, 8 million pixels, and 4,096 pixels per side. An invalid upload leaves the previous image intact. |
+| DELETE | Removes the custom image. Any cached automatic image becomes visible again. |
+
+Both writes return `{"ok":true}`. The private tuner advertises the same absolute PNG URL in M3U `tvg-logo` and XMLTV channel `<icon src="…"/>`. A new image changes the URL without changing `tvg-id` or the playback path. Channels without logos omit both fields. The tuner image path never fetches a remote resource. The administration-only and playback fallback listeners do not serve that path.
+
+Automatic discovery uses channel icons from matched XMLTV stations, M3U `tvg-logo` or `logo` attributes, and Xtream `stream_icon` fields. The worker accepts absolute public HTTP(S) URLs without embedded login details and follows redirects only on the same host. It shares catalogue pacing and provider capacity, checks for work once a minute, and attempts one URL per host per pass. It refreshes unchanged artwork after seven days and backs off failed URLs for six hours while running. [Setup and troubleshooting](MULTI-TUNER.md#channel-logos-planned-for-14)
 
 ## 1.2 guide and portal endpoints
 

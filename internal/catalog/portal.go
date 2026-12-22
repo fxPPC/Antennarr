@@ -158,6 +158,9 @@ func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.Po
 		if err != nil {
 			return 0, err
 		}
+		if err = saveStreamLogo(tx, sid, c.LogoURL); err != nil {
+			return 0, err
+		}
 		if _, err = tx.Exec("INSERT INTO portal_imported_streams VALUES(?)", sid); err != nil {
 			return 0, err
 		}
