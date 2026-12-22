@@ -11,6 +11,7 @@ import (
 	"antennarr/internal/desktopstats"
 	"antennarr/internal/engine"
 	"antennarr/internal/guide"
+	"antennarr/internal/logos"
 	"antennarr/internal/media"
 	"antennarr/internal/moderation"
 	"antennarr/internal/monitor"
@@ -210,8 +211,12 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 	}
 	guides.Budget = limits
 	guides.SetDisabled(c.Settings.XMLTVDisabled)
+	logoClient := *metadataHTTP
+	logoClient.Transport = transfers.Transport(metadataHTTP.Transport, transfer.Catalogue)
+	art := &logos.Service{Store: store, GuideCandidates: guides.LogoCandidates, Client: &logoClient, Budget: limits, Settings: readChecks, Live: checks.Live}
 	portalWork := &admin.PortalWork{}
 	preempt := func() {
+		art.Preempt()
 		portalWork.Preempt()
 		guides.Preempt()
 		checks.Preempt()
@@ -300,6 +305,7 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 			e = save()
 		}
 		if e == nil {
+			art.Preempt()
 			guides.SetDisabled(v.XMLTVDisabled)
 			checks.Preempt()
 			if e = store.EnableRosters(catalog.RosterPolicy{Target: v.RosterTarget, Preference: v.SelectionPreference, Race: v.StartupRace}); e != nil {
@@ -385,6 +391,12 @@ func run(parent context.Context, logOutput io.Writer, report func(desktopstats.C
 		go func() { defer close(done); writeDesktopStats(ctx, report, store, m.Status) }()
 		defer func() { stop(); <-done }()
 	}
+	logoDone := make(chan struct{})
+	go func() {
+		defer close(logoDone)
+		art.Run(ctx)
+	}()
+	defer func() { stop(); <-logoDone }()
 	guideDone := make(chan struct{})
 	go func() {
 		defer close(guideDone)

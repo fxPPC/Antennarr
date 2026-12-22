@@ -280,6 +280,9 @@ func open(root string, defaults bool) (*Store, error) {
 	if e = store.loadStreamKey(); e != nil {
 		return fail("initialise stream identities", e)
 	}
+	if e = store.ensureLogos(); e != nil {
+		return fail("initialise channel logos", e)
+	}
 	if e = store.ensureAccountDiagnostics(); e != nil {
 		return fail("initialise account diagnostics", e)
 	}
@@ -379,7 +382,7 @@ func (s *Store) importWithCounts(entries []ingest.Entry, provenance string, reim
 
 // Earlier committed batches remain on a later database error; retrying is
 // idempotent. Each batch keeps stream metadata and its mappings atomic.
-func (s *Store) importBatch(entries []ingest.Entry, provenance string, reimportRetired bool) (int, map[int64]bool, error) {
+func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitImport bool) (int, map[int64]bool, error) {
 	s.catalogueWrites.Lock()
 	defer s.catalogueWrites.Unlock()
 	tx, e := s.DB.Begin()
@@ -422,7 +425,7 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, reimportR
 		}
 		if _, seen := accounts[aid]; !seen {
 			restored := false
-			if reimportRetired && capacityRetired {
+			if explicitImport && capacityRetired {
 				restored, e = reviveCapacityRetirement(tx, aid, importedAt)
 				if e != nil {
 					return 0, nil, e
@@ -446,6 +449,13 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, reimportR
 			e = tx.QueryRow(`INSERT INTO streams(id,account_id,identity,name,tvg_id,region,secret) VALUES((SELECT max(coalesce((SELECT max(id) FROM streams),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_streams_highwater'),0))+1),?,?,?,?,?,?) ON CONFLICT(identity) DO UPDATE SET name=excluded.name,tvg_id=excluded.tvg_id,region=excluded.region,secret=excluded.secret RETURNING id`, aid, identity, entry.Name, entry.TVGID, entry.Region, protected).Scan(&id)
 			if e != nil {
 				return 0, nil, e
+			}
+			// Xtream discovery can omit stream_icon even when the original
+			// playlist supplied tvg-logo. Only an explicit import can clear it.
+			if entry.LogoURL != "" || (explicitImport && oldID != 0) {
+				if err := saveStreamLogo(tx, id, entry.LogoURL); err != nil {
+					return 0, nil, err
+				}
 			}
 			count++
 			if oldID == 0 || oldName != entry.Name || oldTVG != entry.TVGID || oldRegion != entry.Region {
@@ -593,6 +603,9 @@ func (s *Store) SaveChannel(c Channel) (string, error) {
 	// A renumber or label change preserves the guide, as does an explicit
 	// operator pin. A different station/region starts its own automatic guide.
 	if exists > 0 && (previousStation != c.Station || !strings.EqualFold(previousRegion, c.Region)) {
+		if _, e = tx.Exec("DELETE FROM channel_logos WHERE channel_id=? AND custom=0", c.ID); e != nil {
+			return "", e
+		}
 		if _, e = tx.Exec("DELETE FROM guide_channels WHERE channel_id=? AND pin=''", c.ID); e != nil {
 			return "", e
 		}

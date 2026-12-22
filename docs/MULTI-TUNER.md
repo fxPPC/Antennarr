@@ -91,6 +91,19 @@ Version 1.3 upgrades older catalogues to schema 12 before workers start. Save a 
 
 Repeat for each city. The playlist and guide share persistent channel IDs.
 
+## Channel logos (planned for 1.4)
+
+In **Tuners**, open a tuner’s **Lineup**, expand a channel, and select **Edit channel**. Choose **Upload logo** or **Replace logo**. Save a new channel first. Logo changes take effect immediately and leave other edits alone. **Use automatic logo** removes your upload and restores the cached provider image if there is one.
+
+[Desktop example](images/channel-logos-desktop.png) · [Phone example](images/channel-logos-mobile.png)
+
+- Use a PNG, JPEG, or WebP file up to 2 MiB, 8 megapixels, and 4,096 pixels on either side. Antennarr stores a PNG up to 320 pixels on its longest side.
+- Your upload takes priority. Otherwise, Antennarr looks for the matched XMLTV station’s icon, then artwork from a mapped M3U, portal, or Xtream stream. Only channel artwork is used. The live preview remains separate.
+- **After upgrading**, reimport a one-off playlist to pick up its logo links. A catalogue or guide refresh can supply logos from those sources. Images arrive gradually while playback is idle and source checks are enabled. Large lineups can take several hours. A missing image leaves the channel name visible.
+- Antennarr serves the logo from the tuner’s own address in the M3U playlist and, when enabled, the XMLTV guide. Users of the playlist need access to that address. Disabling XMLTV leaves playlist logos available.
+- Refresh guide data in Jellyfin to pick up changes. If an older logo persists, save the XMLTV provider again in Jellyfin and refresh the guide. This worked with Jellyfin 12.4.0, which can cache the [XMLTV file for an hour](https://github.com/jellyfin/jellyfin/blob/master/src/Jellyfin.LiveTv/Listings/XmlTvListingsProvider.cs#L28).
+- Full backups include logos and private source information. Lineup JSON excludes artwork. Replacing a lineup or deleting a channel removes its uploaded logos.
+
 ## Account programme guides
 
 In **Tuners**, filter the city’s channels by **Missing guide** or **Conflicting listings**. Open **Compare guide sources** on a channel to see candidate stations, the last successful update, and why listings are missing. Use **Find another guide station** to search by name or ID. Check the local edition and programme times before choosing **Pin station**. **Use automatic selection** clears that station’s listings and lets the next refresh fill them again.

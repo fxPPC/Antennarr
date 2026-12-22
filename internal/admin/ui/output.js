@@ -1,4 +1,5 @@
 import {clientConnections} from './connections.js';
+import {bindLogoEditor, renderLogoEditor, showLogo} from './channel-logo.js';
 import {guideSettings, guideInspector, paintChannelGuide, standbyLabel, matchesChannelFilter} from './guide.js';
 import { routeParams, pageURL, linkedText } from './navigation.js';
 import { confirmAction } from './core.js';
@@ -20,7 +21,7 @@ import {
 } from './core.js';
 let ready = false, profiles = [], presets = [], channels = [], selectedProfile = '';
 const channelCards = new Map(), profileCards = new Map();
-let listeners, loadingProfiles, viewKey = '', editReturn = '';
+let listeners, loadingProfiles, viewKey = '';
 let rosterByChannel = new Map(), guideByChannel = new Map(), liveByChannel = new Map();
 let guideReadAt = 0, refreshGeneration = 0;
 function applyGuideSnapshot(guides, monitor) {
@@ -126,13 +127,15 @@ export async function init() {
     const result = await patchSettings(v);
     if (result.settings && Number(f.elements.global_connections.value) === v.global_connections) f.elements.global_connections.value = result.settings.global_connections
   });
+  bindLogoEditor(refreshLogos);
   $('#channel-form').onsubmit = async e => {
     e.preventDefault();
     const f = e.currentTarget;
     try {
-      await api('/api/channels', 'POST', {
-        id: f.elements.id.value,
-        profile_id: f.elements.profile_id.value || operationProfile(),
+      const id = f.elements.id.value, profileID = f.elements.profile_id.value || operationProfile();
+      const created = await api('/api/channels', 'POST', {
+        id,
+        profile_id: profileID,
         number: f.elements.number.value,
         name: f.elements.name.value,
         region: f.elements.region.value,
@@ -140,9 +143,12 @@ export async function init() {
         aliases: f.elements.aliases.value.split('\n').map(s => s.trim()).filter(Boolean),
         enabled: f.elements.enabled.checked
       });
+      if (f.elements.id.value !== id || selectedProfile !== profileID) return;
+      // Newly saved channels can now receive an upload without closing the editor.
+      f.elements.id.value = created.id;
       $('#channel-result').textContent = 'Channel saved.';
       await loadChannels();
-      const saved = channelCards.get(editReturn);
+      const saved = id && channelCards.get(id);
       if (saved) {
         $('#edit-channel').open = false;
         saved.card.querySelector('summary').focus();
@@ -243,6 +249,8 @@ async function renderProfiles(scope,current) {
   listeners = loadedListeners;
   $('#tuner-capacity span').textContent = tunerSlotSummary(listeners);
   channels = channelLists.flat();
+  logoReadAt = Date.now();
+  logoGeneration++;
   const editor = $('#channel-form');
   // Deleted/replaced channels must not remain editable under another tuner.
   // Keep genuine unsaved edits when their original channel still exists.
@@ -263,6 +271,7 @@ async function renderProfiles(scope,current) {
   selector.disabled = !profiles.length;
   const active = profiles.find(p => p.id === requested);
   if (active) selectProfile(active.id, selectedProfile !== active.id);
+  renderLogoEditor(channels.find(ch => ch.id === editor.elements.id.value));
   $('#output-profile-tools').hidden = !active;
   $('#tuners-title').textContent = active?.name || (coverage ? ({empty:'Empty rosters',partial:'Partial rosters',full:'Full rosters'}[coverage] || 'Channels') : 'Tuners');
   $('#tuners-intro').hidden = !!requested || !!coverage;
@@ -507,6 +516,7 @@ function selectProfile(profileID, clearEditor = false) {
     const form = $('#channel-form');
     form.reset();
     form.elements.id.value = '';
+    renderLogoEditor();
     form.elements.region.value = profiles.find(profile => profile.id === profileID).country || '';
     $('#channel-result').textContent = '';
   }
@@ -519,13 +529,14 @@ function updateToolScope() {
   $('#reset-preset-channels').disabled = !profile?.preset_id;
 }
 function editChannel(ch) {
-  editReturn = ch.id;
   selectProfile(ch.profile_id, true);
   const f = $('#channel-form');
   for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
   f.elements.aliases.value = (ch.aliases || []).join('\n');
   f.elements.enabled.checked = ch.enabled;
+  renderLogoEditor(ch);
   $('#edit-channel').open = true;
+  f.elements.number.focus({preventScroll:true});
   $('#edit-channel').scrollIntoView({
     block: 'nearest'
   })
@@ -535,8 +546,11 @@ function channelCard(ch, r, parent) {
       head = el('summary');
     card.dataset.channelId = ch.id;
     const identity = el('span',undefined,'channel-identity');
-    identity.append(el('small',ch.number),el('strong',ch.name));
-    if (!ch.enabled) identity.append(el('small','Disabled','warning-text'));
+    const label = el('span');
+    label.append(el('small',ch.number),el('strong',ch.name));
+    if (!ch.enabled) label.append(el('small','Disabled','warning-text'));
+    identity.append(label);
+    showLogo(identity, ch);
     const programmes = el('span',undefined,'programme-cell');
     const now = el('span'), next = el('small');
     programmes.append(now,next);
@@ -552,7 +566,7 @@ function channelCard(ch, r, parent) {
     head.append(identity,programmes,health,guide);
     card.append(head);
     const list = el('div');
-    channelCards.set(ch.id, {card,list,ch,parent,cells,standby});
+    channelCards.set(ch.id, {card,list,ch,parent,cells,standby,identity});
     let built = false;
     card.addEventListener('toggle', () => {
       if (!card.open) return;
@@ -563,7 +577,7 @@ function channelCard(ch, r, parent) {
     function buildBody() {
       const controls = el('div', undefined, 'row');
       controls.append(button('Refresh sources', () => entries(ch, list)), button('Edit channel', () => {
-        if (view().tuner !== ch.profile_id) {
+        if (view().tuner !== ch.profile_id || routeParams().get('tab') === 'guide') {
           location.hash = channelURL(ch.profile_id,{edit:ch.id});
           return;
         }
@@ -661,6 +675,26 @@ async function renderEntries(ch, root) {
     for (const e of changes) root.append(linkedText(date(e.happened) + ' · ' + e.kind.replaceAll('_', ' ') + ' · ' + e.reason + (e.stream_id?' · stream #'+e.stream_id:'')))
   }
 }
+// Logos arrive in the background. Update only changed images, retaining open
+// guide comparisons, search terms and edits to the channel itself.
+let logoReadAt = 0, logoGeneration = 0;
+async function refreshLogos() {
+  const ticket = ++logoGeneration;
+  const tuner = view().tuner;
+  const fresh = await api(tuner ? profilePath('/api/channels', tuner) : '/api/channels');
+  if (ticket !== logoGeneration) return;
+  logoReadAt = Date.now();
+  for (const ch of fresh) {
+    const row = channelCards.get(ch.id);
+    if (!row || row.ch.profile_id !== ch.profile_id) continue;
+    if (row.ch.logo_revision === ch.logo_revision && row.ch.logo_custom === ch.logo_custom) continue;
+    row.ch.logo_revision = ch.logo_revision;
+    row.ch.logo_custom = ch.logo_custom;
+    showLogo(row.identity, ch);
+    if ($('#channel-form').elements.id.value === ch.id) renderLogoEditor(ch);
+  }
+}
+
 export async function refresh(forceGuide = false) {
   if (viewKey !== tunerViewKey() || loadingProfiles) {
     await loadChannels();
@@ -675,6 +709,11 @@ export async function refresh(forceGuide = false) {
   }
   const shown = profiles.filter(p=>profileCards.has(p.id));
   if (!shown.length) return;
+  // A slow artwork refresh must not block health and guide updates.
+  if (channelCards.size && Date.now() - logoReadAt >= 30000) {
+    logoReadAt = Date.now();
+    refreshLogos().catch(error => notice(error.message));
+  }
   const [saved,guides,monitor] = await Promise.all([
     Promise.all(shown.map(p=>api(profilePath('/api/roster',p.id)))),
     (forceGuide || Date.now() - guideReadAt >= 30000) ? Promise.all(shown.filter(p => !p.xmltv_disabled).map(p=>api(profilePath('/api/guide',p.id)))) : null,

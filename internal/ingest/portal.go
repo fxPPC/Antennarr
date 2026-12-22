@@ -46,6 +46,7 @@ func validGuide(raw string) bool {
 
 type PortalChannel struct {
 	Key, Name, TVGID, URL string
+	LogoURL               string `json:"-"`
 }
 
 func (a PortalAccount) NeedsPlaylist() bool {
@@ -284,7 +285,7 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 	var out []PortalChannel
 	seen := map[string]int{}
 	ambiguous := map[string]bool{}
-	name, tvg := "", ""
+	name, tvg, logo := "", "", ""
 	described, usable := false, false
 	for _, s := range lines[1:] {
 		s = strings.TrimSpace(s)
@@ -297,23 +298,19 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 			}
 			described = true
 			attrs, label := playlistDescription(s)
-			name, tvg = label, ""
+			name = label
 			if name == "" || len(name) > 512 {
 				return nil, errors.New("invalid channel description in portal export")
 			}
-			for _, m := range attr.FindAllStringSubmatch(attrs, -1) {
-				if m[1] == "tvg-id" {
-					tvg = m[2]
-				}
-			}
+			tvg, _, logo = playlistAttributes(attrs)
 			continue
 		}
 		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
 		described = true
-		station, id := name, tvg
-		name, tvg = "", ""
+		station, id, icon := name, tvg, logo
+		name, tvg, logo = "", "", ""
 		if station == "" || len(id) > 256 {
 			return nil, errors.New("incomplete channel description in portal export")
 		}
@@ -336,10 +333,15 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 		}
 		h := sha256.Sum256([]byte(key))
 		key = hex.EncodeToString(h[:])
-		channel := PortalChannel{key, station, id, u.String()}
+		channel := PortalChannel{Key: key, Name: station, TVGID: id, URL: u.String(), LogoURL: icon}
 		if previous, exists := seen[key]; exists {
-			if out[previous] != channel {
+			// Artwork may vary between otherwise identical exports. It must
+			// never change station identity or make playback ambiguous.
+			prev := &out[previous]
+			if prev.Name != station || prev.TVGID != id || prev.URL != channel.URL {
 				ambiguous[key] = true
+			} else if prev.LogoURL == "" {
+				prev.LogoURL = icon
 			}
 			continue
 		}

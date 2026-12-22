@@ -41,6 +41,7 @@ type station struct {
 	programmesSkipped bool
 	namesTruncated    bool
 	id                string
+	logo              string
 	names             []string
 	programmes        []Programme
 	nextStart         int64 // First valid listing beyond the published window.
@@ -250,8 +251,9 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 			switch tag.Name.Local {
 			case "channel":
 				var x struct {
-					ID    string   `xml:"id,attr"`
-					Names []string `xml:"display-name"`
+					ID    string      `xml:"id,attr"`
+					Names []string    `xml:"display-name"`
+					Icon  channelIcon `xml:"icon"`
 				}
 				if e = d.DecodeElement(&x, &tag); e != nil {
 					return nil, e
@@ -276,9 +278,13 @@ func parseSelectedSource(r io.Reader, now int64, origin *string, selectStation s
 						skip[x.ID] = !selectStation(*origin, st)
 						if skip[x.ID] {
 							st.programmesSkipped = true
+							st.logo = ""
 							st.programmes = nil
 							st.nextStart = 0
 						}
+					}
+					if !skip[x.ID] && st.logo == "" {
+						st.logo = string(x.Icon)
 					}
 				}
 			case "programme":

@@ -106,3 +106,21 @@ func TestAuthenticatedBurstAndCostLimits(t *testing.T) {
 	}
 	done()
 }
+
+func TestLogoBurstIndependentOfEditsAndDashboard(t *testing.T) {
+	g, _ := New("")
+	now := time.Now()
+	g.now = func() time.Time { return now }
+	for i := 0; i < 200; i++ {
+		if g.AllowLogo("client") != 0 {
+			t.Fatal("premature image throttling")
+		}
+	}
+	if g.AllowLogo("client") == 0 || g.Allow("client", true) != 0 || g.Allow("client", false) != 0 {
+		t.Fatal("image limit interfered with dashboard requests")
+	}
+	now = now.Add(time.Second)
+	if g.AllowLogo("client") != 0 {
+		t.Fatal("no image credit after refill")
+	}
+}

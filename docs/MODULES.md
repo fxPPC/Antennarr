@@ -13,6 +13,7 @@
 | `stream` | Share subscriptions, enforce viewer limits, and cancel sessions without disturbing another channel’s counts. |
 | `tuner` | Expose each device over HTTP. Output adapters request sessions from `stream` and share the engine. |
 | `guide` | Fetch guide data and serve the listings used by the 1.2 web interface and Jellyfin. |
+| `logos` | Validate and resize channel artwork, fetch selected images in the background, and serve cached PNGs. The catalogue keeps uploads separate from provider artwork. |
 | `monitor` | Cache a consistent, read-only SQLite snapshot for five seconds. Sample live playback and work state per request without triggering checks. |
 | `systeminfo` | Sample host load in memory and report it for the actual playback or check activity. Requests cannot supply subprocess arguments. |
 | `admin` | Authenticate the web UI and API, validate settings, and send operations to the owning service. |

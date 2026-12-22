@@ -31,6 +31,18 @@ func (b *Budget) Reserve(account int64, provider string, limit int, live bool) (
 	return b.reserve(account, provider, limit, live, false, false)
 }
 
+// Logo hosts may also serve subscriptions. Use an exclusive background
+// slot because an image URL does not identify a trusted account.
+func (b *Budget) CanReserveLogo(provider string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.live == 0 && b.hasCapacityLocked(-2, provider, 1, true)
+}
+
+func (b *Budget) ReserveLogo(provider string) (func(), bool) {
+	return b.reserve(-2, provider, 1, false, false, true)
+}
+
 // Replenishment is background traffic, but may coexist with live playback.
 // All account, provider, and global ceilings still apply.
 func (b *Budget) ReserveReplenishment(account int64, provider string, limit int) (func(), bool) {

@@ -10,11 +10,14 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"antennarr/internal/netguard"
 )
 
 type Entry struct {
 	Kind, Endpoint, Username, Password, URL, Name, TVGID, Region string
 	GuideURL                                                     string `json:",omitempty"`
+	LogoURL                                                      string `json:"-"`
 }
 
 var attr = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
@@ -34,6 +37,42 @@ func playlistDescription(line string) (attributes, name string) {
 		}
 	}
 	return line, ""
+}
+
+const maxLogoURLBytes = 8192
+
+// LogoURL accepts only absolute provider artwork URLs. Preserve the original
+// query order for signed links and never attach the playlist's credentials.
+func LogoURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxLogoURLBytes {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || netguard.URL(u) != nil {
+		return ""
+	}
+	return raw
+}
+
+func playlistAttributes(attrs string) (tvgID, tvgName, logo string) {
+	for _, m := range attr.FindAllStringSubmatch(attrs, -1) {
+		switch strings.ToLower(m[1]) {
+		case "tvg-id":
+			tvgID = m[2]
+		case "tvg-name":
+			if tvgName == "" {
+				tvgName = m[2]
+			}
+		case "tvg-logo":
+			logo = LogoURL(m[2])
+		case "logo":
+			if logo == "" {
+				logo = LogoURL(m[2])
+			}
+		}
+	}
+	return
 }
 
 func Canonical(raw string) (string, error) {
@@ -191,19 +230,14 @@ func parse(data []byte, depth int) ([]Entry, error) {
 	scan := bufio.NewScanner(strings.NewReader(s))
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	out := []Entry{}
-	name, tvg := "", ""
+	name, tvg, logo := "", "", ""
 	for scan.Scan() {
 		line := strings.TrimSpace(scan.Text())
 		if strings.HasPrefix(line, "#EXTINF:") {
 			attributes, label := playlistDescription(line)
-			name, tvg = label, ""
-			for _, m := range attr.FindAllStringSubmatch(attributes, -1) {
-				if m[1] == "tvg-id" {
-					tvg = m[2]
-				}
-				if m[1] == "tvg-name" && name == "" {
-					name = m[2]
-				}
+			tvg, name, logo = playlistAttributes(attributes)
+			if label != "" {
+				name = label
 			}
 			continue
 		}
@@ -222,9 +256,12 @@ func parse(data []byte, depth int) ([]Entry, error) {
 			if e != nil {
 				return nil, e
 			}
+			if entry.URL != "" {
+				entry.LogoURL = logo
+			}
 			out = append(out, entry)
 		}
-		name, tvg = "", ""
+		name, tvg, logo = "", "", ""
 		if len(out) > 20000 {
 			return nil, errors.New("too many import records")
 		}

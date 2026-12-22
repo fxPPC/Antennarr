@@ -38,6 +38,14 @@ func (s *Service) SetFeed(ctx context.Context, profile, raw string) error {
 		if _, e = tx.ExecContext(ctx, "DELETE FROM guide_stations WHERE profile_id=?", profile); e != nil {
 			return e
 		}
+		if _, e = tx.ExecContext(ctx, `DELETE FROM channel_logos WHERE custom=0 AND source LIKE 'guide:%'
+			AND channel_id IN (SELECT id FROM channels WHERE profile_id=?)`, profile); e != nil {
+			return e
+		}
+		if _, e = tx.ExecContext(ctx, `UPDATE guide_channels SET snapshot=json_remove(snapshot,'$.logo')
+			WHERE channel_id IN (SELECT id FROM channels WHERE profile_id=?) AND json_type(snapshot,'$.logo') IS NOT NULL`, profile); e != nil {
+			return e
+		}
 	}
 	if raw == "" {
 		_, e = tx.ExecContext(ctx, "DELETE FROM guide_feeds WHERE profile_id=?", profile)
@@ -95,7 +103,11 @@ func (s *Service) SetPin(ctx context.Context, profile, id, candidate string) err
 		}
 		// Changing stations or returning to automatic selection invalidates
 		// the previous station's listings, including uncovered timeslots.
+		if _, e = tx.ExecContext(ctx, `DELETE FROM channel_logos WHERE channel_id=? AND custom=0 AND source LIKE 'guide:%'`, id); e != nil {
+			return e
+		}
 		snap.Schedule = nil
+		snap.Logo = nil
 		snap.Conflict = false
 		snap.Checked = 0
 		snap.LastSuccess = 0

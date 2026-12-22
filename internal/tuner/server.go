@@ -19,6 +19,7 @@ import (
 type Server struct {
 	Guide             programmeReader
 	profileID         string
+	logoURLs          map[string]string
 	FriendlyName      string
 	Guard             *access.Guard
 	ChannelList       func() []config.Channel
@@ -119,7 +120,13 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			// A hard refresh requests the entire module graph at once. Give bundled
 			// files a separate bounded allowance from API reads and edits.
 			asset := s.Admin != nil && r.Method == http.MethodGet && admin.IsDashboardAsset(r.URL.Path)
-			if wait := s.Guard.Allow(key, asset); wait > 0 {
+			var wait time.Duration
+			if r.Method == http.MethodGet && r.URL.Path == "/api/channel-logo" {
+				wait = s.Guard.AllowLogo(key)
+			} else {
+				wait = s.Guard.Allow(key, asset)
+			}
+			if wait > 0 {
 				access.Limited(w, wait)
 				return
 			}

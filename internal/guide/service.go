@@ -150,6 +150,8 @@ func (s *Service) Preempt() {
 }
 
 type snapshot struct {
+	Logo *stationLogo `json:"logo,omitempty"`
+
 	RefillBusy      bool        `json:"refill_busy,omitempty"`
 	SourceIssues    []string    `json:"source_issues,omitempty"`
 	Schedule        []Programme `json:"schedule"`
@@ -1048,6 +1050,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 			if c == nil || (c.pin != sid && !catalog.GuideAllowed(c.ch, id, candidate.Name)) {
 				continue
 			}
+			candidate.logo = st.logo
 			if choices[ch] == nil {
 				choices[ch] = map[string]Candidate{}
 			}
@@ -1107,6 +1110,10 @@ func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error
 		record := c.old
 		if !c.attempted && (c.available || in.feeds[c.ch.ProfileID] != "") {
 			continue
+		}
+		// A failed feed is not evidence that the station lost its artwork.
+		if len(candidates) != 0 || c.reason == "" {
+			record.Logo = chooseLogo(candidates, c)
 		}
 		record.Checked = now
 		record.Schedule = resolved

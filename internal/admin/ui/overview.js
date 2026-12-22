@@ -1,6 +1,7 @@
 import {$, api, button, confirmAction, el, date, notice} from './core.js';
 import {pageURL, routeParams} from './navigation.js';
 import {link, table} from './workspace.js';
+import {showLogo} from './channel-logo.js';
 
 let sequence = 0;
 let guide = {id: '', at: 0, items: new Map()};
@@ -34,6 +35,13 @@ export function playbackSummary(totals) {
   const failures = count(totals.source_failures, 'source failure');
   const primary = totals.source_failures ? ` (${totals.primary_failures.toLocaleString()} primary)` : '';
   return `Since restart · ${starts} · ${switches} · ${failures}${primary}`;
+}
+
+function channelLink(channel) {
+  const node = link(channel.name, pageURL('output', {tuner:channel.profile_id, channel:channel.id}));
+  node.className = 'channel-link';
+  showLogo(node, channel);
+  return node;
 }
 
 export async function refresh(snapshot = null) {
@@ -111,7 +119,7 @@ export async function refresh(snapshot = null) {
   previous = signature;
   $('#overview-channels').replaceChildren(rows.length
     ? table(['No.', 'Channel', 'Sources', 'Status', 'Playing'], rows.map(({channel, r, isReady, status, playing}) => [
-      channel.number, link(channel.name, pageURL('output', {tuner:channel.profile_id, channel:channel.id})),
+      channel.number, channelLink(channel),
       el('span', r ? r.count + '/' + r.policy.target : '—', 'roster-fraction'),
       el('span', status, isReady ? 'status-ready' : status === 'Disabled' ? 'muted' : 'status-attention'),
       playing ? 'Playing' : '—'
