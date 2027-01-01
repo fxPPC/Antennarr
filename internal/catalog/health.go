@@ -3,6 +3,7 @@ package catalog
 import (
 	"antennarr/internal/ingest"
 	"antennarr/internal/media"
+	"antennarr/internal/stream"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -175,9 +176,9 @@ func (s *Store) PlaybackEvent(kind, channel string, source, account, previous in
 		if reason == "replacement source ready" {
 			message = "replacement playback source ready"
 		}
-		slog.Info(message, "channel_id", channel, "stream_id", source)
+		slog.Info(message, "channel_id", stream.LogChannelID(channel), "stream_id", source)
 	case "output_recovery":
-		slog.Warn("channel output recovering", "channel_id", channel, "stream_id", source)
+		slog.Warn("channel output recovering", "channel_id", stream.LogChannelID(channel), "stream_id", source)
 	case "source_failure":
 		role, detail := playbackEventRole(reason)
 		code := map[string]string{
@@ -193,10 +194,10 @@ func (s *Store) PlaybackEvent(kind, channel string, source, account, previous in
 		if code == "" {
 			code = "media_failure"
 		}
-		slog.Warn("playback source failed", "channel_id", channel, "stream_id", source, "failure_kind", code, "role", role)
+		slog.Warn("playback source failed", "channel_id", stream.LogChannelID(channel), "stream_id", source, "failure_kind", code, "role", role)
 	case "source_released":
 		role, _ := playbackEventRole(reason)
-		slog.Debug("playback source released without failure", "channel_id", channel, "stream_id", source, "role", role)
+		slog.Debug("playback source released without failure", "channel_id", stream.LogChannelID(channel), "stream_id", source, "role", role)
 	}
 	if _, err := s.DB.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason,account_id,previous_account_id) VALUES(?,?,?,?,?,?,?)", time.Now().Unix(), kind, channel, source, reason, account, previous); err != nil {
 		slog.Warn("playback event could not be saved", "event", kind)

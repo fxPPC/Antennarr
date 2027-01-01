@@ -17,12 +17,27 @@ func TestPlaybackEventsLogWithoutSourceCredentials(t *testing.T) {
 	var b bytes.Buffer
 	old := slog.Default()
 	defer slog.SetDefault(old)
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&b, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	s.Event("failover", "channel-1", 42, "https://provider.example/live/user/fixture-password/1.ts")
 	s.Event("source_failure", "channel-1", 42, "fixture-password")
 	log := b.String()
 	if !strings.Contains(log, "live backup promoted") || !strings.Contains(log, "playback source failed") || strings.Contains(log, "fixture-password") || strings.Contains(log, "provider.example") {
 		t.Fatal("missing or unsafe event log")
+	}
+	if !strings.Contains(log, `"channel_id":"channel-1"`) {
+		t.Fatal("ordinary channel key missing")
+	}
+	const imported = "https://provider.example/channel?token=fixture-password"
+	for _, kind := range []string{"failover", "source_failure", "source_released", "output_recovery"} {
+		b.Reset()
+		s.Event(kind, imported, 42, "standby: fixture-password")
+		if !strings.Contains(b.String(), `"channel_id":"redacted"`) || strings.Contains(b.String(), "fixture-password") || strings.Contains(b.String(), "provider.example") {
+			t.Errorf("missing or unsafe %s channel log", kind)
+		}
+	}
+	var n int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM events WHERE channel_id=?", imported).Scan(&n); err != nil || n != 4 {
+		t.Fatal("redaction altered channel history", n, err)
 	}
 }
 

@@ -15,6 +15,7 @@ const (
 )
 
 type transportFrames struct {
+	seek                                seekHeaders
 	frame                               []byte
 	pat, pmt                            []byte
 	tables                              []byte
@@ -71,6 +72,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables, cold []byte
 			f.haveVideo = false
 			f.frame = f.frame[:0]
 			f.hevcConfig = nil
+			f.seek = seekHeaders{}
 			reset()
 			continue
 		}
@@ -85,6 +87,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables, cold []byte
 				f.haveVideo = false
 				f.frame = f.frame[:0]
 				f.hevcConfig = nil
+				f.seek = seekHeaders{}
 				reset()
 			}
 			f.videoType = codec
@@ -93,9 +96,13 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables, cold []byte
 			discontinuity := p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x80 != 0
 			if discontinuity {
 				f.hevcConfig = nil
+				f.seek = seekHeaders{}
 				reset()
 			} else if f.haveVideo {
 				var tables []byte
+				if f.videoType == 0x1b {
+					f.frame = f.seek.prepare(f.frame, f.random)
+				}
 				if f.random && len(f.tables) > 0 {
 					tables = f.startTables()
 				}
@@ -117,6 +124,7 @@ func (f *transportFrames) push(data []byte, emit func(frame, tables, cold []byte
 			f.haveVideo = false
 			f.frame = nil
 			f.hevcConfig = nil
+			f.seek = seekHeaders{}
 			reset()
 			continue
 		}

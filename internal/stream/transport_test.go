@@ -179,6 +179,11 @@ func TestH264BufferingPeriodBeforeSPS(t *testing.T) {
 	if after != before || errors != "" {
 		t.Fatalf("join changed decoded picture or produced errors: %s %q", after, errors)
 	}
+	continuous := f.seek.prepare(bytes.Clone(frame), true)
+	picture, diagnostics := decode(videoPayload(continuous))
+	if picture != before || diagnostics != "" {
+		t.Fatalf("continuous read changed decoded picture or produced errors: %s %q", picture, diagnostics)
+	}
 }
 
 func TestFullViewerByteBudgetRecoversWhenDrained(t *testing.T) {

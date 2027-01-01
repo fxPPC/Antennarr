@@ -58,6 +58,8 @@ type Status struct {
 	GhostProcess     int    `json:"ghost_process,omitempty"`
 	AudioCodec       string `json:"audio_codec"`
 	SourceAudioCodec string `json:"source_audio_codec"`
+	CodecSkips       int    `json:"codec_skips"`
+	GhostCodec       string `json:"ghost_codec"`
 	GhostAudioCodec  string `json:"ghost_audio_codec"`
 	Recovery         string `json:"recovery"`
 	LastIssue        string `json:"last_issue"`
@@ -215,7 +217,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	var handoff handoffTrace
 	logHandoff := func(v *HandoffTiming) {
 		if v != nil {
-			slog.Info("channel output after switch", "channel_id", channel, "gap_ms", v.OutputGapMS, "phases", v)
+			slog.Info("channel output after switch", "channel_id", stream.LogChannelID(channel), "gap_ms", v.OutputGapMS, "phases", v)
 		}
 	}
 	deliverFromMux := func(muxID uint64, b []byte) {
@@ -228,7 +230,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if first {
 			elapsed := now.Sub(started).Milliseconds()
 			firstOutput.Store(elapsed)
-			slog.Info("first channel output", "channel_id", channel, "startup_ms", elapsed)
+			slog.Info("first channel output", "channel_id", stream.LogChannelID(channel), "startup_ms", elapsed)
 		}
 		logHandoff(completed)
 	}
@@ -320,6 +322,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	failedPass := map[int64]int64{}
 	retries := retryHistory{}
 	var primary, ghost *feed
+	var video videoContinuity
 	hadPrimary := false
 	var mux Output
 	var muxStarted, outputRetry time.Time
@@ -435,7 +438,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 				send(event{f: f, data: data})
 			})
-			slog.Debug("upstream finished", "channel_id", channel, "stream_id", c.StreamID, "account_id", c.AccountID, "cancelled", sourceCtx.Err() != nil, "error_type", fmt.Sprintf("%T", err), "duration_ms", time.Since(f.started).Milliseconds())
+			slog.Debug("upstream finished", "channel_id", stream.LogChannelID(channel), "stream_id", c.StreamID, "account_id", c.AccountID, "cancelled", sourceCtx.Err() != nil, "error_type", fmt.Sprintf("%T", err), "duration_ms", time.Since(f.started).Milliseconds())
 			if sourceCtx.Err() == nil {
 				if err == nil {
 					err = errors.New("source ended")
@@ -474,9 +477,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if primary == nil && f.role == "primary" {
 			// The old primary is leaving before another source is available.
 			handoff.start(time.Now(), f.analyzer.Snapshot(), "primary_unavailable")
+			// When the primary disappears check previous mismatches again as a
+			// last resort. Their format may have changed since the standby race.
+			clear(video.rejected)
 		}
 		if !failed {
-			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": released; verified roster retained")
+			if reason == "" {
+				reason = "released"
+			}
+			recordEvent("source_released", channel, f.candidate.StreamID, f.role+": "+reason+"; verified roster retained")
 		}
 		if failed {
 			if f.ready {
@@ -537,8 +546,8 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		outgoingAccount = f.candidate.AccountID
 		return true
 	}
-	startMux := func(f *feed, restart bool) error {
-		if (restart || (outputCodec != "" && outputCodec != f.info.Codec+"/"+f.info.AudioCodec)) && mux != nil {
+	startMux := func(f *feed) error {
+		if mux != nil && outputCodec != f.info.Codec+"/"+f.info.AudioCodec {
 			if old, ok := mux.(interface{ Finish() }); ok {
 				old.Finish()
 			} else {
@@ -633,7 +642,14 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if race == 0 {
 			race = 5
 		}
-		more, _ := candidates(channel, false)
+		var more []catalog.Candidate
+		if compatible, ok := e.Catalogue.(interface {
+			CandidatesForCodec(string, string) ([]catalog.Candidate, error)
+		}); ok && video.codec != "" {
+			more, _ = compatible.CandidatesForCodec(channel, video.codec)
+		} else {
+			more, _ = candidates(channel, false)
+		}
 		seen := map[int64]bool{}
 		for _, c := range pool {
 			seen[c.StreamID] = true
@@ -684,7 +700,8 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 		}
-		preferred, fallback := []catalog.Candidate{}, []catalog.Candidate{}
+		var preferred, fallback, otherCodec []catalog.Candidate
+		now := time.Now()
 		for _, c := range pool {
 			if c.UHD && !allowUHD {
 				continue
@@ -692,10 +709,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if failedAt, failed := failedPass[c.StreamID]; failed && c.LastSuccess <= failedAt {
 				continue
 			}
-			if feeds[c.StreamID] != nil || used[c.AccountID] {
+			if feeds[c.StreamID] != nil || used[c.AccountID] || video.held(c, now) {
 				continue
 			}
-			if c.UHD == preferredUHD {
+			if video.different(c) {
+				otherCodec = append(otherCodec, c)
+			} else if c.UHD == preferredUHD {
 				preferred = append(preferred, c)
 			} else {
 				fallback = append(fallback, c)
@@ -732,6 +751,11 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			launchTier(fallback)
 		}
 
+		// A stale codec tag is never a ban, but do not spend a race slot on
+		// it while a compatible or unclassified feed is still starting.
+		if launched == 0 && !starting && ghost == nil {
+			launchTier(otherCodec)
+		}
 		if launched > 0 || starting {
 			recruitDelay = 500 * time.Millisecond
 			poolWaiting = false
@@ -762,7 +786,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		if old != nil {
 			old.traffic.Set(transfer.Other)
 		}
-		restart := old != nil && old.info.Codec != f.info.Codec
 		preferIDRUntil = time.Time{}
 		if hadPrimary {
 			handoff.promote(time.Now())
@@ -780,7 +803,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 		}
 		hadPrimary = true
-		return startMux(f, restart)
+		return startMux(f)
 	}
 	failSource := func(f *feed, now time.Time, reason string) {
 		if ghost == f {
@@ -833,6 +856,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				f.info = ev.info
 				f.analyzer.SetAudioCodec(ev.info.AudioCodec)
 				record(f.candidate.StreamID, catalog.Result{Success: true, StartupMS: time.Since(f.started).Milliseconds(), Reason: "startup media decoded", Codec: f.info.Codec, Width: f.info.Width, Height: f.info.Height})
+				if !video.accept(f.candidate.StreamID, f.info.Codec, primary != nil, time.Now()) {
+					slog.Info("playback source skipped", "channel_id", stream.LogChannelID(channel), "stream_id", f.candidate.StreamID, "reason", "video_codec_mismatch", "expected_codec", loggedCodec(video.codec), "observed_codec", loggedCodec(f.info.Codec))
+					remove(f, false, "video codec mismatch")
+					lastRecruit = time.Time{}
+					continue
+				}
 				if primary == nil {
 					if err := promote(f); err != nil {
 						outputFailed("Could not start channel output")
@@ -894,7 +923,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 						lastIssue = "H.264 replacement has no buffered IDR; continuing at the next available random-access picture"
 						recordEvent("output_recovery", channel, primary.candidate.StreamID, lastIssue)
 					}
-					if err := startMux(primary, false); err != nil {
+					if err := startMux(primary); err != nil {
 						outputFailed("Could not start replacement output")
 					}
 				}
@@ -947,7 +976,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 				}
 				if mux == nil && !now.Before(outputRetry) {
-					if err := startMux(primary, false); err != nil {
+					if err := startMux(primary); err != nil {
 						outputFailed("Output restart failed; keeping healthy feeds")
 					}
 				}
@@ -978,7 +1007,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 			if primary != nil {
-				if recovery == "Waiting for a working source" {
+				if recovery == "Waiting for a working source" || recovery == "Waiting for a compatible video source" {
 					recovery = ""
 				}
 				emptySince = now
@@ -987,11 +1016,21 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					primary.lastRecorded = now
 				}
 			}
-			if now.Sub(lastRecruit) >= recruitDelay {
+			// A confirmed incompatible replacement must never be stitched into
+			// this response. Allow a bounded search and finish pending probes
+			// before asking the player to open a fresh stream.
+			if !video.retryUntil.IsZero() && !now.Before(video.retryUntil) {
+				if len(feeds) == 0 {
+					recordEvent("source_policy", channel, 0, "Video codec change requires a new tune")
+					return stream.ErrCodecChange
+				}
+			} else if now.Sub(lastRecruit) >= recruitDelay {
 				recruit()
 				lastRecruit = now
 			}
-			if primary == nil && now.Sub(emptySince) > 30*time.Second {
+			if !video.retryUntil.IsZero() {
+				recovery = "Waiting for a compatible video source"
+			} else if primary == nil && now.Sub(emptySince) > 30*time.Second {
 				// Keep an established downstream session available for recovery.
 				// Before first playback, the HTTP handler still enforces its tune deadline.
 				recovery = "Waiting for a working source"
@@ -1002,6 +1041,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			lastHandoff, measuredSwitches := handoff.snapshot()
 			status := Status{FirstOutputMS: firstOutput.Load(), LastHandoff: lastHandoff, MeasuredSwitches: measuredSwitches, Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			status.CodecSkips = video.skips
 			if lastHandoff != nil {
 				status.SwitchGapMS = lastHandoff.OutputGapMS
 			}
@@ -1021,6 +1061,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if ghost != nil {
 				status.Ghost = ghost.candidate.AccountID
 				status.GhostProcess = int(ghost.process.Load())
+				status.GhostCodec = ghost.info.Codec
 				status.GhostAudioCodec = ghost.info.AudioCodec
 				status.Standby = "receiving"
 			}

@@ -2,6 +2,8 @@
 
 Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antennarr-fixtures`, then run `ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...`. Running packages one at a time keeps the media tests from competing for resources. Use synthetic sources throughout. The Docker permission tests use isolated volumes with networking disabled. [Container tests](../packaging/README.md)
 
+Run `go test ./internal/stream -run "TestH264SeekBetweenKeyframes|TestSeekHeaders|TestH264BufferingPeriod" -v` with the fixture directory exported. Continuous decoding must match every original frame and timestamp without an error. A seek seven pictures in must yield the same pictures from the next recovery point onwards. B-pictures can refer to missing pre-seek pictures. Missing parameter sets, slice failures, and "no frame" messages fail the test even when the decoder exits successfully.
+
 ## GitHub checks
 
 For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.
@@ -28,6 +30,21 @@ Versions 1.0, 1.1, and old previews are outside the CI and release matrices. For
 ## Matching regression and performance
 
 Catalogue tests cover incremental imports, unchanged starts, channel edits, ambiguous matches, manual assignments, exclusions, learned guide IDs, and preset labels. Run `go test ./internal/catalog -run '^$' -bench BenchmarkIncrementalImport -benchtime=1x` to time one new stream against 10,000 existing streams and 143 selected channels. The timer excludes setup.
+
+## Tuner connections and failover
+
+Run the connection and source selection tests repeatedly under the race detector.
+
+```sh
+go test -race -count=10 -shuffle=on ./internal/tuner ./internal/stream \
+  -run 'LiveHTTP|CancellationReleases|Viewer|LongTune|ImmediateRetune|StaleGrace|OverflowAndPipeline'
+go test -race ./internal/engine ./internal/roster \
+  -run 'VideoContinuity|VideoCodecChange|CodecReserves'
+```
+
+The socket test keeps one viewer on the M3U URL while a second viewer repeatedly disconnects and reconnects through the HDHomeRun URL. Numbered packets must reach the first viewer in order, and the channel must use a single controller. The simulated clock tests cover cancellation during a blocked write, startup and recovery delays, and a five-minute session followed by a fresh tune. Check the [viewer log fields](API.md#tuner-connections-and-diagnostics) to distinguish an HTTP disconnect from a controller failure.
+
+With the generated fixtures available, run `go test -race ./internal/engine -run TestLiveGhostPromotionAndReplenishment -count=1`. Repeat with `ANTENNARR_TEST_FAULT=stall` and `ANTENNARR_TEST_FAULT=ghost` to interrupt the primary and the standby separately. The controller must skip incompatible MPEG-2 and HEVC sources during H.264 playback. The recording checks decode picture and sound across the handoff in both MPEG-TS and fragmented MP4. If the only working replacement uses a different video codec, the controller must end the tune cleanly and let the player reconnect.
 
 Check sustained playback and failover on a real Plex client. An open HTTP connection alone can’t tell you what the viewer saw.
 

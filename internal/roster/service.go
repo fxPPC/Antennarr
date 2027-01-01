@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -141,13 +142,26 @@ func (s *Service) PreferDiversity(ch string) bool {
 	return e == nil && p.Preference == "diversity"
 }
 func (s *Service) Candidates(ch string, healthy bool) ([]catalog.Candidate, error) {
+	return s.candidates(ch, healthy, "")
+}
+
+// CandidatesForCodec looks beyond a full roster if no unclaimed member is
+// known to match. Keep all available members as their codec tags can age.
+func (s *Service) CandidatesForCodec(ch string, codec string) ([]catalog.Candidate, error) {
+	return s.candidates(ch, false, codec)
+}
+
+func (s *Service) candidates(ch string, healthy bool, codec string) ([]catalog.Candidate, error) {
 	rows, e := s.Store.RosterMembers(ch)
 	if e != nil {
 		return nil, e
 	}
 	out := s.availableCandidates(rows)
-	if !healthy && len(out) < 2 {
-		extra, e := s.Store.PlaybackFallbacks(ch, 20)
+	missingCodec := codec != "" && !slices.ContainsFunc(out, func(c catalog.Candidate) bool {
+		return c.Codec == codec
+	})
+	if !healthy && (len(out) < 2 || missingCodec) {
+		extra, e := s.Store.PlaybackFallbacksForCodec(ch, 20, codec)
 		if e != nil {
 			return nil, e
 		}

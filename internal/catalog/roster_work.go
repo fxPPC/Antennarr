@@ -33,7 +33,7 @@ func (s *Store) RecruitmentCandidates(ch ChannelRoster, independentOnly bool) ([
 	if independentOnly {
 		mode = "independent"
 	}
-	return s.queueCandidates(ch.ChannelID, 1, ch.Providers == 1 || ch.Policy.Preference == "diversity", mode)
+	return s.queueCandidates(ch.ChannelID, 1, ch.Providers == 1 || ch.Policy.Preference == "diversity", mode, "")
 }
 
 // RosterState reports only work that enabled outputs can perform.
