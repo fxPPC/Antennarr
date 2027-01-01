@@ -158,10 +158,19 @@ func (s *seekHeaders) prepare(frame []byte, random bool) []byte {
 		s.params = nil
 		data = collectVideoPayload(frame, 64<<10)
 	}
+	before := *s
 	at, params := s.prefix(data)
+	// A leading SEI (for example, caption metadata) can move the slice
+	// header into a later packet. Only gather a larger prefix on a miss.
+	if !random && len(params) == 0 && len(frame) > tsPacket {
+		// A NAL truncated at the packet edge can invalidate a valid pair
+		// during the fast path. Reparse from the original state.
+		*s = before
+		at, params = s.prefix(collectVideoPayload(frame, 64<<10))
+	}
 	off := header + at
 	n := len(params)
-	if n == 0 || off+n > len(b) || len(frame) > maxFrame-tsPacket {
+	if n == 0 || off > len(b) || len(frame) > maxFrame-tsPacket {
 		return s.counters(frame)
 	}
 	if size := int(binary.BigEndian.Uint16(b[4:6])); size > 0 {
@@ -176,8 +185,12 @@ func (s *seekHeaders) prepare(frame []byte, random bool) []byte {
 	for j := 6; j < tsPacket-n; j++ {
 		tail[j] = 0xff
 	}
-	copy(tail[tsPacket-n:], b[len(b)-n:])
-	copy(b[off+n:], b[off:])
+	// A small P-picture (e.g. a static slate) can be shorter than its
+	// parameters. Spill the remaining parameters before the original bytes.
+	fit := min(n, len(b)-off)
+	copy(tail[tsPacket-n:], params[fit:])
+	copy(tail[tsPacket-fit:], b[len(b)-fit:])
+	copy(b[off+fit:], b[off:])
 	copy(b[off:], params)
 	p[3] = (p[3] & 0xf0) | ((p[3] + s.extra) & 15)
 	s.extra = (s.extra + 1) & 15

@@ -2,6 +2,7 @@ package stream
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,7 @@ func TestH264SeekBetweenKeyframes(t *testing.T) {
 	if dir == "" {
 		t.Skip("set ANTENNARR_TEST_FIXTURES")
 	}
-	for _, name := range []string{"720", "bframes", "open-gop"} {
+	for _, name := range []string{"720", "bframes", "open-gop", "slate"} {
 		t.Run(name, func(t *testing.T) {
 			input, err := os.ReadFile(filepath.Join(dir, name+".ts"))
 			if err != nil {
@@ -85,7 +86,7 @@ func TestH264SeekBetweenKeyframes(t *testing.T) {
 			if !bytes.Equal(baseline, full) {
 				t.Fatal("decoder configuration changed full playback")
 			}
-			partial, errs := decode(append(bytes.Clone(output.Bytes()[:2*tsPacket]), output.Bytes()[seek:]...), name == "720")
+			partial, errs := decode(append(bytes.Clone(output.Bytes()[:2*tsPacket]), output.Bytes()[seek:]...), name == "720" || name == "slate")
 			// When seeking into a B-picture run there is no reference history
 			// before the cut. Reject any other error, including missing SPS/PPS,
 			// slice failures, or "no frame", even when FFmpeg returned success.
@@ -153,5 +154,32 @@ func TestSeekHeadersMatchCurrentPicture(t *testing.T) {
 				t.Fatal("stale configuration survived an update")
 			}
 		})
+	}
+}
+
+func TestSeekHeadersAcrossTransportBoundaries(t *testing.T) {
+	aud := []byte{0, 0, 0, 1, 9, 0x30}
+	slice := []byte{0, 0, 1, 0x41, 0xb8}
+	params := []byte{0, 0, 0, 1, 0x67, 100, 0, 10, 0x80, 0, 0, 0, 1, 0x68, 0xc0}
+	// Include a static picture smaller than its configuration, every split
+	// through a slice start code and header, and metadata spanning packets.
+	for n := 0; n < 400; n++ {
+		var sei []byte
+		if n > 0 {
+			sei = append([]byte{0, 0, 1, 6}, bytes.Repeat([]byte{0x55}, n)...)
+		}
+		raw := bytes.Join([][]byte{aud, sei, slice}, nil)
+		frame := appendConfigPES(nil, raw, 0)
+		s := seekHeaders{params: params}
+		got := s.prepare(frame, false)
+		want := bytes.Join([][]byte{aud, params, sei, slice}, nil)
+		if !bytes.Equal(videoPayload(got), want) || int(binary.BigEndian.Uint16(packetPayload(got[:tsPacket])[4:6])) != len(want)+3 {
+			t.Fatalf("PES data or length changed at metadata length %d", n)
+		}
+		for i := tsPacket; i < len(got); i += tsPacket {
+			if got[i+3]&15 != (got[i-tsPacket+3]+1)&15 {
+				t.Fatalf("broken counter at metadata length %d", n)
+			}
+		}
 	}
 }
