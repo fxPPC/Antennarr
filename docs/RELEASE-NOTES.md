@@ -5,6 +5,7 @@ This beta adds channel logos to Overview, Lineup, and Guide. Jellyfin can read t
 - Open **Tuners → Lineup → Edit channel** to upload a PNG, JPEG, or WebP. Choose **Use automatic logo** to remove your upload.
 - Antennarr looks for a matched XMLTV icon, then artwork from eligible M3U, portal, or Xtream streams. Reimport a one-off playlist to pick up its image links. Logos arrive gradually while playback is idle and checks are enabled.
 - If Jellyfin keeps an old logo after a guide refresh, save the XMLTV provider again and refresh the guide.
+- Both Linux container images use the updated Wolfi glibc packages (2.44-r43).
 
 **Test on a separate copy.** Make a full backup in your current version first. Version 1.4 keeps schema 12. Full backups include logos, while lineup JSON excludes them. Use your original backup to return to the stable version.
 
