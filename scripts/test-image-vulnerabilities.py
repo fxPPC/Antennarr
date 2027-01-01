@@ -47,6 +47,16 @@ class GateTests(unittest.TestCase):
         self.assertFalse(gate.exact_review({'matches': [match, match]}, approvals))
         self.assertEqual(gate.blocking_findings({'matches': [match]}, True, approvals), [match])
 
+    def test_missing_fix_metadata_or_available_update_blocks_reviewed_finding(self):
+        approved = {'id': 'CVE-test', 'package': 'pkg', 'version': '1', 'severity': 'High'}
+        match = {'vulnerability': {'id': 'CVE-test', 'severity': 'High'},
+                 'artifact': {'name': 'pkg', 'version': '1'}}
+        report = {'matches': [match]}
+        self.assertTrue(gate.exact_review(report, [approved]))
+        self.assertEqual(gate.blocking_findings(report, True, [approved]), [match])
+        match['vulnerability']['fix'] = {'versions': [], 'available': [{'version': '2'}]}
+        self.assertEqual(gate.blocking_findings(report, True, [approved]), [match])
+
     def test_incomplete_report_fails_closed(self):
         for report in [{}, {'matches': None}, {'matches': {}}]:
             with self.assertRaises(ValueError):

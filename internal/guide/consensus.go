@@ -29,6 +29,7 @@ type Candidate struct {
 	Now        *Programme `json:"now,omitempty"`
 	Next       *Programme `json:"next,omitempty"`
 	programmes []Programme
+	logo       string // Provider URLs must never appear in station search or candidate JSON.
 }
 
 func stationID(origin, station string) string {

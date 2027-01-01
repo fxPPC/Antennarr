@@ -22,6 +22,10 @@ docker pull antennarr/antennarr:latest
 
 **Upgrading?** Save a full backup in your current version before switching. Version 1.3 uses database schema 12. To return to 1.2, restore a backup made with that version. [Upgrade and rollback](docs/INSTALL.md#upgrade) · [The 1.3 interface](docs/UI-1.3.md)
 
+## Testing 1.4
+
+The 1.4 beta adds automatic and custom [channel logos](docs/MULTI-TUNER.md#channel-logos) for Antennarr and Jellyfin. Back up your current installation and test on a separate copy. [Beta notes](docs/RELEASE-NOTES.md#v140-beta1)
+
 ## How playback works
 
 Channels with the fewest working feeds get checked first. People watching the same channel share a primary feed and, when available, a live backup. The web interface shows which channels are ready and which need more sources.

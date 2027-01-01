@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"database/sql"
 	"net/url"
 	"strings"
@@ -27,8 +28,41 @@ func (s *Store) CatalogueChecked(account, now int64) error {
 // ReserveCheck atomically persists pacing across restarts and manual checks.
 // Timestamps are milliseconds. A future result means no slot was consumed.
 func (s *Store) ReserveCheck(provider, kind string, now int64, globalGap, providerGap time.Duration) (int64, error) {
+	return s.reserveCheck(context.Background(), provider, kind, now, globalGap, providerGap, nil)
+}
+
+// LogoTarget records why a channel selected an image. A single download may
+// supply multiple tuners, but at least one must still want it at dispatch.
+type LogoTarget struct {
+	ID    string
+	Guide bool
+}
+
+// ReserveLogoCheck shares catalogue pacing. Recheck mappings under the write
+// lock and acquire capacity only when the database is ready to commit. The
+// caller must release any capacity it acquires even if the commit fails.
+func (s *Store) ReserveLogoCheck(ctx context.Context, raw string, targets []LogoTarget, globalGap, providerGap time.Duration, admit func() error) (bool, error) {
+	ready, err := s.reserveCheck(ctx, raw, "api", 0, globalGap, providerGap, func(tx *sql.Tx) error {
+		for _, target := range targets {
+			eligible, err := logoEligible(ctx, tx, target.ID, raw, target.Guide)
+			if err != nil {
+				return err
+			}
+			if eligible {
+				return admit()
+			}
+		}
+		if len(targets) == 0 {
+			return admit()
+		}
+		return sql.ErrNoRows
+	})
+	return ready == 0 && err == nil, err
+}
+
+func (s *Store) reserveCheck(ctx context.Context, provider, kind string, now int64, globalGap, providerGap time.Duration, admit func(*sql.Tx) error) (int64, error) {
 	provider = ProviderKey(provider)
-	tx, e := s.DB.Begin()
+	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return 0, e
 	}
@@ -59,6 +93,11 @@ func (s *Store) ReserveCheck(provider, kind string, now int64, globalGap, provid
 	}
 	if _, e = tx.Exec("UPDATE provider_rates SET "+column+"=? WHERE provider=?", now+providerGap.Milliseconds(), provider); e != nil {
 		return 0, e
+	}
+	if admit != nil {
+		if e = admit(tx); e != nil {
+			return 0, e
+		}
 	}
 	if realClock {
 		return 0, tx.Commit()

@@ -3,6 +3,7 @@ package budget
 import (
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestLimitsPriorityAndRelease(t *testing.T) {
@@ -75,4 +76,37 @@ func TestGuidePlanningMatchesAdmissionWithoutTakingCapacity(t *testing.T) {
 	check(3, "two", 1, false)
 	release()
 	check(3, "two", 1, true)
+}
+
+// Cleanup holds the budget lock before taking the database write lock.
+// Artwork admission already has the write lock and must yield immediately.
+func TestLogoYieldsToProtectedAccounts(t *testing.T) {
+	b := New(3, 1)
+	done := make(chan bool, 1)
+	err := b.WithProtectedAccounts(func(_ []int64) error {
+		go func() {
+			release, ok := b.ReserveLogo("art.example")
+			if ok {
+				release()
+			}
+			done <- ok
+		}()
+		select {
+		case ok := <-done:
+			if ok {
+				t.Error("acquired a slot during catalogue cleanup")
+			}
+		case <-time.After(time.Second):
+			t.Error("logo admission waited for the cleanup lock")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, ok := b.ReserveLogo("art.example")
+	if !ok {
+		t.Fatal("no slot after cleanup")
+	}
+	release()
 }

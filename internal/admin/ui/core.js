@@ -18,7 +18,7 @@ export async function api(path, method = 'GET', body) {
   });
   if (authorization) headers.set('Authorization', authorization);
   let payload = body;
-  if (body && !(body instanceof FormData)) {
+  if (body && !(body instanceof FormData) && !(body instanceof Blob)) {
     headers.set('Content-Type', 'application/json');
     payload = JSON.stringify(body)
   }

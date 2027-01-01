@@ -72,7 +72,7 @@ func bulkResultSize(stations map[string]*station) int {
 	// as retained string bytes. Retain parsed listings only.
 	size := 256
 	for id, st := range stations {
-		size += 256 + len(id) + cap(st.names)*16 + cap(st.programmes)*128
+		size += 256 + len(id) + len(st.logo) + cap(st.names)*16 + cap(st.programmes)*128
 		for _, name := range st.names {
 			size += len(name)
 		}

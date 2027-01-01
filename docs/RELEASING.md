@@ -14,6 +14,10 @@ Future alpha milestones are planned for GitHub only. For a source preview, merge
 
 The highest stable version automatically becomes GitHub Latest and Docker `latest`. A stable release also moves its minor tag (for example `1.3`). Set `promote_latest` only if the run should fail when the version cannot become Latest.
 
+## 1.4 beta
+
+Use the exact beta version on `main` and leave `promote_latest` off. Confirm the plan enables native apps, sets no minor tag, and leaves Latest off. Check the macOS and Windows installers, both standalone Linux archives, and both Linux container images before approving publication. Keep the default Compose and Unraid installations on stable 1.3 through the beta.
+
 ## Final 1.2 backport
 
 The final 1.2 backport, [v1.2.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.4), shipped from the protected `release/1.2` branch. Docker `1.2` points to that release. GitHub Latest and Docker `latest` continue to track 1.3.
@@ -29,7 +33,7 @@ Review the checks and both platform digests before approving. The job publishes 
 ## Recovery and verification
 
 - Before publication, check that the exact tag is unused and the source was reviewed. If a run fails partway through, check GitHub and the registry before retrying. Keep a partial release in draft and preserve any published version.
-- For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. For 1.3, check that [upgrade and restore tests](TESTING.md#upgrade-and-restore-checks) covered every stable 1.3 patch and the latest stable 1.2 release.
+- For every tag moved, verify both platform digests. Pull by digest and test a fresh start. Check the revision labels, embedded source, defaults, and zero accounts. Record which Plex clients and viewing durations were actually tested. For 1.4, check that [upgrade and restore tests](TESTING.md#upgrade-and-restore-checks) covered all existing stable 1.4 and 1.3 patches and the latest stable 1.2 release.
 - Publishing does not deploy to a running installation. Backups are manual. Keep appdata, host operations, credentials, test executables, and private development history out of the public repo and runtime image.
 
 After promoting `latest`, check the public Docker Hub overview. The workflow copies it from the release checkout. For a later documentation correction, merge it into `main` and run **Sync Docker Hub** there. If the update fails, use the repository owner account to save `docs/DOCKER-HUB.md` and the short description in `scripts/update-hub-description.py`, then read back both public fields.

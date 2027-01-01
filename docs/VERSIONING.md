@@ -8,7 +8,7 @@ Keep the documented HTTP API, tuner endpoints and identities, environment variab
 
 On startup, recognise older supported data and migrate it before serving requests or starting workers. Keep the existing `/data` and preserve accounts, settings, channels, and tuners. Users should be able to upgrade directly without exporting data or installing intermediate versions.
 
-Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades from the latest stable 1.2 release to 1.3.
+Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades to 1.4 from the latest stable 1.2 release and every stable 1.3 patch.
 
 ## Data compatibility within a stable series
 
@@ -22,7 +22,8 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 | Series | Status |
 | --- | --- |
-| 1.3 | Current stable series, default for new installations, and the focus of development. |
+| 1.4 | In beta on `main`. Test on separate data. |
+| 1.3 | Current stable series and default for new installations. |
 | 1.2 | Unmaintained. [v1.2.4](https://github.com/fxPPC/Antennarr/releases/tag/v1.2.4) is its final release. |
 | 1.1 | Unmaintained. v1.1.4 is its final release. |
 | 1.0 | Unmaintained. v1.0.9 is its final release. |
@@ -53,3 +54,7 @@ Before promoting a beta, test empty, single-market, and multi-market installs, d
 ## 1.3 data format
 
 Version 1.3 upgrades the catalogue to schema 12. To go back to 1.2, use the 1.2 image or installer and restore a backup made in 1.2. Keep the original ports and tuner addresses. [Upgrade and rollback](INSTALL.md#upgrade)
+
+## 1.4 data format
+
+The 1.4 beta keeps schema 12 and adds optional tables for channel artwork. Full backups include the cached images, uploads, and private source information. Lineup exports omit artwork. Keep a full backup made with your stable version before trying a beta.

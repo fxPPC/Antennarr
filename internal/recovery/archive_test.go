@@ -9,6 +9,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -80,6 +82,13 @@ func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
 		}
 		return out
 	}
+	var art bytes.Buffer
+	if e = png.Encode(&art, image.NewGray(image.Rect(0, 0, 3, 5))); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.SetCustomLogo(t.Context(), "primary", id, art.Bytes()); e != nil {
+		t.Fatal(e)
+	}
 	before := capture(c, s)
 	name, e := recovery.Create(root, base, s)
 	if e != nil {
@@ -110,6 +119,9 @@ func TestFullBackupRestorePreservesTunerAndHistory(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer restored.Close()
+	if _, data, err := restored.AdminLogo(t.Context(), "primary", id); err != nil || !bytes.Equal(data, art.Bytes()) {
+		t.Fatal("custom channel logo lost", err)
+	}
 	var assignments int
 	if e = restored.DB.QueryRow("SELECT count(*) FROM channels WHERE profile_id='primary'").Scan(&assignments); e != nil || assignments != 1 {
 		t.Fatal("channel tuner assignment lost", assignments, e)

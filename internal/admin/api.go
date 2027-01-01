@@ -84,6 +84,7 @@ type API struct {
 	Restart                 func()
 	operations              sync.RWMutex
 	importQueue             importQueue
+	logoUpload              atomic.Bool
 	importing               atomic.Bool
 	backingUp               atomic.Bool
 	maintenance             atomic.Bool
@@ -157,6 +158,7 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 		pattern string
 		fn      http.HandlerFunc
 	}{
+		{"GET /api/channel-logo", a.channelLogo}, {"POST /api/channel-logo", a.channelLogo}, {"DELETE /api/channel-logo", a.channelLogo},
 		{"GET /api/guide", a.guideRequest}, {"GET /api/guide/channel", a.guideRequest}, {"GET /api/guide/stations", a.guideRequest},
 		{"POST /api/guide/pin", a.guideRequest}, {"POST /api/guide/feed", a.guideRequest}, {"POST /api/guide/refresh", a.guideRequest},
 		{"POST /api/input/portal", a.portal}, {"POST /api/input/portal/refresh", a.refreshPortal},
@@ -175,7 +177,8 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 				failure(w, 400, "Request identifier or query is too long")
 				return
 			}
-			if r.Method != "GET" && r.Header.Get("X-Antennarr-Request") != "1" {
+			read := r.Method == http.MethodGet || (r.Method == http.MethodHead && r.URL.Path == "/api/channel-logo")
+			if !read && r.Header.Get("X-Antennarr-Request") != "1" {
 				http.Error(w, "Required request header missing", 403)
 				return
 			}
@@ -200,7 +203,7 @@ func (a *API) Register(mux *http.ServeMux, auth func(http.HandlerFunc) http.Hand
 					failure(w, 409, "Backup is being packaged; try again shortly")
 					return
 				}
-			} else if r.Method != http.MethodGet {
+			} else if !read {
 				// Dashboard polling reads the live store. Only mutations and tune
 				// starts must exclude maintenance and the backup snapshot.
 				a.operations.RLock()
@@ -259,14 +262,24 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 		failure(w, 500, "Channels unavailable")
 		return
 	}
-	response(w, v)
+	art, err := a.Store.ChannelLogos(r.Context(), r.URL.Query().Get("profile_id"))
+	if err != nil {
+		failure(w, 500, "Channel logos unavailable")
+		return
+	}
+	out := make([]channelView, len(v))
+	for i, c := range v {
+		logo := art[c.ID]
+		out[i] = channelView{Channel: c, LogoRevision: logo.Revision, LogoCustom: logo.Custom}
+	}
+	response(w, out)
 }
 func (a *API) saveChannel(w http.ResponseWriter, r *http.Request) {
-	var c catalog.Channel
+	var c channelView
 	if !decode(w, r, &c) {
 		return
 	}
-	id, e := a.Store.SaveChannel(c)
+	id, e := a.Store.SaveChannel(c.Channel)
 	if e != nil {
 		failure(w, 400, e.Error())
 		return

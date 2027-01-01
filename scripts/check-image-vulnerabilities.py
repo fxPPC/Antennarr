@@ -12,7 +12,7 @@ def approved_finding(match, approvals):
     """
     vulnerability, package = match['vulnerability'], match['artifact']
     fix = vulnerability.get('fix', {})
-    if fix.get('state') == 'fixed' or fix.get('versions'):
+    if not fix or fix.get('state') == 'fixed' or fix.get('versions') or fix.get('available'):
         return False
     identity = {
         'id': vulnerability['id'], 'package': package['name'],

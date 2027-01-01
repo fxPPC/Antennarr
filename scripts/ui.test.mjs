@@ -17,6 +17,53 @@ test('hung requests time out and release the refresh loop',async()=>{
 });
 
 import {profilePath, profileChannels, profileLabel} from '../internal/admin/ui/profiles.js';
+import {logoPath, bindLogoEditor} from '../internal/admin/ui/channel-logo.js';
+test('logo requests use a local URL scoped to the saved tuner, channel and revision', () => {
+  const channel = {profile_id:'uk & london', id:'a?b#c', number:'101'};
+  assert.equal(logoPath(channel), '/api/channel-logo?profile_id=uk+%26+london&id=a%3Fb%23c');
+  assert.equal(logoPath(channel, '1&2'), logoPath(channel) + '&v=1%262');
+  assert.throws(() => logoPath({id:'abc'}), /saved channel/);
+  assert.throws(() => logoPath({profile_id:'uk'}), /saved channel/);
+});
+test('logo edits upload raw images, handle errors, and ignore stale status after switching channels', async t => {
+  const original = globalThis.document;
+  const fields = {id:{value:'one'}, profile_id:{value:'primary'}};
+  const file = {}, result = {}, editor = {}, reset = {};
+  const nodes = {'#channel-form':{elements:fields}, '#logo-file':file, '#logo-editor':editor,
+    '#logo-result':result, '#logo-reset':reset, '#logo-upload':{}};
+  globalThis.document = {querySelector:key => nodes[key], activeElement:{}};
+  t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
+  let refreshes = 0;
+  bindLogoEditor(async () => { refreshes++; });
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response('Invalid image', {status:400}));
+  file.files = [{size:2 * 1024 * 1024 + 1}];
+  await file.onchange();
+  assert.equal(request.mock.callCount(), 0);
+  assert.match(result.textContent, /2 MiB/);
+  const image = new File(['image'], 'custom.webp', {type:'image/webp'});
+  file.files = [image];
+  await file.onchange();
+  assert.equal(result.textContent, 'Invalid image');
+  assert.equal(editor.disabled, false);
+  assert.equal(refreshes, 0);
+  const [path, options] = request.mock.calls[0].arguments;
+  assert.equal(path, '/api/channel-logo?profile_id=primary&id=one');
+  assert.equal(options.body, image);
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers.get('X-Antennarr-Request'), '1');
+  assert.equal(options.headers.has('Content-Type'), false);
+  request.mock.mockImplementation(async () => Response.json({ok:true}));
+  const pending = reset.onclick();
+  assert.equal(editor.disabled, true);
+  fields.id.value = 'two';
+  result.textContent = '';
+  await pending;
+  assert.equal(request.mock.calls[1].arguments[0], path);
+  assert.equal(request.mock.calls[1].arguments[1].method, 'DELETE');
+  assert.equal(refreshes, 1);
+  assert.equal(result.textContent, '');
+  assert.equal(editor.disabled, false);
+});
 test('lineup operations always name their tuner, including reserved characters', () => {
  assert.equal(profilePath('/api/lineup', 'uk-london'), '/api/lineup?profile_id=uk-london');
  assert.equal(profilePath('/api/channels?enabled=1', 'uk & london'), '/api/channels?enabled=1&profile_id=uk+%26+london');

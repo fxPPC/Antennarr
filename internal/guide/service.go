@@ -150,6 +150,8 @@ func (s *Service) Preempt() {
 }
 
 type snapshot struct {
+	Logo *stationLogo `json:"logo,omitempty"`
+
 	RefillBusy      bool        `json:"refill_busy,omitempty"`
 	SourceIssues    []string    `json:"source_issues,omitempty"`
 	Schedule        []Programme `json:"schedule"`
@@ -1048,6 +1050,7 @@ func (run *refreshRun) collect(j *job, stations map[string]*station, origin stri
 			if c == nil || (c.pin != sid && !catalog.GuideAllowed(c.ch, id, candidate.Name)) {
 				continue
 			}
+			candidate.logo = st.logo
 			if choices[ch] == nil {
 				choices[ch] = map[string]Candidate{}
 			}
@@ -1093,6 +1096,7 @@ func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error
 	// Calculate and serialise consensus outside the SQLite write transaction.
 	// Publishing below then swaps the entire completed generation atomically.
 	updated := map[string][]byte{}
+	clearLogo := map[string]bool{}
 	for id, c := range in.channels {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -1107,6 +1111,15 @@ func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error
 		record := c.old
 		if !c.attempted && (c.available || in.feeds[c.ch.ProfileID] != "") {
 			continue
+		}
+		// A failed feed is not evidence that the station lost its artwork.
+		if len(candidates) != 0 || c.reason == "" {
+			record.Logo = chooseLogo(candidates, c)
+		}
+		// A confirmed removal or station change retires the old image. A
+		// failed guide or a rotating URL for the same station can keep it.
+		if old := c.old.Logo; old != nil && (record.Logo == nil || record.Logo.Station != old.Station) {
+			clearLogo[id] = true
 		}
 		record.Checked = now
 		record.Schedule = resolved
@@ -1160,14 +1173,26 @@ func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error
 		}
 		// The network refresh runs outside this transaction. A station edit,
 		// disable, or pin correction during the fetch invalidates its result.
-		_, err := tx.ExecContext(ctx, `INSERT INTO guide_channels(channel_id,pin,snapshot)
+		aliases, _ := json.Marshal(c.ch.Aliases)
+		written, err := tx.ExecContext(ctx, `INSERT INTO guide_channels(channel_id,pin,snapshot)
     SELECT c.id,?,? FROM active_channels c JOIN output_profiles p ON p.id=c.profile_id WHERE c.id=? AND c.profile_id=? AND c.enabled=1 AND coalesce(json_extract(p.extensions,'$.guides_disabled'),0)=0
-    AND lower(c.region)=lower(?) AND c.name=?
+    AND lower(c.region)=lower(?) AND c.name=? AND c.aliases=?
     AND coalesce((SELECT value FROM settings WHERE name='channel_station:'||c.id),'')=?
     ON CONFLICT(channel_id) DO UPDATE SET snapshot=excluded.snapshot WHERE guide_channels.pin=excluded.pin`,
-			c.pin, string(data), id, c.ch.ProfileID, c.ch.Region, c.ch.Name, c.ch.Station)
+			c.pin, string(data), id, c.ch.ProfileID, c.ch.Region, c.ch.Name, string(aliases), c.ch.Station)
 		if err != nil {
 			return err
+		}
+		if clearLogo[id] {
+			n, err := written.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM channel_logos WHERE channel_id=? AND custom=0 AND source LIKE 'guide:%'`, id); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for profile, stations := range list {

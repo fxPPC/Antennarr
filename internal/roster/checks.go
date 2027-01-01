@@ -122,6 +122,11 @@ func (s *Service) discover(parent context.Context, v config.Settings, mode disco
 			return
 		}
 	}
+	if len(rows) > len(relevant) {
+		if err := s.Store.RefreshStreamLogos(ctx, a.ID, rows); err != nil && ctx.Err() == nil {
+			s.report("Refresh channel logos", err)
+		}
+	}
 	if err := s.Store.CatalogueChecked(a.ID, now); err != nil {
 		s.report("Save catalogue discovery", err)
 		return

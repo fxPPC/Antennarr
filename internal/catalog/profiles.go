@@ -185,6 +185,12 @@ func (s *Store) SaveProfile(p Profile) (Profile, error) {
 		return Profile{}, e
 	}
 	if !old.GuidesDisabled && p.GuidesDisabled {
+		// Disabling one tuner's guide clears its snapshots. Retire their
+		// images in the same transaction, preserving uploads and playlist art.
+		if _, e = tx.Exec(`DELETE FROM channel_logos WHERE custom=0 AND source LIKE 'guide:%'
+            AND channel_id IN (SELECT id FROM channels WHERE profile_id=?)`, p.ID); e != nil {
+			return p, e
+		}
 		if _, e = tx.Exec("UPDATE guide_channels SET snapshot='{}' WHERE channel_id IN (SELECT id FROM channels WHERE profile_id=?)", p.ID); e != nil {
 			return p, e
 		}
