@@ -3680,5 +3680,258 @@
         "severity": "High"
       }
     ]
+  },
+  "v1.4.0-beta.1": {
+    "reviewed_on": "2026-12-31",
+    "decision": "The maintainer approved only these 41 unfixed findings for v1.4.0-beta.1. Both final Linux reports must match the reviewed IDs, packages, versions, severities, and counts exactly, with no available fixes or ignored findings. See docs/security/1.4.0-beta.1-runtime-review.md.",
+    "require_exact": true,
+    "findings": [
+      {
+        "id": "CVE-2026-137076",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-150003",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-150646",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151018",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151019",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151020",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151021",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151022",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151023",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151024",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151025",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151026",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151027",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-151028",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151029",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151030",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151031",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-151032",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151033",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151034",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151035",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151036",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151037",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151038",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151039",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151040",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151041",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151042",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-151043",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151044",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-151045",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-152923",
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-154739",
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-154740",
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-154741",
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-154742",
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-155675",
+        "package": "ffmpeg-9.1",
+        "version": "9.1-r1",
+        "severity": "Low"
+      },
+      {
+        "id": "CVE-2026-157324",
+        "package": "busybox",
+        "version": "1.38.0-r4",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-157325",
+        "package": "busybox",
+        "version": "1.38.0-r4",
+        "severity": "Medium"
+      },
+      {
+        "id": "CVE-2026-157917",
+        "package": "openjpeg",
+        "version": "2.5.4-r5",
+        "severity": "High"
+      },
+      {
+        "id": "CVE-2026-157918",
+        "package": "openjpeg",
+        "version": "2.5.4-r5",
+        "severity": "High"
+      }
+    ]
   }
 }
