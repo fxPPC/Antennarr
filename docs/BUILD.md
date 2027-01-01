@@ -60,7 +60,7 @@ The test mounts the image, copies the app, ejects the image, and runs the instal
 
 ## Windows installer for x64 and ARM64
 
-Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261202 and verifies its SHA-256.
+Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261215 and verifies its SHA-256.
 
 ```sh
 for target in windows-amd64 windows-arm64; do
