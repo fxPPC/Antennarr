@@ -40,7 +40,13 @@ func (b *Budget) CanReserveLogo(provider string) bool {
 }
 
 func (b *Budget) ReserveLogo(provider string) (func(), bool) {
-	return b.reserve(-2, provider, 1, false, false, true)
+	// Catalogue cleanup holds this lock before opening a write transaction.
+	// Logo admission already holds that transaction, so it must never wait.
+	if !b.mu.TryLock() {
+		return nil, false
+	}
+	defer b.mu.Unlock()
+	return b.reserveLocked(-2, provider, 1, false, false, true)
 }
 
 // Replenishment is background traffic, but may coexist with live playback.
@@ -72,6 +78,10 @@ func (b *Budget) hasCapacityLocked(account int64, provider string, limit int, ex
 func (b *Budget) reserve(account int64, provider string, limit int, live, replenishment, exclusiveProvider bool) (func(), bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.reserveLocked(account, provider, limit, live, replenishment, exclusiveProvider)
+}
+
+func (b *Budget) reserveLocked(account int64, provider string, limit int, live, replenishment, exclusiveProvider bool) (func(), bool) {
 	if !b.hasCapacityLocked(account, provider, limit, exclusiveProvider) || (!live && !replenishment && b.live > 0) {
 		return nil, false
 	}

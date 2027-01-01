@@ -167,6 +167,8 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 	check("")
 	refresh()
 	check(sport)
+	cache(sport)
+	cached(true)
 	p, err := db.Profile(ch.ProfileID)
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +178,13 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("")
+	cached(false)
 	cache(sport)
+	cached(false)
+	p.GuidesDisabled = false
+	if _, err := db.SaveProfile(p); err != nil {
+		t.Fatal(err)
+	}
 	cached(false)
 }
 

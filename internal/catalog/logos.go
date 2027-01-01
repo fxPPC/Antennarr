@@ -51,7 +51,11 @@ const mappedStreamLogo = `EXISTS (
 	SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=l.channel_id AND ` + streamLogoAllowed + `
 	AND stream_logo_source(hint.url)=l.source)`
 
-const visibleLogo = `(l.custom=1 OR l.source LIKE 'guide:%' OR ` + mappedStreamLogo + `)`
+// An older writer can replace a guide snapshot without updating these
+// optional tables. Require a current icon, but allow signed URLs to rotate.
+const visibleLogo = `(l.custom=1 OR (l.source LIKE 'guide:%' AND EXISTS (
+    SELECT 1 FROM guide_channels g WHERE g.channel_id=l.channel_id AND json_type(g.snapshot,'$.logo')='object'
+)) OR (l.source LIKE 'stream:%' AND ` + mappedStreamLogo + `))`
 
 // Read metadata in one pass without loading image bodies into the lineup.
 func (s *Store) ChannelLogos(ctx context.Context, profile string) (map[string]LogoInfo, error) {
