@@ -91,7 +91,7 @@ Version 1.3 upgrades older catalogues to schema 12 before workers start. Save a 
 
 Repeat for each city. The playlist and guide share persistent channel IDs.
 
-## Channel logos (planned for 1.4)
+## Channel logos
 
 In **Tuners**, open a tuner’s **Lineup**, expand a channel, and select **Edit channel**. Choose **Upload logo** or **Replace logo**. Save a new channel first. Logo changes take effect immediately and leave other edits alone. **Use automatic logo** removes your upload and restores the cached provider image if there is one.
 

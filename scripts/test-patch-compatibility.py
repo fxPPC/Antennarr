@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise two same-minor server binaries against one disposable installation."""
+"""Exercise two schema-compatible server binaries against one disposable installation."""
 import argparse
 import base64
 from contextlib import contextmanager, ExitStack
@@ -132,7 +132,7 @@ class Installation:
         raise RuntimeError('Idle checker did not finish a pass')
 
 
-def exercise(baseline, candidate, app):
+def exercise(baseline, candidate, app, check_logo=False):
     with app.running(baseline):
         check(app.request('/api/profiles'), [], 'fresh installation')
         profile = app.request('/api/profiles', {'preset_id': 'us-nyc'})['id']
@@ -148,7 +148,7 @@ def exercise(baseline, candidate, app):
 
     with app.running(candidate):
         state = app.snapshot()
-        # New patch versions may expose new fields. Check every baseline value.
+        # New versions may expose new fields. Check every baseline value.
         check({k: state[k] for k in ('identity', 'plex', 'advertised')},
               {k: before[k] for k in ('identity', 'plex', 'advertised')}, 'upgraded tuner')
         for key, value in before['settings'].items():
@@ -162,6 +162,14 @@ def exercise(baseline, candidate, app):
         app.request('/api/settings', {'roster_target': 13})
         channel.update(aliases=['Fixture local', '-timeshift', 'Fixture HD'])
         app.request('/api/channels', channel)
+        if check_logo:
+            # An older writer may know nothing about the optional logo tables.
+            # Its channel edit and full backup must preserve uploaded artwork.
+            path = f"/api/channel-logo?profile_id={profile}&id={channel['id']}"
+            icon = Path(__file__).resolve().parents[1] / 'internal/admin/favicon.png'
+            app.request(path, icon.read_bytes(), content_type='image/png')
+            uploaded = app.request(path, raw=True)
+            check(uploaded.startswith(b'\x89PNG\r\n\x1a\n'), True, 'normalised channel logo')
         expected = app.snapshot()
 
     with app.running(baseline):
@@ -184,13 +192,18 @@ def exercise(baseline, candidate, app):
         next(c for c in expected['advertised'] if c['GuideNumber'] == channel['number'])['GuideName'] = saved['name']
         app.idle_pass()
         check(app.snapshot(), expected, 're-upgrade after older writer and restore')
+        if check_logo:
+            restored = next(c for c in app.request('/api/channels') if c['id'] == channel['id'])
+            check(restored.get('logo_custom'), True, 'custom logo after restore')
+            check(app.request(path, raw=True) == uploaded, True, 'logo bytes after restore')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('baseline', type=Path, help='Earlier same-minor server executable')
+    parser.add_argument('--check-logo', action='store_true', help='Verify a 1.4 upload through the older writer')
+    parser.add_argument('baseline', type=Path, help='Earlier schema-compatible server executable')
     parser.add_argument('candidate', type=Path, help='Candidate server executable')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='antennarr-patch-') as directory:
-        exercise(args.baseline.resolve(), args.candidate.resolve(), Installation(Path(directory)))
+        exercise(args.baseline.resolve(), args.candidate.resolve(), Installation(Path(directory)), args.check_logo)
     print('Passed baseline → candidate → older writer and backup/restore → candidate.')

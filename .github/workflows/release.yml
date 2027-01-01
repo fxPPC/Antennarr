@@ -24,6 +24,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       native_apps: ${{ steps.version.outputs.native_apps }}
+      linux_binaries: ${{ steps.version.outputs.linux_binaries }}
       minor_tag: ${{ steps.version.outputs.minor_tag }}
       promote_latest: ${{ steps.version.outputs.promote_latest }}
     steps:
@@ -141,7 +142,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: python3 scripts/check-image-vulnerabilities.py --require-clean --release-version "$RELEASE_VERSION" < /tmp/image-vulnerabilities.json
       - name: Package the tested standalone Linux binary
-        if: startsWith(needs.preflight.outputs.version, 'v1.3.')
+        if: needs.preflight.outputs.linux_binaries == 'true'
         env:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ needs.preflight.outputs.version }}
@@ -234,6 +235,13 @@ jobs:
           pattern: native-*
           merge-multiple: true
           path: release
+      - name: Verify the two tested Linux downloads
+        if: needs.preflight.outputs.linux_binaries == 'true'
+        run: |
+          shopt -s nullglob
+          archives=(release/antennarr-*-linux-*.tar.gz)
+          test "${#archives[@]}" -eq 2
+          for arch in amd64 arm64; do test -s "release/antennarr-$VERSION-linux-$arch.tar.gz"; done
       - name: Verify the two tested universal downloads
         if: needs.native-apps.result == 'success'
         run: |
@@ -289,9 +297,6 @@ jobs:
           git archive --format=tar.gz --prefix="antennarr-$VERSION/" HEAD > "release/antennarr-$VERSION-source.tar.gz"
           cd release
           shopt -s nullglob
-          if [[ "$VERSION" == v1.3.* ]]; then
-            for arch in amd64 arm64; do test -s "antennarr-$VERSION-linux-$arch.tar.gz"; done
-          fi
           sha256sum antennarr-*-source.tar.gz antennarr-*-linux-*.tar.gz wolfi-updates-linux-*.tar.gz antennarr-*.dmg antennarr-*-setup.exe sbom-*.spdx.json vulnerabilities-*.json jellyfin-*.json IMAGE-DIGEST.txt > SHA256SUMS
         id: publication
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

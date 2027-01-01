@@ -6,14 +6,14 @@ Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antenn
 
 For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.
 
-PRs that affect desktop packaging or entry points run six smoke tests. Both universal installers are tested against v1.3.1 on AMD64 and ARM64. Windows has separate clean installs, and each Mac test also launches a fresh data directory. Releases add tests on macOS 26 and Windows 2022, plus one upgrade from v1.2.3 on each desktop platform. Update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together when a new stable baseline is published.
+PRs that affect desktop packaging or entry points run seven smoke tests. Both universal installers are tested against v1.3.3 on AMD64 and ARM64, with an extra upgrade from v1.3.1 on Apple Silicon. Windows has separate clean installs, and each Mac test also launches a fresh data directory. Releases add tests on macOS 26 and Windows 2022, plus one upgrade from v1.2.4 on each desktop platform. Update the installer checksums in `packaging/test-native.py` and the matrix in `.github/workflows/native-downloads.yml` together when a new stable baseline is published.
 
 ## Upgrade and restore checks
 
-Run `bash scripts/test-release-upgrades.sh` in a 1.3 checkout with release tags, Go, Python 3, FFmpeg, and FFprobe. It builds the candidate once and uses disposable data for each comparison.
+Run `bash scripts/test-release-upgrades.sh` in a 1.4 checkout with release tags, Go, Python 3, FFmpeg, and FFprobe. It builds the candidate once and uses disposable data for each comparison.
 
-- **Every stable 1.3 patch** tests reading and writing with both versions, downgrading, restoring a backup, and upgrading again.
-- **The latest stable 1.2 patch** tests migration to 1.3 and restores the original backup on both versions. It checks tuner identity, settings, accounts, and guide data.
+- **Every stable 1.3 and 1.4 patch** tests reading and writing with both versions, downgrading, restoring a backup, and upgrading again.
+- **The latest stable 1.2 patch** tests migration to 1.4 and restores the original backup on both versions. It checks tuner identity, settings, accounts, and guide data.
 
 To compare two binaries with the same database schema, build each with `go build -o /tmp/antennarr-baseline ./cmd/antennarr` or `go build -o /tmp/antennarr-candidate ./cmd/antennarr` in its respective checkout. Then run the following command on the same host.
 

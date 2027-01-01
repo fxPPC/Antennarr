@@ -6,7 +6,7 @@ RUN --mount=type=bind,source=packaging/runtime,target=/cache \
     sh /cache/fetch-updates.sh "$TARGETARCH" /packages
 
 FROM cgr.dev/chainguard/wolfi-base@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS runtime-base
-ARG VERSION=v1.3.3
+ARG VERSION=v1.4.0-beta.1
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Antennarr" org.opencontainers.image.version="${VERSION}" org.opencontainers.image.licenses="GPL-3.0-or-later" org.opencontainers.image.source="https://github.com/fxPPC/Antennarr" org.opencontainers.image.revision="${REVISION}"
 RUN --network=none --mount=type=bind,from=runtime-packages,source=/packages,target=/packages \
