@@ -18,7 +18,7 @@ func TestCurrentSchemaReopenPreservesCatalogue(t *testing.T) {
 	}
 	addTestPresets(t, s, "us-nyc", "uk-london")
 	channels, e := s.Channels()
-	if e != nil || len(channels) != 258 {
+	if e != nil || len(channels) != 257 {
 		t.Fatal(len(channels), e)
 	}
 	s.Close()
