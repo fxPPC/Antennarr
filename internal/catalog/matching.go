@@ -127,7 +127,9 @@ var compactQuality = regexp.MustCompile(`(?i)([\p{L}\p{N}][\p{L}\p{M}\p{N}]*?)(f
 // token ending in one of these suffixes; checking that first avoids a regexp
 // scan for the majority of tokens.
 func endsWithQualitySuffix(t string) bool {
-	for _, suffix := range [...]string{"fhd", "uhd", "hd", "sd", "1080p", "720p", "2160p"} {
+	// The case-insensitive regexp also matches long s. Removing [BK]
+	// can join two malformed bytes into U+017F after normalisation.
+	for _, suffix := range [...]string{"fhd", "uhd", "hd", "sd", "\u017fd", "1080p", "720p", "2160p"} {
 		if strings.HasSuffix(t, suffix) {
 			return true
 		}

@@ -2,10 +2,8 @@ package catalog
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -18,8 +16,8 @@ func equivHash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestEquivDump prints a hash of matching decisions over a broad deterministic
-// corpus. Run before and after a refactor and compare the hashes.
+// Baselines come from 6afc974a with the NYC change and this test harness.
+// Review any change to the matching decisions before updating the digests.
 func TestEquivDump(t *testing.T) {
 	var labels []string
 	add := func(s string) { labels = append(labels, s) }
@@ -94,7 +92,7 @@ func TestEquivDump(t *testing.T) {
 			fmt.Fprintf(&b, "L %q %q => key=%q country=%q guide=%q/%q words=%q amb=%v arg=%v ind=%q/%q conf=%q\n",
 				label, region, l.key, l.country, l.guide.key, l.guide.country, l.words, l.ambiguous, l.argentinaIdentified, l.indianService.key, l.indianService.country, l.confirmedName)
 			for _, c := range resolveProfileGroups(groups, l, "", nil) {
-				fmt.Fprintf(&b, "  -> %s\n", c.channel.ID)
+				fmt.Fprintf(&b, "  -> %q %q %q\n", c.channel.ProfileID, c.channel.Number, c.channel.Name)
 			}
 		}
 	}
@@ -116,7 +114,10 @@ func TestEquivDump(t *testing.T) {
 		fmt.Fprintf(&b, "M %d %s %s pos=%v neg=%v negID=%v guide=%v station=%q network=%q strict=%v\n",
 			i, m.channel.ID, m.channel.Name, pos, neg, negID, keys, m.stationKey, m.networkKey, m.strictGuide)
 	}
-	t.Logf("LABEL-HASH %s (%d labels)", equivHash(b.String()), len(labels))
+	const want = "9249691ea19bc46700c3b78f439e58dfe2d0791fea953f0fa333339caccdca9a"
+	if got := equivHash(b.String()); got != want {
+		t.Fatalf("matching changed across %d labels, got %s, want %s", len(labels), got, want)
+	}
 }
 
 // TestEquivImportHash imports a deterministic list and dumps the resulting
@@ -175,7 +176,10 @@ func TestEquivImportHash(t *testing.T) {
 			t.Fatal(e)
 		}
 		defer rows.Close()
-		cols, _ := rows.Columns()
+		cols, e := rows.Columns()
+		if e != nil {
+			t.Fatal(e)
+		}
 		vals := make([]any, len(cols))
 		ptrs := make([]any, len(cols))
 		for i := range vals {
@@ -214,14 +218,24 @@ func TestEquivImportHash(t *testing.T) {
 			count++
 		}
 		rows.Close()
+		if e := rows.Err(); e != nil {
+			t.Fatal(e)
+		}
 		fmt.Fprintf(&b, "%d settings rows\n", count)
 	}
-	_ = sql.ErrNoRows
-	h := equivHash(b.String())
-	t.Logf("IMPORT-HASH %s", h)
-	if p := os.Getenv("ANTENNARR_EQUIV_OUT"); p != "" {
-		if err := os.WriteFile(p, []byte(b.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	const want = "2b9ead28db11962b91f53953b48b3ddf420f6c790d040d87bdbcd9ed1bae27d3"
+	if got := equivHash(b.String()); got != want {
+		t.Fatalf("import changed, got %s, want %s", got, want)
+	}
+}
+
+func TestBackupMarkerAcrossInvalidUTF8(t *testing.T) {
+	rows, err := ingest.Parse([]byte("#EXTM3U\n#EXTINF:-1,BBC\xc5[BK]\xbfd\nhttps://fixture.invalid/channel.ts\n"))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("parse error: %v, count %d", err, len(rows))
+	}
+	key, _ := channelKey(rows[0].Name, "")
+	if key != "bbc" {
+		t.Fatalf("want bbc, got %q", key)
 	}
 }

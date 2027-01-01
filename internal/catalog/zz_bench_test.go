@@ -16,20 +16,24 @@ func benchChannels(b *testing.B, s *Store) {
 	}
 }
 
-func benchEntries(n int) []ingest.Entry {
+func benchEntries(b *testing.B, n int) []ingest.Entry {
 	out := make([]ingest.Entry, n)
 	for i := range out {
 		name := fmt.Sprintf("US: Service %d FHD", i%143)
 		if i%7 == 0 {
 			name = fmt.Sprintf("US: Other Channel %d", i)
 		}
-		out[i], _ = ingest.FromURL(fmt.Sprintf("https://fixture.example/live/%d.ts", i), name, "")
+		var err error
+		out[i], err = ingest.FromURL(fmt.Sprintf("https://fixture.example/live/%d.ts", i), name, "")
+		if err != nil {
+			b.Fatal(err)
+		}
 	}
 	return out
 }
 
 func BenchmarkBulkImport10k(b *testing.B) {
-	entries := benchEntries(10000)
+	entries := benchEntries(b, 10000)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		b.StopTimer()
@@ -54,7 +58,7 @@ func BenchmarkRelevantEntries10k(b *testing.B) {
 	}
 	defer s.Close()
 	benchChannels(b, s)
-	entries := benchEntries(10000)
+	entries := benchEntries(b, 10000)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, e = s.RelevantEntries(entries); e != nil {
@@ -70,28 +74,29 @@ func BenchmarkMatchOnly10k(b *testing.B) {
 	}
 	defer s.Close()
 	benchChannels(b, s)
-	channels, _ := readChannelMatchers(s.DB)
+	channels, err := readChannelMatchers(s.DB)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if len(channels) != 143 {
+		b.Fatalf("got %d channels, want 143", len(channels))
+	}
 	matchers := make([]channelMatcher, 0, len(channels))
 	for i := range channels {
 		matchers = append(matchers, channels[i])
 	}
 	groups := groupMatchers(matchers)
 	labels := make([]sourceLabel, 10000)
-	names := make([]string, 10000)
-	tvgs := make([]string, 10000)
 	for i := 0; i < 10000; i++ {
 		n := fmt.Sprintf("US: Service %d FHD", i%143)
 		if i%7 == 0 {
 			n = fmt.Sprintf("US: Other Channel %d", i)
 		}
 		labels[i] = sourceLabelWithID(n, "", "")
-		names[i] = n
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		for j := range labels {
-			_ = names[j]
-			_ = tvgs[j]
 			_ = resolveProfileGroups(groups, labels[j], "", nil)
 		}
 	}
