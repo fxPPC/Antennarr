@@ -38,7 +38,7 @@ class ReleaseOutputTests(unittest.TestCase):
 
     def test_1_4_payloads_and_universal_installers(self):
         valid = runpy.run_path(str(Path(__file__).with_name("test-native.py")))["valid_archive_name"]
-        for tag in ("v1.4.0-beta.1", "v1.4.0", "v1.4.12"):
+        for tag in ("v1.4.0-beta.1", "v1.4.0-beta.2", "v1.4.0", "v1.4.12"):
             self.assertEqual(builder.release_version(tag), tag)
             for arch in ("amd64", "arm64"):
                 self.assertTrue(valid(f"antennarr-{tag}-macos-universal.dmg", "macos", arch))

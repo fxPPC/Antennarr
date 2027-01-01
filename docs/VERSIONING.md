@@ -30,7 +30,7 @@ For each stable patch, test every earlier patch as both reader and writer using 
 
 - `main` is the default development branch, including the current download and installation guidance.
 - `stable` is the release branch for the current stable series. Backport fixes here by PR. The `RELEASE_LINE` file identifies the series in each checkout.
-- The protected `release/1.1` and `release/1.2` branches preserve the final backports for those series. Historical releases are preserved as Git tags.
+- The protected `release/1.0`, `release/1.1`, and `release/1.2` branches preserve the final releases of those series. Historical releases are preserved as Git tags.
 
 ## Release tags
 

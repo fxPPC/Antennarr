@@ -1,3 +1,15 @@
+# v1.4.0-beta.2
+
+This beta speeds up playlist imports and channel matching. Antennarr now prepares database statements once per batch and skips unnecessary scans of channel names. Thanks to jsvzhsgsh for [the performance improvements](https://github.com/fxPPC/Antennarr/pull/245).
+
+- The New York City preset now has 148 channels. REVOLT 291 has left the Spectrum guide. Ovation 187 was already absent. **Existing tuners keep their saved channels.** If you use this guide, remove REVOLT from your lineup and disable its old mapping in Plex.
+- New tests compare the stations selected for 17,567 channel labels across seven region settings and check the results of importing a playlist twice.
+- The Linux images update 27 runtime packages. This build also updates the date formatting library, browser test tools, and Windows build tools.
+
+**Test on a separate copy.** Back up your data first. Version 1.4 keeps schema 12. Restore your original backup to return to the stable version.
+
+Use the exact Docker tag `antennarr/antennarr:v1.4.0-beta.2`. The `1.3` and `latest` tags stay on the stable release. [Upgrade and recovery](https://github.com/fxPPC/Antennarr/blob/v1.4.0-beta.2/docs/INSTALL.md#upgrade)
+
 # v1.4.0-beta.1
 
 This beta adds channel logos to Overview, Lineup, and Guide. Jellyfin can read the same logos from the tuner’s M3U playlist and XMLTV guide. Channel IDs and playback addresses stay the same.

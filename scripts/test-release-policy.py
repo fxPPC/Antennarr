@@ -97,8 +97,8 @@ class ReleasePolicyTests(unittest.TestCase):
             policy.plan(version, "refs/heads/1.3", "1.3", stable)
 
     def test_1_4_beta_and_stable_assets_and_tags(self):
-        history = [released("v1.3.3")]
-        version = "v1.4.0-beta.1"
+        history = [released("v1.3.3"), released("v1.4.0-beta.1", prerelease=True)]
+        version = "v1.4.0-beta.2"
         beta = policy.plan(version, "refs/heads/main", "1.4", history)
         self.assertTrue(beta["native_apps"])
         self.assertTrue(beta["linux_binaries"])
