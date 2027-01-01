@@ -2,7 +2,9 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,6 +156,15 @@ https://one.example/live/u/p/2.ts
 		t.Fatal(err)
 	}
 	checkStreamLogo(t, s, id, entries[0].LogoURL)
+	// Reusing a numeric Xtream ID for an unrelated station must never
+	// attach the incoming station's artwork to a full, saved roster.
+	original := entries[0].LogoURL
+	entries[0].Name = "Other"
+	entries[0].LogoURL = entries[1].LogoURL
+	if err = s.RefreshStreamLogos(t.Context(), 1, entries); err != nil {
+		t.Fatal(err)
+	}
+	checkStreamLogo(t, s, id, original)
 	var streams int
 	if err = s.DB.QueryRow("SELECT count(*) FROM streams").Scan(&streams); err != nil || streams != 1 {
 		t.Fatal("logo refresh admitted another stream", streams, err)
@@ -180,9 +191,95 @@ func TestPortalLogoFollowsSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkStreamLogo(t, s, id, "")
+	if err := s.CacheLogo(t.Context(), id, channels[0].LogoURL, false, []byte("late"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var cached int
+	if err := s.DB.QueryRow("SELECT count(*) FROM channel_logos WHERE channel_id=?", id).Scan(&cached); err != nil || cached != 0 {
+		t.Fatal("accepted a late image for an unsubscribed portal channel", err)
+	}
 	channels[0].LogoURL = "https://art.example/new.png"
 	if _, err = s.SavePortalCatalogue(a, channels); err != nil {
 		t.Fatal(err)
 	}
 	checkStreamLogo(t, s, id, channels[0].LogoURL)
+}
+
+func TestStreamLogoSourceChanges(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	id, err := s.SaveChannel(Channel{Number: "1", Name: "News", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := ingest.Parse([]byte(`#EXTM3U
+#EXTINF:-1 tvg-id="news.us" tvg-logo="https://art.example/a.png",News
+https://one.example/live/u/p/9.ts
+#EXTINF:-1 tvg-logo="https://art.example/b.png",News
+https://two.example/other.ts
+#EXTINF:-1 tvg-logo="https://art.example/b.png",News
+https://two.example/another.ts
+`))
+	if err != nil || len(entries) != 3 {
+		t.Fatal(err)
+	}
+	if _, err := s.Import(entries, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	first, second := entries[0].LogoURL, entries[1].LogoURL
+	options, err := s.StreamLogoOptions(ctx)
+	if err != nil || !slices.Equal(options[id], []string{first, second}) {
+		t.Fatal("unexpected stream artwork options", err)
+	}
+	if ok, err := s.ReserveLogoCheck(ctx, second, []LogoTarget{{ID: id}}, 0, 0, func() error { return nil }); err != nil || !ok {
+		t.Fatal("secondary stream should be eligible for fallback", err)
+	}
+	other := entries[0]
+	other.TVGID, other.LogoURL = "sports.us", "https://art.example/sport.png"
+	if err := s.RefreshStreamLogos(ctx, 1, []ingest.Entry{other}); err != nil {
+		t.Fatal(err)
+	}
+	checkStreamLogo(t, s, id, first)
+	if err := s.CacheLogo(ctx, id, first, false, []byte("news"), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := s.AdminLogo(ctx, "primary", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := func() {
+		t.Helper()
+		if _, _, err := s.AdminLogo(ctx, "primary", id); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("admin retained an orphaned image", err)
+		}
+		if _, err := s.TunerLogo(ctx, "primary", rev); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("tuner retained an orphaned image", err)
+		}
+	}
+	if _, err := s.DB.Exec("UPDATE accounts SET state='manually_blocked' WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CacheLogo(ctx, id, first, false, []byte("late"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	hidden()
+	if _, err := s.DB.Exec("UPDATE accounts SET state='healthy' WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TunerLogo(ctx, "primary", rev); err != nil {
+		t.Fatal("late result displaced the previous image", err)
+	}
+	// Replace the link, then remove it before the next download. Neither
+	// the failed image update nor a different source may keep the old URL live.
+	for _, url := range []string{"https://art.example/new.png", ""} {
+		entries[0].LogoURL = url
+		if _, err := s.Import(entries[:1], "fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden()
 }

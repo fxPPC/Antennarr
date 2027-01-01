@@ -44,11 +44,20 @@ type LogoInfo struct {
 	RefreshAfter int64
 }
 
+// Hiding a stream image as soon as its last eligible mapping goes away
+// covers removals, account blocks and URL changes, even under an upload.
+// Never expose it through a previously published tuner URL either.
+const mappedStreamLogo = `EXISTS (
+	SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=l.channel_id AND ` + streamLogoAllowed + `
+	AND stream_logo_source(hint.url)=l.source)`
+
+const visibleLogo = `(l.custom=1 OR l.source LIKE 'guide:%' OR ` + mappedStreamLogo + `)`
+
 // Read metadata in one pass without loading image bodies into the lineup.
 func (s *Store) ChannelLogos(ctx context.Context, profile string) (map[string]LogoInfo, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT l.channel_id,l.revision,l.custom,l.source,l.refresh_after
 		FROM current_logos l JOIN channels c ON c.id=l.channel_id
-		WHERE ?='' OR c.profile_id=?`, profile, profile)
+		WHERE (?='' OR c.profile_id=?) AND `+visibleLogo, profile, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +78,7 @@ func (s *Store) AdminLogo(ctx context.Context, profile, id string) (string, []by
 	var rev string
 	var png []byte
 	err := s.DB.QueryRowContext(ctx, `SELECT l.revision,l.png FROM current_logos l
-		JOIN channels c ON c.id=l.channel_id WHERE c.profile_id=? AND c.id=?`, profile, id).Scan(&rev, &png)
+		JOIN channels c ON c.id=l.channel_id WHERE c.profile_id=? AND c.id=? AND `+visibleLogo, profile, id).Scan(&rev, &png)
 	return rev, png, err
 }
 
@@ -78,7 +87,7 @@ func (s *Store) AdminLogo(ctx context.Context, profile, id string) (string, []by
 func (s *Store) TunerLogo(ctx context.Context, profile, revision string) ([]byte, error) {
 	var png []byte
 	err := s.DB.QueryRowContext(ctx, `SELECT l.png FROM current_logos l JOIN active_channels c ON c.id=l.channel_id
-		WHERE l.revision=? AND c.profile_id=? AND c.enabled=1 LIMIT 1`, revision, profile).Scan(&png)
+		WHERE l.revision=? AND c.profile_id=? AND c.enabled=1 AND `+visibleLogo+` LIMIT 1`, revision, profile).Scan(&png)
 	return png, err
 }
 
@@ -101,18 +110,31 @@ func (s *Store) SetCustomLogo(ctx context.Context, profile, id string, png []byt
 	return nil
 }
 
+func logoMatchSQL(guide bool) string {
+	if guide {
+		return `EXISTS (SELECT 1 FROM guide_channels g JOIN output_profiles p ON p.id=c.profile_id
+			WHERE g.channel_id=c.id AND coalesce(json_extract(p.extensions,'$.guides_disabled'),0)=0
+			AND (g.snapshot->>'$.logo.url')=?)`
+	}
+	return `EXISTS (SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=c.id AND ` + streamLogoAllowed + ` AND hint.url=?)`
+}
+
+// Any eligible alternative may be downloaded while a preferred icon is in backoff.
+func logoEligible(ctx context.Context, tx *sql.Tx, id, raw string, guide bool) (bool, error) {
+	var ok bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM active_channels c WHERE c.id=? AND c.enabled=1
+		AND NOT EXISTS(SELECT 1 FROM channel_logos l WHERE l.channel_id=c.id AND l.custom=1)
+		AND `+logoMatchSQL(guide)+`)`, id, raw).Scan(&ok)
+	return ok, err
+}
+
 // Store automatic art separately so an upload wins even during a download.
 // Recheck the mapping in the same statement as the write. A pin change or
 // a removed source must not reintroduce obsolete art after a slow download.
 func (s *Store) CacheLogo(ctx context.Context, id, raw string, guide bool, png []byte, refresh time.Time) error {
 	source := logoSource(raw, guide)
-	match := `EXISTS (SELECT 1 FROM mappings m JOIN stream_logos l ON l.stream_id=m.stream_id
-		WHERE m.channel_id=c.id AND m.enabled=1 AND l.url=?)`
-	if guide {
-		match = `EXISTS (SELECT 1 FROM guide_channels g WHERE g.channel_id=c.id AND (g.snapshot->>'$.logo.url')=?)`
-	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO channel_logos(channel_id,custom,revision,png,source,refresh_after)
-		SELECT id,0,?,?,?,? FROM active_channels c WHERE c.id=? AND c.enabled=1 AND `+match+`
+		SELECT id,0,?,?,?,? FROM active_channels c WHERE c.id=? AND c.enabled=1 AND `+logoMatchSQL(guide)+`
 		ON CONFLICT(channel_id,custom) DO UPDATE SET revision=excluded.revision,png=excluded.png,
 		source=excluded.source,refresh_after=excluded.refresh_after`, fingerprint(string(png)), png, source, refresh.Unix(), id, raw)
 	return err

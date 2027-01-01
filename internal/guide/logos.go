@@ -25,8 +25,9 @@ func (icon *channelIcon) UnmarshalXML(d *xml.Decoder, start xml.StartElement) er
 // This record is private to the guide snapshot. Its URL can contain a signed
 // query and must stay out of the guide summaries and candidate search index.
 type stationLogo struct {
-	URL   string `json:"url"`
-	Match string `json:"match"`
+	URL     string `json:"url"`
+	Match   string `json:"match"`
+	Station string `json:"station"`
 }
 
 // Label and alias edits can change automatic matches while the previous
@@ -51,7 +52,7 @@ func chooseLogo(candidates []Candidate, c *channelInput) *stationLogo {
 		if v.logo == "" || (c.pin != "" && v.ID != c.pin) || (c.pin == "" && counts[v.Source] != 1) {
 			continue
 		}
-		return &stationLogo{URL: v.logo, Match: logoMatch(c.ch, c.pin)}
+		return &stationLogo{URL: v.logo, Match: logoMatch(c.ch, c.pin), Station: v.ID}
 	}
 	return nil
 }

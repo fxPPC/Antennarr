@@ -2,10 +2,13 @@ package guide
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"antennarr/internal/catalog"
 )
@@ -96,11 +99,26 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 			t.Fatalf("guide API failed or exposed provider artwork in %s", path)
 		}
 	}
+	cache := func(raw string) {
+		t.Helper()
+		if err := db.CacheLogo(ctx, ch.ID, raw, true, []byte("image"), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cached := func(want bool) {
+		t.Helper()
+		_, _, err := db.AdminLogo(ctx, ch.ProfileID, ch.ID)
+		if (want && err != nil) || (!want && !errors.Is(err, sql.ErrNoRows)) {
+			t.Fatalf("cached guide image wanted=%v, err=%v", want, err)
+		}
+	}
+	cache(news)
 	status = http.StatusServiceUnavailable
 	if err := s.Refresh(ctx); err == nil {
 		t.Fatal("expected temporary feed error")
 	}
 	check(news)
+	cached(true)
 	status = http.StatusOK
 	s.SetDisabled(true)
 	check("")
@@ -112,6 +130,7 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 	ch.Enabled, ch.Number = true, "802"
 	save()
 	check(news)
+	cached(true)
 	for _, tc := range []struct{ id, want string }{{"sport", sport}, {"blank", ""}, {"", news}} {
 		pin := ""
 		if tc.id != "" {
@@ -124,11 +143,24 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 		refresh()
 		check(tc.want)
 	}
+	cache(news)
 	ch.Name = "Sport"
 	save()
 	check("")
+	cache(news) // Image request started before the edit.
+	cached(false)
 	refresh()
 	check(sport)
+	cache(sport)
+	cached(true)
+	// A successful refresh explicitly removing the matched icon invalidates
+	// its cached copy, even without a new station name or guide URL.
+	original := body
+	body = strings.ReplaceAll(body, `<icon src="`+sport+`"/>`, "")
+	refresh()
+	check("")
+	cached(false)
+	body = original
 	if err := s.SetFeed(ctx, ch.ProfileID, "https://guide.example/replacement"); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +176,8 @@ func TestGuideLogoMatchesAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("")
+	cache(sport)
+	cached(false)
 }
 
 func TestAmbiguousGuideLogoRequiresPin(t *testing.T) {

@@ -167,8 +167,8 @@ func TestAutomaticLogos(t *testing.T) {
 	if err := s.Store.CacheLogo(ctx, "one", "https://art.example/one?sig=private", false, picture(t, 2, 2), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if state().Revision != info.Revision {
-		t.Fatal("stale result committed")
+	if state().Revision != "" {
+		t.Fatal("stale result committed or removed mapping still served")
 	}
 }
 
@@ -209,6 +209,12 @@ func TestMatchedGuideLogoAndFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// Direct transport tests use no channel selection. Background requests always
+// supply their planned targets for the catalogue to revalidate at dispatch.
+func (s *Service) download(ctx context.Context, raw string) ([]byte, error) {
+	return s.downloadSelected(ctx, raw, s.generation(), nil)
 }
 
 func TestPreemptAndRedirects(t *testing.T) {

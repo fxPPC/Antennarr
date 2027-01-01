@@ -450,9 +450,9 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 			if e != nil {
 				return 0, nil, e
 			}
-			// Xtream discovery can omit stream_icon even when the original
-			// playlist supplied tvg-logo. Only an explicit import can clear it.
-			if entry.LogoURL != "" || (explicitImport && oldID != 0) {
+			// A routine refresh can omit stream_icon. Keep playlist artwork
+			// unless a stream ID now belongs to a different station.
+			if entry.LogoURL != "" || (oldID != 0 && (explicitImport || !sameLogoStation(oldName, oldTVG, oldRegion, entry))) {
 				if err := saveStreamLogo(tx, id, entry.LogoURL); err != nil {
 					return 0, nil, err
 				}
@@ -607,6 +607,17 @@ func (s *Store) SaveChannel(c Channel) (string, error) {
 			return "", e
 		}
 		if _, e = tx.Exec("DELETE FROM guide_channels WHERE channel_id=? AND pin=''", c.ID); e != nil {
+			return "", e
+		}
+	} else if exists > 0 && refresh {
+		// An automatic guide image is tied to the matching rules. Preserve
+		// the programme schedule and any explicit pin or uploaded image.
+		if _, e = tx.Exec(`DELETE FROM channel_logos WHERE channel_id=? AND custom=0 AND source LIKE 'guide:%'
+			AND NOT EXISTS (SELECT 1 FROM guide_channels WHERE channel_id=? AND pin<>'')`, c.ID, c.ID); e != nil {
+			return "", e
+		}
+		if _, e = tx.Exec(`UPDATE guide_channels SET snapshot=json_remove(snapshot,'$.logo')
+			WHERE channel_id=? AND pin='' AND json_type(snapshot,'$.logo') IS NOT NULL`, c.ID); e != nil {
 			return "", e
 		}
 	}
