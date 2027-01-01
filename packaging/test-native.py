@@ -491,8 +491,10 @@ def windows_host_arch():
 def windows_reference_installer(root, version):
     # Pin the public artifact itself before executing it on a disposable runner.
     digests = {
+        "v1.3.3": {"universal": "675aefe49b641d89f7a53a59e5b384fc4fee7f3676c1debc9a6ae55c00ffc465"},
         "v1.3.1": {"universal": "3cedc8fdf6f18ce5f1825a521de998abca57b504387278f24df30df8bb0fb232"},
         "v1.3.0": {"universal": "cfff62c577c1bbb5b1946915964f284a1d16bbe42a8b0e66eac7d96607526ac3"},
+        "v1.2.4": {"universal": "9a319b150daeb150e711797670e9846e17a9f64707b7a9ab9648e4433f2af7e0"},
         "v1.2.3": {"universal": "4be498a0d7b2211a08ec0efac186aeb637ee5d999a101f55da666c15dcb61073"},
         "v1.2.2": {"universal": "3a3c5125783c3903e5e0f995eec55e7ee514765f6f5e8aecde9c56920d1234d0"},
         "v1.2.0": {"universal": "f99b622c1f71fa4bd4c8caa54d7fb62bd97db136ad8d2dcc262fcafddd72d3ad"},
@@ -647,7 +649,7 @@ def installed(archive, root, expected_sha256=None):
         active_firewall_test = firewall_requested()
         if active_firewall_test and not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Testing the private firewall rule requires an elevated disposable runner.")
-        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.3.1")
+        baseline = os.environ.get("ANTENNARR_TEST_WINDOWS_BASELINE", "v1.3.3")
         first = windows_reference_installer(root, baseline) if active_firewall_test else installer
         try:
             invalid = subprocess.run([installer, *flags, "/PORTRANGE=40000-40007", "/TASKS=", "/DIR=" + str(package)],
@@ -765,7 +767,10 @@ def seed_mac_upgrade(previous, root, arch):
     expected["antennarr-v1.2.2-macos-universal.dmg"] = "95adb1a8d6238ca6dd642c0fff78e4b79b83e741da80037562eb382ddcc660c0"
     expected["antennarr-v1.3.0-macos-universal.dmg"] = "3367ec87c7558593077921253aba39928e2bff3f8a2473dc8cc6b6066d9870f9"
     expected["antennarr-v1.3.1-macos-universal.dmg"] = "c9828587f611ed9aba5d7b1c2c08f14efad23d5d46eb3e8e58a10b278126c92e"
-    assert hashlib.sha256(previous.read_bytes()).hexdigest() == expected.get(previous.name), "Incorrect Mac upgrade fixture"
+    expected["antennarr-v1.2.4-macos-universal.dmg"] = "e5fbfc14bfa8708745f8afb3a794482076cba3a5b8916da1db882e9c331c67a6"
+    expected["antennarr-v1.3.3-macos-universal.dmg"] = "30c33ca2d045f3df2d90b5fd2992a21c9927ceedce4f656be6bac76c83aeea00"
+    if hashlib.sha256(previous.read_bytes()).hexdigest() != expected.get(previous.name):
+        raise ValueError("Incorrect Mac upgrade fixture")
     stable = root / "Stable installer"
     stable.mkdir()
     port = free_port_range()

@@ -1,3 +1,17 @@
+# v1.3.4
+
+- Large playlists import faster. Antennarr reuses database statements and avoids repeated work when matching channel names. Thanks to jsvzhsgsh for [the original changes](https://github.com/fxPPC/Antennarr/pull/245).
+- Saving a channel and moving to another draft no longer lets a late reply change the new draft. Opening **Edit** from the guide returns you to the channel editor.
+- If you change a channel’s aliases during a guide refresh, Antennarr discards the old match.
+- The New York City preset now contains 148 channels. REVOLT 291 has left the Spectrum guide. Ovation 187 was already absent. Existing tuners keep their saved channels. Remove REVOLT and its Plex mapping manually if needed.
+- The Linux image updates 33 packages, including glibc, GLib, and OpenSSL. The [Linux review](https://github.com/fxPPC/Antennarr/blob/v1.3.4/docs/security/1.3.4-runtime-review.md) covers 41 remaining findings, including 15 rated High, with no packaged fix reported.
+
+Back up your data before upgrading. This patch keeps schema 12 and remains compatible with earlier 1.3 releases. [Upgrade and restore](https://github.com/fxPPC/Antennarr/blob/v1.3.4/docs/INSTALL.md#upgrade)
+
+```sh
+docker pull antennarr/antennarr:v1.3.4
+```
+
 # v1.3.3
 
 - Antennarr remembers recent playback failures when choosing a replacement stream and prefers a backup on a different host when equally suitable sources are available.

@@ -241,6 +241,59 @@ func TestStationReassignmentDuringGuideFetch(t *testing.T) {
 	}
 }
 
+func TestAliasChangeDuringGuideFetch(t *testing.T) {
+	db, err := catalog.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	channel := catalog.Channel{ID: "local", Name: "Local", Number: "500", Aliases: []string{"Bulletins"}, Enabled: true, ProfileID: "primary"}
+	if _, err := db.SaveChannel(channel); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	raw := fmt.Sprintf(`<tv>
+		<channel id="bulletins"><display-name>Bulletins</display-name></channel>
+		<channel id="drama"><display-name>Drama</display-name></channel>
+		<programme channel="bulletins" start="%[1]s" stop="%[2]s"><title>Old match</title></programme>
+		<programme channel="drama" start="%[1]s" stop="%[2]s"><title>New match</title></programme>
+	</tv>`, now.Add(-time.Hour).Format("20060102150405 -0700"), now.Add(time.Hour).Format("20060102150405 -0700"))
+	svc, err := New(db, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		// The first refresh has already selected stations using the old alias.
+		if channel.Aliases[0] == "Bulletins" {
+			channel.Aliases = []string{"Drama"}
+			if _, err := db.SaveChannel(channel); err != nil {
+				return nil, err
+			}
+		}
+		return guideResponse(r, 200, raw), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := svc.SetFeed(ctx, "primary", "https://guide.example/feed"); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func() []Programme {
+		t.Helper()
+		if err := svc.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		out, err := svc.Programmes(ctx, "primary")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out[channel.ID]
+	}
+	if got := refresh(); len(got) != 0 {
+		t.Fatalf("published results for the old alias: %+v", got)
+	}
+	if got := refresh(); len(got) != 1 || got[0].Title != "New match" {
+		t.Fatalf("new alias did not match on the next refresh: %+v", got)
+	}
+}
+
 func TestXMLTVBritishClockChangeWithNamedOffsets(t *testing.T) {
 	// XMLTV's DTD explicitly uses BST as +0100. During the autumn clock
 	// change, the same local clock reading identifies two different broadcasts.

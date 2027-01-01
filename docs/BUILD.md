@@ -1,9 +1,9 @@
 # Build Antennarr
 
-To reproduce stable v1.3.3, start from its tag on every machine and follow the [build guide from that tag](https://github.com/fxPPC/Antennarr/blob/v1.3.3/docs/BUILD.md) for the matching tools and checksums. The tool versions listed on this page apply to the 1.3.3 release. Keep output outside the checkout so Docker doesn’t include it in the build.
+To reproduce stable v1.3.4, start from its tag on every machine and follow the [build guide from that tag](https://github.com/fxPPC/Antennarr/blob/v1.3.4/docs/BUILD.md) for the matching tools and checksums. The tool versions listed on this page apply to the 1.3.4 release. Keep output outside the checkout so Docker doesn’t include it in the build.
 
 ```sh
-git clone --branch v1.3.3 --depth 1 https://github.com/fxPPC/Antennarr.git
+git clone --branch v1.3.4 --depth 1 https://github.com/fxPPC/Antennarr.git
 cd Antennarr
 version=$(git describe --tags --exact-match)
 revision=$(git rev-parse HEAD)
@@ -36,7 +36,7 @@ sh scripts/fixtures.sh "$ANTENNARR_TEST_FIXTURES"
 sh packaging/test-runtime-media.sh
 ```
 
-The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.3.3 has the Docker tags `v1.3.3`, `1.3`, and `latest`. [Release procedure](RELEASING.md)
+The workflow scans each tested image, records its digest, and publishes both architectures together. Stable 1.3.4 has the Docker tags `v1.3.4`, `1.3`, and `latest`. [Release procedure](RELEASING.md)
 
 ## Universal macOS disk image
 
@@ -60,7 +60,7 @@ The test mounts the image, copies the app, ejects the image, and runs the instal
 
 ## Windows installer for x64 and ARM64
 
-Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261202 and verifies its SHA-256.
+Build both native payloads on Ubuntu 24.04 x86-64 with make, curl, NASM, and xz-capable tar. The media script downloads LLVM-MinGW 20261215 and verifies its SHA-256.
 
 ```sh
 for target in windows-amd64 windows-arm64; do

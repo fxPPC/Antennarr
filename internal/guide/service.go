@@ -1158,14 +1158,15 @@ func (s *Service) publish(ctx context.Context, run *refreshRun, now int64) error
 		if !valid[c.ch.ProfileID] {
 			continue
 		}
-		// The network refresh runs outside this transaction. A station edit,
-		// disable, or pin correction during the fetch invalidates its result.
+		// The network refresh runs outside this transaction. A station or
+		// alias edit, disable, or pin correction invalidates its result.
+		aliases, _ := json.Marshal(c.ch.Aliases)
 		_, err := tx.ExecContext(ctx, `INSERT INTO guide_channels(channel_id,pin,snapshot)
     SELECT c.id,?,? FROM active_channels c JOIN output_profiles p ON p.id=c.profile_id WHERE c.id=? AND c.profile_id=? AND c.enabled=1 AND coalesce(json_extract(p.extensions,'$.guides_disabled'),0)=0
-    AND lower(c.region)=lower(?) AND c.name=?
+    AND lower(c.region)=lower(?) AND c.name=? AND c.aliases=?
     AND coalesce((SELECT value FROM settings WHERE name='channel_station:'||c.id),'')=?
     ON CONFLICT(channel_id) DO UPDATE SET snapshot=excluded.snapshot WHERE guide_channels.pin=excluded.pin`,
-			c.pin, string(data), id, c.ch.ProfileID, c.ch.Region, c.ch.Name, c.ch.Station)
+			c.pin, string(data), id, c.ch.ProfileID, c.ch.Region, c.ch.Name, string(aliases), c.ch.Station)
 		if err != nil {
 			return err
 		}

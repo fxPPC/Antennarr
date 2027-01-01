@@ -57,17 +57,25 @@ jobs:
       - name: Exercise tuner loading and automatic retries in Chromium
         if: matrix.runner == 'ubuntu-24.04'
         run: |
-          npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.65.2
+          npm install --prefix "$RUNNER_TEMP/ui-deps" --no-audit --no-fund playwright@1.66.1
           "$RUNNER_TEMP/ui-deps/node_modules/.bin/playwright" install --with-deps chromium
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" node scripts/test-alpha-ui.mjs
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/ui-deps/node_modules/playwright" python3 scripts/test-tuner-loading.py
       - run: go vet ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: sh scripts/fixtures.sh /tmp/antennarr-fixtures
       - run: ANTENNARR_TEST_FIXTURES=/tmp/antennarr-fixtures go test -race -p 1 -timeout 15m ./...
       - if: matrix.runner == 'ubuntu-24.04'
         run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/antennarr-arm64 ./cmd/antennarr
       - run: docker compose -f compose.portable.yaml config --quiet
+      - name: Check the candidate image override without changing the stable default
+        run: |
+          version=$(sed -n 's/^ARG VERSION=//p' Dockerfile)
+          test -n "$version"
+          image="antennarr/antennarr:$version"
+          for file in compose.yaml compose.portable.yaml; do
+            test "$(ANTENNARR_IMAGE="$image" docker compose -f "$file" config --images)" = "$image"
+          done
       - name: Check the seven-port Compose configuration
         env:
           ANTENNARR_PORT_RANGE: 41000-41006

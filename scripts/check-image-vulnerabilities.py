@@ -12,7 +12,7 @@ def approved_finding(match, approvals):
     """
     vulnerability, package = match['vulnerability'], match['artifact']
     fix = vulnerability.get('fix', {})
-    if fix.get('state') == 'fixed' or fix.get('versions'):
+    if not fix or fix.get('state') == 'fixed' or fix.get('versions') or fix.get('available'):
         return False
     identity = {
         'id': vulnerability['id'], 'package': package['name'],
@@ -65,6 +65,8 @@ if __name__ == '__main__':
         sys.exit('The complete scan differs from the approved release findings')
     for match in blocked:
         v, package = match['vulnerability'], match['artifact']
-        print(f"{v['id']}: {package['name']} {package['version']} -> {', '.join(v['fix'].get('versions', []))}")
+        fix = v.get('fix') or {}
+        detail = ', '.join(fix.get('versions') or []) if fix else 'missing fix metadata'
+        print(f"{v['id']}: {package['name']} {package['version']} -> {detail}")
     print(f"{len(report['matches'])} findings retained; {len(blocked)} blocking findings")
     sys.exit(bool(blocked))

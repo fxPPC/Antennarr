@@ -34,8 +34,13 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 			return e
 		}
 	} else {
+		scopeStmt, e := tx.Prepare("INSERT OR IGNORE INTO rematch_scope VALUES(?)")
+		if e != nil {
+			return e
+		}
+		defer scopeStmt.Close()
 		for _, id := range ids {
-			if _, e := tx.Exec("INSERT OR IGNORE INTO rematch_scope VALUES(?)", id); e != nil {
+			if _, e := scopeStmt.Exec(id); e != nil {
 				return e
 			}
 		}
@@ -118,19 +123,41 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 	if e != nil {
 		return e
 	}
+	// Insert and remove mappings through statements prepared once per pass.
+	// Large imports add and retire thousands of pairs.
+	addStmt, e := tx.Prepare("INSERT OR IGNORE INTO mappings(channel_id,stream_id,enabled,origin) VALUES(?,?,1,'automatic')")
+	if e != nil {
+		return e
+	}
+	defer addStmt.Close()
+	deleteStmt, e := tx.Prepare("DELETE FROM mappings WHERE channel_id=? AND stream_id=? AND enabled=1")
+	if e != nil {
+		return e
+	}
+	defer deleteStmt.Close()
+	eventStmt, e := tx.Prepare("INSERT INTO events(happened,kind,channel_id,source_id,reason) SELECT ?,'roster_removed',channel_id,stream_id,'Source no longer meets channel identity rules' FROM roster WHERE channel_id=? AND stream_id=?")
+	if e != nil {
+		return e
+	}
+	defer eventStmt.Close()
+	rosterStmt, e := tx.Prepare("DELETE FROM roster WHERE channel_id=? AND stream_id=?")
+	if e != nil {
+		return e
+	}
+	defer rosterStmt.Close()
 	for _, m := range add {
-		if _, e = tx.Exec("INSERT OR IGNORE INTO mappings(channel_id,stream_id,enabled,origin) VALUES(?,?,1,'automatic')", m.channel, m.id); e != nil {
+		if _, e = addStmt.Exec(m.channel, m.id); e != nil {
 			return e
 		}
 	}
 	for _, m := range exclude {
-		if _, e = tx.Exec("DELETE FROM mappings WHERE channel_id=? AND stream_id=? AND enabled=1", m.channel, m.id); e != nil {
+		if _, e = deleteStmt.Exec(m.channel, m.id); e != nil {
 			return e
 		}
-		if _, e = tx.Exec("INSERT INTO events(happened,kind,channel_id,source_id,reason) SELECT ?,'roster_removed',channel_id,stream_id,'Source no longer meets channel identity rules' FROM roster WHERE channel_id=? AND stream_id=?", time.Now().Unix(), m.channel, m.id); e != nil {
+		if _, e = eventStmt.Exec(time.Now().Unix(), m.channel, m.id); e != nil {
 			return e
 		}
-		if _, e = tx.Exec("DELETE FROM roster WHERE channel_id=? AND stream_id=?", m.channel, m.id); e != nil {
+		if _, e = rosterStmt.Exec(m.channel, m.id); e != nil {
 			return e
 		}
 	}

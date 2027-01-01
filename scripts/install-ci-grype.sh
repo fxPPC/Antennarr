@@ -2,17 +2,17 @@
 # Seed the GitHub Actions tool cache used by anchore/scan-action. The tagged
 # release archives can be fetched directly even if GitHub's tag resolver is down.
 set -eu
-version=0.122.1
+version=0.124.0
 case "${RUNNER_ARCH:?}" in
   X64)
     asset=amd64
     cache_arch=x64
-    digest=f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+    digest=eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
     ;;
   ARM64)
     asset=arm64
     cache_arch=arm64
-    digest=819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
+    digest=aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145
     ;;
   *) echo "Unsupported Linux runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
 esac

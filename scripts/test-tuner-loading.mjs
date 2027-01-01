@@ -87,4 +87,68 @@ try {
   await settled();
   assert.deepEqual(uncaught, []);
   console.log('PASS tuner directory, empty and missing states, delayed navigation, settings and lineup retry');
+
+  await link(first).click();
+  await page.getByRole('button', {name: 'Add channel', exact: true}).click();
+  const form = page.locator('#channel-form');
+  const field = name => form.locator('[name=' + name + ']');
+  const save = form.getByRole('button', {name: 'Save channel'});
+  const result = form.locator('#channel-result');
+  const card = id => page.locator('[data-channel-id="' + id + '"]');
+  async function draft(number, name) {
+    await field('number').fill(number);
+    await field('name').fill(name);
+  }
+  // Hold a reply across Clear. A saved channel should appear in the list
+  // without attaching its ID or a status message to the new draft.
+  async function saveThenClear(number, name, fail = false) {
+    const release = Promise.withResolvers();
+    await page.route('**/api/channels', async route => {
+      const response = fail ? {status: 503, body: 'Old draft failed'} : {response: await route.fetch()};
+      await release.promise;
+      await route.fulfill(response);
+    }, {times: 1});
+    const pending = page.waitForResponse('**/api/channels');
+    try {
+      await save.click();
+      await form.locator('#clear-channel').click();
+      await draft(number, name);
+    } finally { release.resolve(); }
+    const reply = await pending;
+    assert.equal(reply.status(), fail ? 503 : 200);
+    await reply.finished();
+    const id = fail ? null : (await reply.json()).id;
+    if (id) await card(id).waitFor();
+    // Give the submit handler a turn to consume the error body.
+    else await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await field('id').inputValue(), '');
+    assert.equal(await field('name').inputValue(), name);
+    assert.equal(await result.textContent(), '');
+    return id;
+  }
+  await draft('9000', 'Discarded channel');
+  await saveThenClear('9001', 'First channel', true);
+  const firstID = await saveThenClear('9002', 'Second channel');
+  await save.click();
+  await result.filter({hasText: 'Channel saved.'}).waitFor();
+  const secondID = await field('id').inputValue();
+  assert.ok(secondID && secondID !== firstID);
+  await card(secondID).waitFor();
+  const channels = await (await page.request.get(admin + '/api/channels?profile_id=' + encodeURIComponent(first.id))).json();
+  assert.equal(channels.find(ch => ch.id === firstID)?.number, '9001');
+  assert.equal(channels.find(ch => ch.id === secondID)?.number, '9002');
+
+  // Reopening the same channel from Guide must reveal and focus the editor
+  // without losing any changes the operator left in it.
+  await field('name').fill('Unsaved name');
+  await page.locator('#edit-channel > summary').click();
+  await page.locator('[data-tuner-tab=guide]').click();
+  await page.locator('[data-tuner-tab=guide][aria-current=page]').waitFor();
+  await card(secondID).locator(':scope > summary').click();
+  await card(secondID).getByRole('button', {name: 'Edit channel'}).click();
+  await field('number').waitFor();
+  assert.equal(await field('name').inputValue(), 'Unsaved name');
+  assert.equal(await field('number').evaluate(el => el === document.activeElement), true);
+  assert.deepEqual(uncaught, []);
+  console.log('PASS channel draft isolation, late success and failure, and reopening the editor from Guide');
 } finally { await browser.close(); }

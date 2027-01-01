@@ -20,7 +20,7 @@ import {
 } from './core.js';
 let ready = false, profiles = [], presets = [], channels = [], selectedProfile = '';
 const channelCards = new Map(), profileCards = new Map();
-let listeners, loadingProfiles, viewKey = '', editReturn = '';
+let listeners, loadingProfiles, viewKey = '';
 let rosterByChannel = new Map(), guideByChannel = new Map(), liveByChannel = new Map();
 let guideReadAt = 0, refreshGeneration = 0;
 function applyGuideSnapshot(guides, monitor) {
@@ -126,13 +126,19 @@ export async function init() {
     const result = await patchSettings(v);
     if (result.settings && Number(f.elements.global_connections.value) === v.global_connections) f.elements.global_connections.value = result.settings.global_connections
   });
+  // Two new drafts in the same tuner both have an empty channel ID. A reset
+  // (Clear, Add, switching tuners or editing another channel) ends the draft.
+  let draftGeneration = 0;
+  $('#channel-form').onreset = () => { draftGeneration++; };
   $('#channel-form').onsubmit = async e => {
     e.preventDefault();
     const f = e.currentTarget;
+    const generation = ++draftGeneration;
     try {
-      await api('/api/channels', 'POST', {
-        id: f.elements.id.value,
-        profile_id: f.elements.profile_id.value || operationProfile(),
+      const id = f.elements.id.value, profileID = f.elements.profile_id.value || operationProfile();
+      const created = await api('/api/channels', 'POST', {
+        id,
+        profile_id: profileID,
         number: f.elements.number.value,
         name: f.elements.name.value,
         region: f.elements.region.value,
@@ -140,9 +146,17 @@ export async function init() {
         aliases: f.elements.aliases.value.split('\n').map(s => s.trim()).filter(Boolean),
         enabled: f.elements.enabled.checked
       });
-      $('#channel-result').textContent = 'Channel saved.';
-      await loadChannels();
-      const saved = channelCards.get(editReturn);
+      if (selectedProfile !== profileID) return;
+      if (generation === draftGeneration) {
+        // Further saves of this draft must update the channel we just created.
+        f.elements.id.value = created.id;
+        $('#channel-result').textContent = 'Channel saved.';
+      }
+      // Even an earlier draft may have been saved. Refresh the list from a
+      // snapshot taken after this write, without applying its reply to a new draft.
+      await loadChannels({afterSave: true});
+      if (generation !== draftGeneration || selectedProfile !== profileID) return;
+      const saved = id && channelCards.get(id);
       if (saved) {
         $('#edit-channel').open = false;
         saved.card.querySelector('summary').focus();
@@ -150,7 +164,7 @@ export async function init() {
         notice('Channel saved.');
       }
     } catch (e) {
-      $('#channel-result').textContent = e.message
+      if (generation === draftGeneration) $('#channel-result').textContent = e.message;
     }
   };
   $('#clear-channel').onclick = () => {
@@ -180,9 +194,9 @@ function tunerViewKey(scope = view()) {
   return JSON.stringify([scope.tuner, scope.coverage, scope.searching]);
 }
 
-function loadChannels() {
+function loadChannels({afterSave = false} = {}) {
   const scope = view(), key = tunerViewKey(scope);
-  if (loadingProfiles?.key === key) return loadingProfiles.promise;
+  if (!afterSave && loadingProfiles?.key === key) return loadingProfiles.promise;
   const request = {key};
   loadingProfiles = request;
   const current = () => loadingProfiles === request && tunerViewKey() === key;
@@ -519,13 +533,15 @@ function updateToolScope() {
   $('#reset-preset-channels').disabled = !profile?.preset_id;
 }
 function editChannel(ch) {
-  editReturn = ch.id;
-  selectProfile(ch.profile_id, true);
   const f = $('#channel-form');
-  for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
-  f.elements.aliases.value = (ch.aliases || []).join('\n');
-  f.elements.enabled.checked = ch.enabled;
+  if (f.elements.id.value !== ch.id || selectedProfile !== ch.profile_id) {
+    selectProfile(ch.profile_id, true);
+    for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
+    f.elements.aliases.value = (ch.aliases || []).join('\n');
+    f.elements.enabled.checked = ch.enabled;
+  }
   $('#edit-channel').open = true;
+  f.elements.number.focus({preventScroll:true});
   $('#edit-channel').scrollIntoView({
     block: 'nearest'
   })
@@ -563,7 +579,7 @@ function channelCard(ch, r, parent) {
     function buildBody() {
       const controls = el('div', undefined, 'row');
       controls.append(button('Refresh sources', () => entries(ch, list)), button('Edit channel', () => {
-        if (view().tuner !== ch.profile_id) {
+        if (view().tuner !== ch.profile_id || routeParams().get('tab') === 'guide') {
           location.hash = channelURL(ch.profile_id,{edit:ch.id});
           return;
         }
@@ -750,9 +766,9 @@ export async function route() {
     selected.card.open = true;
     selected.card.scrollIntoView({block:'nearest'});
   }
-  const row=channelCards.get(routeParams().get('edit'));
-  if(row && row.ch.profile_id===tuner && $('#channel-form').elements.id.value!==row.ch.id){
-    row.card.open=true;
+  const row = channelCards.get(routeParams().get('edit'));
+  if (row && row.ch.profile_id === tuner) {
+    row.card.open = true;
     editChannel(row.ch);
   }
 }

@@ -45,8 +45,13 @@ func TestFreshUSDefaultsPreserveEdits(t *testing.T) {
 	}
 	addTestPresets(t, s, "us-nyc")
 	ch, err := s.ChannelsForProfile("primary")
-	if err != nil || len(ch) != 149 {
+	if err != nil || len(ch) != 148 {
 		t.Fatalf("channels=%d err=%v", len(ch), err)
+	}
+	for _, c := range ch {
+		if c.Name == "REVOLT" || c.Name == "Ovation" {
+			t.Errorf("retired station %q still in the NYC preset on %s", c.Name, c.Number)
+		}
 	}
 	var accounts int
 	s.DB.QueryRow("SELECT count(*) FROM accounts").Scan(&accounts)
@@ -127,11 +132,11 @@ func TestApplyUSPresetAlignsGuideAndPreservesIDs(t *testing.T) {
 		}
 	}
 	result, e := s.ApplyUSPreset()
-	if e != nil || result.Added != 146 || result.Updated != 3 {
+	if e != nil || result.Added != 145 || result.Updated != 3 {
 		t.Fatal(result, e)
 	}
 	channels, e := s.Channels()
-	if e != nil || len(channels) != 149 {
+	if e != nil || len(channels) != 148 {
 		t.Fatal(len(channels), e)
 	}
 	found := map[string]Channel{}
@@ -145,7 +150,7 @@ func TestApplyUSPresetAlignsGuideAndPreservesIDs(t *testing.T) {
 		t.Fatal("guide numbers not used")
 	}
 	result, e = s.ApplyUSPreset()
-	if e != nil || result.Added != 0 || result.Updated != 149 {
+	if e != nil || result.Added != 0 || result.Updated != 148 {
 		t.Fatal("preset not idempotent", result, e)
 	}
 }
