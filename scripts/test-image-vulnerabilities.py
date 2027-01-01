@@ -1,4 +1,7 @@
 import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 
@@ -46,6 +49,26 @@ class GateTests(unittest.TestCase):
         self.assertFalse(gate.exact_review({'matches': []}, approvals))
         self.assertFalse(gate.exact_review({'matches': [match, match]}, approvals))
         self.assertEqual(gate.blocking_findings({'matches': [match]}, True, approvals), [match])
+
+    def test_missing_fix_metadata_or_available_update_blocks_reviewed_finding(self):
+        approved = {'id': 'CVE-test', 'package': 'pkg', 'version': '1', 'severity': 'High'}
+        match = {'vulnerability': {'id': 'CVE-test', 'severity': 'High'},
+                 'artifact': {'name': 'pkg', 'version': '1'}}
+        report = {'matches': [match]}
+        self.assertTrue(gate.exact_review(report, [approved]))
+        self.assertEqual(gate.blocking_findings(report, True, [approved]), [match])
+        match['vulnerability']['fix'] = {'versions': [], 'available': [{'version': '2'}]}
+        self.assertEqual(gate.blocking_findings(report, True, [approved]), [match])
+
+    def test_missing_fix_metadata_reports_the_blocked_package(self):
+        match = {'vulnerability': {'id': 'CVE-test', 'severity': 'High'},
+                 'artifact': {'name': 'pkg', 'version': '1'}}
+        result = subprocess.run([sys.executable, gate.__file__, '--require-clean'],
+                                input=json.dumps({'matches': [match]}), text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('CVE-test: pkg 1 -> missing fix metadata', result.stdout)
+        self.assertIn('1 blocking', result.stdout)
+        self.assertEqual(result.stderr, '')
 
     def test_incomplete_report_fails_closed(self):
         for report in [{}, {'matches': None}, {'matches': {}}]:

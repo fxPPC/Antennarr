@@ -4,6 +4,7 @@ import errno
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -34,6 +35,19 @@ class ReleaseOutputTests(unittest.TestCase):
                     "v1.1.2-beta.３", "v1.0.7", "v1.1.0-beta.1/other", "../v1.1.0-beta.1"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 builder.release_version(bad)
+
+    def test_1_3_payloads_and_universal_installers(self):
+        valid = runpy.run_path(str(Path(__file__).with_name("test-native.py")))["valid_archive_name"]
+        for tag in ("v1.3.0-beta.1", "v1.3.3", "v1.3.4", "v1.3.12"):
+            self.assertEqual(builder.release_version(tag), tag)
+            for arch in ("amd64", "arm64"):
+                self.assertTrue(valid(f"antennarr-{tag}-macos-universal.dmg", "macos", arch))
+                self.assertTrue(valid(f"antennarr-{tag}-windows-universal-setup.exe", "windows", arch))
+                self.assertTrue(valid(f"antennarr-{tag}-windows-{arch}.zip", "windows", arch))
+        for tag in ("v1.3.0-beta.01", "v1.3.0-rc.1", "v1.3.0-alpha.1", "v1.4.0"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                builder.release_version(tag)
+            self.assertFalse(valid(f"antennarr-{tag}-macos-universal.dmg", "macos", "arm64"))
 
     def test_directory_replacement_cannot_redirect_an_open_build(self):
         with builder.release_directory(self.output) as fd:

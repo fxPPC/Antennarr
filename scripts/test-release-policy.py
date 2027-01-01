@@ -90,11 +90,29 @@ class ReleasePolicyTests(unittest.TestCase):
         stable = [released("v1.2.2")]
         beta = policy.plan(version, ref, "1.3", stable)
         self.assertTrue(beta["native_apps"])
+        self.assertTrue(beta["linux_binaries"])
         self.assertTrue(beta["prerelease"])
         self.assertFalse(beta["promote_latest"])
         self.assertEqual(beta["minor_tag"], "")
         with self.assertRaises(ValueError):
             policy.plan(version, "refs/heads/1.3", "1.3", stable)
+
+    def test_1_3_patch_during_1_4_beta(self):
+        history = [released("v1.3.3"), released("v1.4.0-beta.2", prerelease=True)]
+        self.assertEqual(policy.latest_published(history), "v1.3.3")
+        version = "v1.3.4"
+        patch = policy.plan(version, "refs/heads/stable", "1.3", history, True)
+        self.assertTrue(patch["native_apps"])
+        self.assertTrue(patch["linux_binaries"])
+        self.assertFalse(patch["prerelease"])
+        self.assertTrue(patch["promote_latest"])
+        self.assertEqual(patch["minor_tag"], "1.3")
+        self.assertEqual(policy.latest_published(history + [released(version)]), version)
+        with self.assertRaises(ValueError):
+            policy.plan(version, "refs/heads/main", "1.3", history, True)
+        with self.assertRaises(ValueError):
+            policy.plan("v1.4.0", "refs/heads/stable", "1.3", history, True)
+        self.assertFalse(policy.plan("v1.2.4", "refs/heads/stable", "1.2", [])["linux_binaries"])
 
     def test_numeric_precedence(self):
         result = policy.plan("v1.10.0", "refs/heads/stable", "1.10", [released("v1.9.9")], True)

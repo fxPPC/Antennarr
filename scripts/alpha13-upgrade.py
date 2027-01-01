@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise migration and backup recovery between stable 1.2 and a 1.3 candidate."""
+"""Exercise migration and backup recovery between stable 1.2 and a schema 12 candidate."""
 import argparse
 from contextlib import closing
 import importlib.util
@@ -139,7 +139,7 @@ def exercise(root, baseline, candidate, source, baseline_version):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline-version", default="v1.2.3")
+    parser.add_argument("--baseline-version", default="v1.2.4")
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline_source", type=Path)

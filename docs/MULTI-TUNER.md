@@ -4,7 +4,7 @@ Each tuner has its own channels and Plex address. Choose from these 20 presets. 
 
 | City | Editable channels | Guide location | Verified Plex lineup |
 | --- | ---: | --- | --- |
-| New York City | 149 | 10001 | — |
+| New York City | 148 | 10001 | — |
 | London | 109 | SW1A 1AA | — |
 | Mexico City | 15 | 06000 | — |
 | Mumbai | 23 | 400001 | — |

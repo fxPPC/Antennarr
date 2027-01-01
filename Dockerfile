@@ -1,12 +1,12 @@
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go-tools
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go-tools
 
 FROM go-tools AS runtime-packages
 ARG TARGETARCH
 RUN --mount=type=bind,source=packaging/runtime,target=/cache \
     sh /cache/fetch-updates.sh "$TARGETARCH" /packages
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS runtime-base
-ARG VERSION=v1.3.3
+FROM cgr.dev/chainguard/wolfi-base@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1 AS runtime-base
+ARG VERSION=v1.3.4
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Antennarr" org.opencontainers.image.version="${VERSION}" org.opencontainers.image.licenses="GPL-3.0-or-later" org.opencontainers.image.source="https://github.com/fxPPC/Antennarr" org.opencontainers.image.revision="${REVISION}"
 RUN --network=none --mount=type=bind,from=runtime-packages,source=/packages,target=/packages \

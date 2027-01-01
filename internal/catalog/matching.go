@@ -26,20 +26,35 @@ var discoveryAcronym = regexp.MustCompile(`(?i)\b(investigation\s+discovery|disc
 
 var qualityPlus = regexp.MustCompile(`(?i)\b(fhd|uhd|hd|sd)\+($|\s)`)
 
+// Build each replacer once. normaliseName and channelKey run for every provider
+// label and every channel rule, so constructing them per call dominated the
+// matching profile.
+var plusAndReplacer = strings.NewReplacer("+", " plus ", "&", " and ")
+var h264Replacer = strings.NewReplacer("h.264", "h264", "H.264", "h264")
+var h265Replacer = strings.NewReplacer("h.265", "h265", "H.265", "h265")
+
 func normaliseName(s string) string {
-	s = qualityPlus.ReplaceAllString(norm.NFKC.String(html.UnescapeString(s)), "$1$2")
-	return strings.NewReplacer("+", " plus ", "&", " and ").Replace(s)
+	s = norm.NFKC.String(html.UnescapeString(s))
+	if strings.Contains(s, "+") {
+		s = qualityPlus.ReplaceAllString(s, "$1$2")
+	}
+	if strings.ContainsAny(s, "+&") {
+		s = plusAndReplacer.Replace(s)
+	}
+	return s
 }
 func nameWords(s string) []string { return words.FindAllString(strings.ToLower(normaliseName(s)), -1) }
 
 func exclusionWords(s string) []string {
 	out := []string{}
 	for _, t := range nameWords(s) {
-		if m := compactQuality.FindStringSubmatch(t); len(m) == 3 && !quality.MatchString(t) {
-			out = append(out, m[1], m[2])
-		} else {
-			out = append(out, t)
+		if endsWithQualitySuffix(t) {
+			if m := compactQuality.FindStringSubmatch(t); len(m) == 3 && !quality.MatchString(t) {
+				out = append(out, m[1], m[2])
+				continue
+			}
 		}
+		out = append(out, t)
 	}
 	return out
 }
@@ -79,6 +94,15 @@ var listingNumber = regexp.MustCompile(`^\s*[0-9]{1,5}\s*[:.|-]\s*`)
 // A leading number is decoration only when an actual service name follows it.
 // "5 | UK" is the British channel 5, not listing number 5 and an empty name.
 func stripListingNumber(name string) string {
+	// listingNumber is anchored on optional whitespace and a digit. Most labels
+	// start with a letter, so skip the regexp for those.
+	first := 0
+	for first < len(name) && (name[first] == ' ' || name[first] == '\t' || name[first] == '\n' || name[first] == '\f' || name[first] == '\r') {
+		first++
+	}
+	if first == len(name) || name[first] < '0' || name[first] > '9' {
+		return name
+	}
 	loc := listingNumber.FindStringIndex(name)
 	if loc == nil {
 		return name
@@ -99,10 +123,27 @@ func stripListingNumber(name string) string {
 
 var compactQuality = regexp.MustCompile(`(?i)([\p{L}\p{N}][\p{L}\p{M}\p{N}]*?)(fhd|uhd|hd|sd|1080p|720p|2160p)$`)
 
+// compactQualityToken receives lower-cased tokens. Its regexp can only match a
+// token ending in one of these suffixes; checking that first avoids a regexp
+// scan for the majority of tokens.
+func endsWithQualitySuffix(t string) bool {
+	// The case-insensitive regexp also matches long s. Removing [BK]
+	// can join two malformed bytes into U+017F after normalisation.
+	for _, suffix := range [...]string{"fhd", "uhd", "hd", "sd", "\u017fd", "1080p", "720p", "2160p"} {
+		if strings.HasSuffix(t, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // UHD wins over an attached HD suffix: ESPNUHD means ESPN UHD.
 // HBOFHD remains ambiguous with HBO Family's HBOF abbreviation plus HD.
 func compactQualityToken(t string) string {
 	if quality.MatchString(t) || t == "hbofhd" {
+		return t
+	}
+	if !endsWithQualitySuffix(t) {
 		return t
 	}
 	return compactQuality.ReplaceAllString(t, "$1")
@@ -130,8 +171,8 @@ func channelKey(name, region string) (string, string) {
 	name = discoveryAcronym.ReplaceAllString(name, "$1 ID")
 	name = stripListingNumber(backupMarker.ReplaceAllString(name, ""))
 	// Track bracketed country tags without turning ordinary brand words into tags.
-	name = strings.NewReplacer("h.264", "h264", "H.264", "h264").Replace(name)
-	name = strings.NewReplacer("h.265", "h265", "H.265", "h265").Replace(name)
+	name = h264Replacer.Replace(name)
+	name = h265Replacer.Replace(name)
 	original := sourceWords(name)
 	ts := words.FindAllString(strings.ToLower(name), -1)
 	for i, t := range ts {
