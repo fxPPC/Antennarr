@@ -394,6 +394,32 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 	if e = tx.QueryRow("SELECT coalesce(max(id),0) FROM accounts").Scan(&previousMax); e != nil {
 		return 0, nil, e
 	}
+	// One prepare per statement per batch. database/sql otherwise prepares and
+	// closes these statements for every imported entry, which dominated large
+	// imports (about 80k SQLite prepares for a 20k-entry list).
+	accountStmt, e := tx.Prepare(`INSERT INTO accounts(id,identity,provider,kind,secret,created,rate_key)
+		 VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,?,?,?,?)
+		 ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,rate_key=excluded.rate_key
+		 RETURNING id,(state='retired' AND last_failure_kind='full_connections')`)
+	if e != nil {
+		return 0, nil, e
+	}
+	defer accountStmt.Close()
+	provenanceStmt, e := tx.Prepare(`INSERT INTO provenance VALUES(?,?,?,?,?) ON CONFLICT(account_id,fingerprint) DO UPDATE SET last_seen=excluded.last_seen`)
+	if e != nil {
+		return 0, nil, e
+	}
+	defer provenanceStmt.Close()
+	existingStreamStmt, e := tx.Prepare("SELECT id,name,tvg_id,region FROM streams WHERE identity=?")
+	if e != nil {
+		return 0, nil, e
+	}
+	defer existingStreamStmt.Close()
+	streamStmt, e := tx.Prepare(`INSERT INTO streams(id,account_id,identity,name,tvg_id,region,secret) VALUES((SELECT max(coalesce((SELECT max(id) FROM streams),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_streams_highwater'),0))+1),?,?,?,?,?,?) ON CONFLICT(identity) DO UPDATE SET name=excluded.name,tvg_id=excluded.tvg_id,region=excluded.region,secret=excluded.secret RETURNING id`)
+	if e != nil {
+		return 0, nil, e
+	}
+	defer streamStmt.Close()
 	accounts := map[int64]bool{}
 	importedAt := time.Now()
 	now := importedAt.Unix()
@@ -415,11 +441,7 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 		}
 		var aid int64
 		var capacityRetired bool
-		e = tx.QueryRow(`INSERT INTO accounts(id,identity,provider,kind,secret,created,rate_key)
-		 VALUES((SELECT max(coalesce((SELECT max(id) FROM accounts),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_accounts_highwater'),0))+1),?,?,?,?,?,?)
-		 ON CONFLICT(identity) DO UPDATE SET secret=excluded.secret,rate_key=excluded.rate_key
-		 RETURNING id,(state='retired' AND last_failure_kind='full_connections')`,
-			identity, u.Host, entry.Kind, protected, now, ProviderKey(u.Host)).Scan(&aid, &capacityRetired)
+		e = accountStmt.QueryRow(identity, u.Host, entry.Kind, protected, now, ProviderKey(u.Host)).Scan(&aid, &capacityRetired)
 		if e != nil {
 			return 0, nil, e
 		}
@@ -433,7 +455,7 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 			}
 			accounts[aid] = aid > previousMax || restored
 		}
-		_, e = tx.Exec(`INSERT INTO provenance VALUES(?,?,?,?,?) ON CONFLICT(account_id,fingerprint) DO UPDATE SET last_seen=excluded.last_seen`, aid, fingerprint(provenance), provenance, now, now)
+		_, e = provenanceStmt.Exec(aid, fingerprint(provenance), provenance, now, now)
 		if e != nil {
 			return 0, nil, e
 		}
@@ -441,12 +463,12 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 			identity := s.streamIdentity(entry)
 			var oldID int64
 			var oldName, oldTVG, oldRegion string
-			e = tx.QueryRow("SELECT id,name,tvg_id,region FROM streams WHERE identity=?", identity).Scan(&oldID, &oldName, &oldTVG, &oldRegion)
+			e = existingStreamStmt.QueryRow(identity).Scan(&oldID, &oldName, &oldTVG, &oldRegion)
 			if e != nil && e != sql.ErrNoRows {
 				return 0, nil, e
 			}
 			var id int64
-			e = tx.QueryRow(`INSERT INTO streams(id,account_id,identity,name,tvg_id,region,secret) VALUES((SELECT max(coalesce((SELECT max(id) FROM streams),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_streams_highwater'),0))+1),?,?,?,?,?,?) ON CONFLICT(identity) DO UPDATE SET name=excluded.name,tvg_id=excluded.tvg_id,region=excluded.region,secret=excluded.secret RETURNING id`, aid, identity, entry.Name, entry.TVGID, entry.Region, protected).Scan(&id)
+			e = streamStmt.QueryRow(aid, identity, entry.Name, entry.TVGID, entry.Region, protected).Scan(&id)
 			if e != nil {
 				return 0, nil, e
 			}
