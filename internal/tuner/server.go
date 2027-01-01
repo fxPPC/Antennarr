@@ -10,6 +10,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -185,54 +186,16 @@ func (s *Server) serveChannel(w http.ResponseWriter, r *http.Request, ch config.
 			return
 		}
 	}
-	data, release, err := s.Streams.Subscribe(ch.ID, descriptor)
+	viewer, err := s.Streams.SubscribeViewer(r.Context(), ch.ID, descriptor)
 	unlock()
 	if err != nil {
-		http.Error(w, "No tuner available", 503)
-		return
-	}
-	defer release()
-	// Do not return HTTP 200 before receiving media.
-	startup := time.NewTimer(30 * time.Second)
-	defer startup.Stop()
-	var first []byte
-	select {
-	case first = <-data:
-		if len(first) == 0 {
-			http.Error(w, "Media unavailable", 502)
-			return
+		if r.Context().Err() == nil {
+			slog.Warn("tuner request rejected", "channel_id", stream.LogChannelID(ch.ID), "reason", "tuner_unavailable")
+			http.Error(w, "No tuner available", http.StatusServiceUnavailable)
 		}
-	case <-r.Context().Done():
-		return
-	case <-startup.C:
-		http.Error(w, "Media startup timeout", 504)
 		return
 	}
-	w.Header().Set("Content-Type", "video/mpeg")
-	rc := http.NewResponseController(w)
-	send := func(b []byte) error {
-		_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if _, err := w.Write(b); err != nil {
-			return err
-		}
-		return rc.Flush()
-	}
-	if send(first) != nil {
-		return
-	}
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case b, ok := <-data:
-			if !ok {
-				return
-			}
-			if send(b) != nil {
-				return
-			}
-		}
-	}
+	serveViewer(w, r, ch.ID, viewer)
 }
 
 type deviceDescription struct {

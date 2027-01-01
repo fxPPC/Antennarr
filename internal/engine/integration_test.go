@@ -65,8 +65,24 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Race both incompatible formats by default. The environment switch is
+	// useful for isolating a single decoder when diagnosing a failure.
+	incompatible := map[string]string{"/3": "mpeg2", "/4": "hevc576"}
+	switch os.Getenv("ANTENNARR_TEST_GHOST_CODEC") {
+	case "":
+	case "mpeg2":
+		delete(incompatible, "/4")
+	case "hevc":
+		delete(incompatible, "/3")
+	default:
+		t.Fatal("unsupported test codec")
+	}
+	faultMode := os.Getenv("ANTENNARR_TEST_FAULT")
 	var active, peak atomic.Int32
 	var faultAt atomic.Int64
+	var checkedMPEG2, checkedHEVC atomic.Bool
+	codecsChecked := make(chan struct{})
+	var codecOnce sync.Once
 	primaryReady, standbyReady, drop := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var primaryOnce, standbyOnce, dropOnce sync.Once
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +105,7 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		}
 		// Establish the intended source roles regardless of CPU speed or codec probe time.
 		var gate <-chan struct{}
-		if id == "/2" {
+		if id == "/2" || incompatible[id] != "" {
 			gate = primaryReady
 		} else if id != "/1" {
 			gate = standbyReady
@@ -103,7 +119,6 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		faultMode := os.Getenv("ANTENNARR_TEST_FAULT")
 		if (id == "/1" && faultMode != "ghost") || (id == "/2" && faultMode == "ghost") {
 			go func() {
 				select {
@@ -119,13 +134,12 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		fixture := "720"
 		if id == "/2" {
 			fixture = "480"
-			if os.Getenv("ANTENNARR_TEST_GHOST_CODEC") == "mpeg2" {
-				fixture = "mpeg2"
-			}
+		} else if incompatible[id] != "" {
+			fixture = incompatible[id]
 		}
 		w.Header().Set("Content-Type", "video/mp2t")
 		_ = stream.FixtureRunner(binary, dir)(ctx, fixture, func(b []byte) {
-			if id == "/1" && os.Getenv("ANTENNARR_TEST_FAULT") == "stall" && faultAt.Load() > 0 {
+			if id == "/1" && faultMode == "stall" && faultAt.Load() > 0 {
 				return
 			}
 			if _, e := w.Write(b); e != nil {
@@ -188,7 +202,29 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 			return err
 		}
 		return g.Copy(ctx, binary, resolved, emit)
-	}, Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) }}
+	}, Inspect: func(ctx context.Context, b []byte) (media.Info, error) {
+		info, err := media.Inspect(ctx, binary, b)
+		if err != nil {
+			return info, err
+		}
+		switch info.Codec {
+		case "hevc":
+			checkedHEVC.Store(true)
+		case "mpeg2video":
+			checkedMPEG2.Store(true)
+		case "h264":
+			if info.Height == 480 {
+				// Force the mismatches to reach the real engine first, even
+				// when the compatible candidate finishes decoding faster.
+				select {
+				case <-codecsChecked:
+				case <-ctx.Done():
+					return media.Info{}, ctx.Err()
+				}
+			}
+		}
+		return info, nil
+	}}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	out := filepath.Join(t.TempDir(), "failover.ts")
@@ -230,6 +266,14 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 			if st.Primary == 1 {
 				primaryOnce.Do(func() { close(primaryReady) })
 			}
+			if st.CodecSkips >= len(incompatible) {
+				codecOnce.Do(func() { close(codecsChecked) })
+			}
+			if st.Ghost != 0 && st.GhostCodec != "h264" {
+				cancel()
+				<-done
+				t.Fatalf("incompatible standby admitted: %+v", st)
+			}
 			if st.Ghost == 2 {
 				standbyOnce.Do(func() { close(standbyReady) })
 				if st.Primary == 1 && packets.Load() >= 1000 {
@@ -238,7 +282,7 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 				ghostWasReady = true
 			}
 			valid := st.Failovers > 0 && st.Primary == 2 && st.Ghost != 0 && st.Ghost != 1
-			if os.Getenv("ANTENNARR_TEST_FAULT") == "ghost" {
+			if faultMode == "ghost" {
 				valid = ghostWasReady && st.Primary == 1 && st.Ghost >= 3 && st.Failovers == 0
 			}
 			if valid {
@@ -262,12 +306,15 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 	if initialPrimary != 1 {
 		t.Errorf("first responsive source not selected: %d", initialPrimary)
 	}
+	if checkedMPEG2.Load() != (incompatible["/3"] != "") || checkedHEVC.Load() != (incompatible["/4"] != "") {
+		t.Errorf("missing real incompatible video check: MPEG-2=%t HEVC=%t", checkedMPEG2.Load(), checkedHEVC.Load())
+	}
 	if peak.Load() != 5 {
 		t.Errorf("startup race peak=%d", peak.Load())
 	}
 	postSwitchOffset := packets.Load() * 188
 	time.Sleep(3 * time.Second)
-	if os.Getenv("ANTENNARR_TEST_FAULT") != "ghost" {
+	if faultMode != "ghost" {
 		states := eng.Status()
 		if len(states) != 1 || states[0].MeasuredSwitches == 0 || states[0].FirstOutputMS <= 0 || states[0].SwitchGapMS > 5000 {
 			t.Errorf("missing output or excessive switch gap: %+v", states)
@@ -302,24 +349,17 @@ func TestLiveGhostPromotionAndReplenishment(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantHeight := 480
-	if os.Getenv("ANTENNARR_TEST_FAULT") == "ghost" {
+	if faultMode == "ghost" {
 		wantHeight = 720
-	} else if os.Getenv("ANTENNARR_TEST_GHOST_CODEC") == "mpeg2" {
-		wantHeight = 576
 	}
 	info, err := media.Inspect(context.Background(), binary, captured[postSwitchOffset:])
-	if err != nil || info.Height != wantHeight || info.AudioCodec != "aac" {
+	if err != nil || info.Codec != "h264" || info.Height != wantHeight || info.AudioCodec != "aac" {
 		t.Fatalf("post-fault output: %+v, want height %d and AAC: %v", info, wantHeight, err)
 	}
 	t.Logf("post-fault capture decoded: %s %dx%d and %s", info.Codec, info.Width, info.Height, info.AudioCodec)
-	// Decode well before the arbitrary final capture cut. Switching resolution is intentional.
-	cmd := exec.Command(binary, "-v", "error", "-i", out, "-t", "10", "-f", "null", "-")
-	errors, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("output decoder failed: %s", errors)
-	}
+	checkContinuousHandoff(t, binary, out, wantHeight)
 	t.Logf("maximum output gap=%s; fault-to-ready-pair=%s", maxGap, switchedAt.Sub(time.Unix(0, faultAt.Load())))
-	t.Logf("ghost promotion/replenishment observed at %s; packet count=%d; decoder diagnostics=%q", switchedAt.Format(time.RFC3339), packets.Load(), string(errors))
+	t.Logf("ghost promotion/replenishment observed at %s; packet count=%d; incompatible formats checked=%d", switchedAt.Format(time.RFC3339), packets.Load(), len(incompatible))
 	if dest := os.Getenv("ANTENNARR_TEST_CAPTURE"); dest != "" {
 		b, _ := os.ReadFile(out)
 		if e = os.WriteFile(dest, b, 0600); e != nil {

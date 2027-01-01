@@ -163,11 +163,17 @@ func (s *Store) FinishRosterCheck(id int64) error {
 // PlaybackFallbacks can still tune a source that is waiting for a background
 // probe. Actual playback uses its own provider and account budgets.
 func (s *Store) PlaybackFallbacks(channel string, limit int) ([]Candidate, error) {
+	return s.PlaybackFallbacksForCodec(channel, limit, "")
+}
+
+// PlaybackFallbacksForCodec ranks matches before applying the reserve window.
+// A long list of incompatible feeds must not hide a playable alternative.
+func (s *Store) PlaybackFallbacksForCodec(channel string, limit int, codec string) ([]Candidate, error) {
 	p, err := s.EffectivePolicy(channel)
 	if err != nil {
 		return nil, err
 	}
-	return s.queueCandidates(channel, limit, p.Preference == "diversity", "playback")
+	return s.queueCandidates(channel, limit, p.Preference == "diversity", "playback", codec)
 }
 
 // DeferStreamProbe keeps a temporary transport or redirect wait out of both

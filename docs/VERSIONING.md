@@ -10,6 +10,10 @@ On startup, recognise older supported data and migrate it before serving request
 
 Validate before committing. Use transactions where possible and stage changes that span multiple files so an interrupted upgrade can resume or roll back. Report an unreadable or unknown newer format and leave the data intact. Test direct upgrades to 1.4 from the latest stable 1.2 release and every stable 1.3 patch.
 
+## Beta data
+
+The first stable release of each minor series fixes its schema for that series. During beta testing, the schema may change between builds. Test forward upgrades on a separate copy. Downgrades between betas are unsupported. To return to an earlier build, restore a full backup made with that build.
+
 ## Data compatibility within a stable series
 
 Stable patches within a minor series share a data format. A 1.3 patch must be able to read and write data from earlier stable 1.3 patches. Stop Antennarr before changing versions. Only one instance can open a data directory at a time.
@@ -57,4 +61,4 @@ Version 1.3 upgrades the catalogue to schema 12. To go back to 1.2, use the 1.2 
 
 ## 1.4 data format
 
-The 1.4 beta keeps schema 12 and adds optional tables for channel artwork. Full backups include the cached images, uploads, and private source information. Lineup exports omit artwork. Keep a full backup made with your stable version before trying a beta.
+The first three 1.4 betas use schema 12 with additional tables for channel artwork. Full backups include the cached images, uploads, and private source information. Lineup exports omit artwork. Keep a full backup made with your stable version before trying a beta.

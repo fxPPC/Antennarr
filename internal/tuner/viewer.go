@@ -1,0 +1,124 @@
+package tuner
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"antennarr/internal/stream"
+)
+
+// Report from the HTTP boundary as well as the shared controller. A healthy
+// output does not establish that any individual player received it. Never log
+// addresses, request parameters, headers, or arbitrary I/O errors.
+func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer *stream.Subscription) {
+	started := time.Now()
+	route := "hdhr"
+	if r.PathValue("id") != "" {
+		route = "m3u"
+	}
+	log := slog.With("channel_id", stream.LogChannelID(channel), "viewer_id", viewer.ID, "route", route, "join", viewer.Join)
+	var last time.Time
+	var maxGap time.Duration
+	var sent int64
+	firstMS := int64(-1)
+	reason := "channel_closed"
+	defer func() {
+		// Release before logging. The manager may have already freed this
+		// slot after a disconnect or queue overflow.
+		if end := viewer.Release(); end != "" {
+			if reason == "channel_closed" {
+				reason = end
+			} else if reason != end {
+				log = log.With("stream_reason", end)
+			}
+		}
+		level := slog.LevelWarn
+		switch reason {
+		case "request_cancelled", "channel_stopped", "cancelled":
+			level = slog.LevelInfo
+		}
+		log.Log(r.Context(), level, "tuner viewer ended", "reason", reason,
+			"duration_ms", time.Since(started).Milliseconds(), "first_byte_ms", firstMS,
+			"bytes_flushed", sent, "max_flush_gap_ms", maxGap.Milliseconds())
+	}()
+	log.Debug("tuner viewer attached")
+	rc := http.NewResponseController(w)
+	// Do not commit a successful response until there is media to send.
+	startup := time.NewTimer(30 * time.Second)
+	defer startup.Stop()
+	waiting := startup.C
+	for {
+		select {
+		case <-r.Context().Done():
+			reason = "request_cancelled"
+			return
+		case <-waiting:
+			reason = "startup_timeout"
+			http.Error(w, "Media startup timeout", http.StatusGatewayTimeout)
+			return
+		case data, ok := <-viewer.Data:
+			if r.Context().Err() != nil {
+				reason = "request_cancelled"
+				return
+			}
+			if !ok {
+				if sent == 0 {
+					http.Error(w, "Media unavailable", http.StatusBadGateway)
+				}
+				return
+			}
+			if len(data) == 0 {
+				continue
+			}
+			if waiting != nil {
+				startup.Stop()
+				waiting = nil
+				w.Header().Set("Content-Type", "video/mpeg")
+			}
+			if stage, err := flushMedia(rc, w, data); err != nil {
+				reason = stage + "_failed"
+				var timeout net.Error
+				if errors.As(err, &timeout) && timeout.Timeout() {
+					reason = stage + "_timeout"
+				}
+				return
+			}
+			now := time.Now()
+			if sent == 0 {
+				firstMS = now.Sub(started).Milliseconds()
+				log.Info("tuner viewer started", "first_byte_ms", firstMS)
+			} else {
+				maxGap = max(maxGap, now.Sub(last))
+			}
+			sent += int64(len(data))
+			last = now
+		}
+	}
+}
+
+// The deadline protects a single downstream write and flush. It must not
+// expire while the upstream controller is recovering between frames.
+func flushMedia(rc *http.ResponseController, w http.ResponseWriter, data []byte) (string, error) {
+	err := rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return "write_deadline", err
+	}
+	if n, writeErr := w.Write(data); writeErr != nil {
+		return "write", writeErr
+	} else if n != len(data) {
+		return "write", io.ErrShortWrite
+	}
+	if flushErr := rc.Flush(); flushErr != nil {
+		return "flush", flushErr
+	}
+	if err == nil {
+		if clearErr := rc.SetWriteDeadline(time.Time{}); clearErr != nil {
+			return "clear_deadline", clearErr
+		}
+	}
+	return "", nil
+}

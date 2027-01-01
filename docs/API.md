@@ -20,6 +20,18 @@ Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-
 
 A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
 
+### Tuner connections and diagnostics
+
+Each playback GET uses a separate viewer slot. Cancelling a request frees just that viewer’s slot, even if a write is still pending. A quick reconnect can reuse the channel during its grace period. The tuner waits up to 30 seconds for the first media. The five-second write deadline applies only while sending and flushing a chunk.
+
+A live connection keeps the same video codec across feed changes. If the controller ends the response with `video_codec_change`, tune the same URL again to start a new decoder. An HTTP 200 describes the start of the stream. It cannot report failures after the first bytes have been sent.
+
+Use `channel_id` and `viewer_id` to match the server’s `tuner viewer started` and `tuner viewer ended` log entries. The viewer ID identifies one connection within a server run. Multiple players behind a media server may share that connection.
+
+- `route` distinguishes `hdhr` and `m3u`. The `join` field records a new pipeline (`fresh`), another connection to an active channel (`shared`), reuse during the grace period (`reconnect`), or a tune waiting for a previous controller to finish (`retune`).
+- `first_byte_ms` measures time to the first successful flush. It is `-1` if none succeeded. The end entry includes `duration_ms`, `bytes_flushed`, and the longest interval between successful flushes (`max_flush_gap_ms`). These measure server delivery. Only the player can confirm playback.
+- `reason` distinguishes a cancelled request, a stopped channel, a full viewer queue, a startup timeout, and write or flush failures and timeouts. If the controller and HTTP writer report different causes, `stream_reason` records the controller’s cause. A `viewer_buffer_full` warning includes the queue size in bytes and chunks.
+
 ## Administration
 
 | Method / path | Purpose |

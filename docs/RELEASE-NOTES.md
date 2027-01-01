@@ -1,3 +1,17 @@
+# v1.4.0-beta.3
+
+This beta focuses on keeping live TV and recordings playable when a feed fails or a viewer reconnects.
+
+- Antennarr checks the video format of each backup before switching. It can keep a player running across a resolution change. If only an incompatible format is available, Antennarr ends the stream after looking for a match. A player that does not reconnect automatically will need a fresh tune.
+- A stalled viewer has its own write deadline. Cancelling or reconnecting one player releases its slot and leaves other players on the channel running. The logs give each connection a temporary number and report delays, bytes sent, and why it ended.
+- New H.264 streams repeat matching video headers to help decoders that start between keyframes. This adds a small amount of data. A seek can still need the next independent picture, and existing recordings are unchanged.
+- New tests decode audio and video through a feed change, compare pictures and timestamps, and check overlapping viewers and slow connections.
+- The Linux images retain [41 reviewed findings, including 15 rated High](https://github.com/fxPPC/Antennarr/blob/v1.4.0-beta.3/docs/security/1.4.0-beta.3-runtime-review.md). Neither scan reports a packaged fix.
+
+**Back up before upgrading and test on separate data.** Beta data formats can change. Restore the original backup to return to an earlier build. [Upgrade and recovery](https://github.com/fxPPC/Antennarr/blob/v1.4.0-beta.3/docs/INSTALL.md#upgrade)
+
+Use `antennarr/antennarr:v1.4.0-beta.3`. The `1.3` and `latest` tags stay on the stable release.
+
 # v1.4.0-beta.2
 
 This beta speeds up playlist imports and channel matching. Antennarr now prepares database statements once per batch and skips unnecessary scans of channel names. Thanks to jsvzhsgsh for [the performance improvements](https://github.com/fxPPC/Antennarr/pull/245).

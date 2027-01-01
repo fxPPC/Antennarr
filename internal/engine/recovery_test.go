@@ -237,14 +237,17 @@ func TestChannelCleanupDoesNotWaitForDatabaseHistory(t *testing.T) {
 
 func TestReplacementWithoutStandbyRecordsFailover(t *testing.T) {
 	cat := &fixtureCatalogue{candidates: []catalog.Candidate{{StreamID: 1, AccountID: 1, Limit: 1, URL: "first"}, {StreamID: 2, AccountID: 2, Limit: 1, URL: "next"}}}
-	var active, closed, inspections, replacementPackets atomic.Int32
+	var active, closed, replacementPackets atomic.Int32
 	source := progressingFixture(&active, &closed)
 	fault := make(chan struct{})
 	replacementStarted := make(chan struct{})
 	e := &Engine{Catalogue: cat, RaceSize: 1, Budget: budget.New(1, 1), Copy: func(ctx context.Context, url string, emit func([]byte)) error {
 		if url != "first" {
 			close(replacementStarted)
-			return source(ctx, url, emit)
+			return source(ctx, url, func(b []byte) {
+				b[188+18], b[188+19] = 0x0b, 0x77 // AC-3 sync word.
+				emit(b)
+			})
 		}
 		child, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -256,12 +259,14 @@ func TestReplacementWithoutStandbyRecordsFailover(t *testing.T) {
 			}
 		}()
 		return source(child, url, emit)
-	}, Inspect: func(context.Context, []byte) (media.Info, error) {
-		codec := "h264"
-		if inspections.Add(1) > 1 {
-			codec = "mpeg2video"
+	}, Inspect: func(_ context.Context, b []byte) (media.Info, error) {
+		// An audio format change still needs a new mux. The video codec
+		// must remain stable for the lifetime of this viewer connection.
+		audio := "aac"
+		if b[188+18] == 0x0b {
+			audio = "ac3"
 		}
-		return media.Info{Codec: codec, AudioCodec: "aac"}, nil
+		return media.Info{Codec: "mpeg2video", AudioCodec: audio}, nil
 	}, NewOutput: func(_ context.Context, emit func([]byte), version int) (Output, error) {
 		return &testOutput{emit: func(b []byte) {
 			if version == 1 && len(b) > 0 {

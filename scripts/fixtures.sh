@@ -16,3 +16,5 @@ ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x1
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=320x180:rate=25' -f lavfi -i 'sine=sample_rate=48000' -t 6 -c:v libx264 -preset veryfast -g 24 -bf 3 -x264-params 'open-gop=1:scenecut=0:b-adapt=0' -pix_fmt yuv420p -c:a aac -muxdelay 0 -f mpegts "$out/open-gop.ts"
 # Decode an actual outgoing HEVC random-access picture for the dashboard.
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=256x144:rate=25' -t 0.3 -c:v libx265 -x265-params 'pools=none:frame-threads=1:log-level=error' -threads 1 -f mpegts "$out/hevc.ts"
+# A full spare with audio, distinct from the short thumbnail-only picture above.
+ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=720x576:rate=25' -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 8 -c:v libx265 -preset ultrafast -x265-params 'pools=none:frame-threads=1:log-level=error:keyint=25:min-keyint=25:open-gop=0' -pix_fmt yuv420p -threads 1 -g 25 -b:v 900k -c:a aac -b:a 96k -f mpegts "$out/hevc576.ts"

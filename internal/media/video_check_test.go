@@ -30,6 +30,10 @@ func TestVideoDamageRequiresInteriorDecoderAttribution(t *testing.T) {
 			if got := hasInteriorVideoDamage(frames, 2*188); got != test.want {
 				t.Fatalf("got %t, want %t", got, test.want)
 			}
+			frames[test.at].Logs[0].Message = "[h264 @ 0x5678] decode_slice_header error"
+			if got := hasInteriorVideoDamage(frames, 2*188); got != test.want {
+				t.Fatalf("slice header damage got %t, want %t", got, test.want)
+			}
 			if hasInteriorVideoDamage(frames, 3*188) {
 				t.Fatal("an unrelated keyframe established a decoder anchor")
 			}

@@ -104,7 +104,7 @@ func damagedVideoSlice(message string) bool {
 	for _, prefix := range []string{
 		"error while decoding MB ", "cabac decode of qscale diff failed at ",
 		"corrupted macroblock ", "left block unavailable for requested intra",
-		"top block unavailable for requested intra",
+		"top block unavailable for requested intra", "decode_slice_header error",
 	} {
 		if strings.HasPrefix(message, prefix) {
 			return true
