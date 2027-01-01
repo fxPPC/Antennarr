@@ -128,9 +128,14 @@ export async function init() {
     if (result.settings && Number(f.elements.global_connections.value) === v.global_connections) f.elements.global_connections.value = result.settings.global_connections
   });
   bindLogoEditor(refreshLogos);
+  // Two new drafts in the same tuner both have an empty channel ID. A reset
+  // (Clear, Add, switching tuners or editing another channel) ends the draft.
+  let draftGeneration = 0;
+  $('#channel-form').onreset = () => { draftGeneration++; };
   $('#channel-form').onsubmit = async e => {
     e.preventDefault();
     const f = e.currentTarget;
+    const generation = ++draftGeneration;
     try {
       const id = f.elements.id.value, profileID = f.elements.profile_id.value || operationProfile();
       const created = await api('/api/channels', 'POST', {
@@ -143,11 +148,16 @@ export async function init() {
         aliases: f.elements.aliases.value.split('\n').map(s => s.trim()).filter(Boolean),
         enabled: f.elements.enabled.checked
       });
-      if (f.elements.id.value !== id || selectedProfile !== profileID) return;
-      // Newly saved channels can now receive an upload without closing the editor.
-      f.elements.id.value = created.id;
-      $('#channel-result').textContent = 'Channel saved.';
-      await loadChannels();
+      if (selectedProfile !== profileID) return;
+      if (generation === draftGeneration) {
+        // Newly saved channels can now receive an upload without closing the editor.
+        f.elements.id.value = created.id;
+        $('#channel-result').textContent = 'Channel saved.';
+      }
+      // Even an earlier draft may have been saved. Refresh the list from a
+      // snapshot taken after this write, without applying its reply to a new draft.
+      await loadChannels({afterSave: true});
+      if (generation !== draftGeneration || selectedProfile !== profileID) return;
       const saved = id && channelCards.get(id);
       if (saved) {
         $('#edit-channel').open = false;
@@ -156,7 +166,7 @@ export async function init() {
         notice('Channel saved.');
       }
     } catch (e) {
-      $('#channel-result').textContent = e.message
+      if (generation === draftGeneration) $('#channel-result').textContent = e.message;
     }
   };
   $('#clear-channel').onclick = () => {
@@ -186,9 +196,9 @@ function tunerViewKey(scope = view()) {
   return JSON.stringify([scope.tuner, scope.coverage, scope.searching]);
 }
 
-function loadChannels() {
+function loadChannels({afterSave = false} = {}) {
   const scope = view(), key = tunerViewKey(scope);
-  if (loadingProfiles?.key === key) return loadingProfiles.promise;
+  if (!afterSave && loadingProfiles?.key === key) return loadingProfiles.promise;
   const request = {key};
   loadingProfiles = request;
   const current = () => loadingProfiles === request && tunerViewKey() === key;
@@ -529,12 +539,14 @@ function updateToolScope() {
   $('#reset-preset-channels').disabled = !profile?.preset_id;
 }
 function editChannel(ch) {
-  selectProfile(ch.profile_id, true);
   const f = $('#channel-form');
-  for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
-  f.elements.aliases.value = (ch.aliases || []).join('\n');
-  f.elements.enabled.checked = ch.enabled;
-  renderLogoEditor(ch);
+  if (f.elements.id.value !== ch.id || selectedProfile !== ch.profile_id) {
+    selectProfile(ch.profile_id, true);
+    for (const k of ['id', 'number', 'name', 'region', 'station']) f.elements[k].value = ch[k] || '';
+    f.elements.aliases.value = (ch.aliases || []).join('\n');
+    f.elements.enabled.checked = ch.enabled;
+    renderLogoEditor(ch);
+  }
   $('#edit-channel').open = true;
   f.elements.number.focus({preventScroll:true});
   $('#edit-channel').scrollIntoView({
@@ -789,9 +801,9 @@ export async function route() {
     selected.card.open = true;
     selected.card.scrollIntoView({block:'nearest'});
   }
-  const row=channelCards.get(routeParams().get('edit'));
-  if(row && row.ch.profile_id===tuner && $('#channel-form').elements.id.value!==row.ch.id){
-    row.card.open=true;
+  const row = channelCards.get(routeParams().get('edit'));
+  if (row && row.ch.profile_id === tuner) {
+    row.card.open = true;
     editChannel(row.ch);
   }
 }
