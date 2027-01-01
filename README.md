@@ -4,13 +4,13 @@
 
 Bring your IPTV streams into Plex Live TV & DVR or Jellyfin Live TV. Pick a city and import your sources. Antennarr finds and tests feeds for each channel.
 
-## Latest stable release · v1.3.3
+## Latest stable release · v1.3.4
 
 Use 1.3 for new installations and ongoing updates. [Latest stable release and downloads](https://github.com/fxPPC/Antennarr/releases/latest) · [Support by series](docs/VERSIONING.md#branches-and-support)
 
-[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.3.3/antennarr-v1.3.3-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.3.3/antennarr-v1.3.3-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
+[Universal Mac disk image](https://github.com/fxPPC/Antennarr/releases/download/v1.3.4/antennarr-v1.3.4-macos-universal.dmg) · [Windows x64 and ARM64 installer](https://github.com/fxPPC/Antennarr/releases/download/v1.3.4/antennarr-v1.3.4-windows-universal-setup.exe) · [Desktop setup](docs/NATIVE.md)
 
-On Linux amd64 or ARM64, use `1.3` to follow the stable 1.3 series, `v1.3.3` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.3)
+On Linux amd64 or ARM64, use `1.3` to follow the stable 1.3 series, `v1.3.4` to pin this release, or `latest` to follow the newest stable series. [Docker installation](docs/INSTALL.md#start-a-fresh-installation) · [Release notes](https://github.com/fxPPC/Antennarr/releases/tag/v1.3.4)
 
 ```sh
 docker pull antennarr/antennarr:latest
