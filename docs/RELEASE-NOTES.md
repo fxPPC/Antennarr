@@ -6,8 +6,11 @@ This beta focuses on feeds that keep sending data while the picture repeats or b
 - The decoder checks now recognise missing slices that the decoder conceals and damaged reference pictures that it replaces. Two separate affected samples are needed for a switch. Antennarr keeps the connection open if there is no usable alternative.
 - A new viewer waits for a fresh frame before receiving cached video. A slow reader making progress gets up to ten seconds for a large write. A stalled reader still times out after five seconds.
 - The monitor reports replay and damage observations. Tuner logs show how long it has been since a viewer last received a successful flush. Plex controls its own library and playback sessions.
+- The Linux runtime has [41 reviewed findings, including 15 rated High](https://github.com/fxPPC/Antennarr/blob/v1.4.0-beta.4/docs/security/1.4.0-beta.4-runtime-review.md). Both final scans must match the review and report no available fixes.
 
 **Test on separate data and back up before upgrading.** This is a prerelease. Sparse corruption and loops that have been re-encoded can still go undetected.
+
+Use `antennarr/antennarr:v1.4.0-beta.4`. The `1.3` and `latest` tags stay on the stable release. [Upgrade and recovery](https://github.com/fxPPC/Antennarr/blob/v1.4.0-beta.4/docs/INSTALL.md#upgrade)
 
 # v1.4.0-beta.3
 
