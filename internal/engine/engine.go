@@ -51,6 +51,10 @@ type Engine struct {
 	live         map[string]Status
 }
 type Status struct {
+	VideoReplays   int  `json:"video_replays"`
+	DamagedWindows int  `json:"damaged_windows"`
+	Looping        bool `json:"looping"`
+
 	FirstOutputMS    int64  `json:"first_output_ms"`
 	SwitchGapMS      int64  `json:"switch_gap_ms"`
 	MeasuredSwitches int64  `json:"measured_switches"`
@@ -130,6 +134,9 @@ type feed struct {
 	checkedReorders       int
 	nextPresentationCheck time.Time
 	videoDamage           videoDamageHistory
+	loops                 media.VideoLoops
+	lastReplayCheck       time.Time
+	readyAt               time.Time
 }
 type event struct {
 	f     *feed
@@ -337,6 +344,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	outputCodec := ""
 	muxVersion := 0
 	failovers := 0
+	var videoReplays, damagedWindows int
 	defer func() {
 		cancel()
 		for _, f := range feeds {
@@ -456,7 +464,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			return
 		}
 		stalls := 1
-		if reason == media.VideoDecodeDamage {
+		if reason == media.VideoDecodeDamage || reason == media.VideoLoop {
 			stalls = 0
 			lastIssue = reason
 		}
@@ -626,8 +634,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	}
 	recruitDelay := 500 * time.Millisecond
 	poolWaiting := false
+	var nextLoopSearch time.Time
 	recruit := func() {
-		if primary != nil && ghost != nil && primary.candidate.UHD == ghost.candidate.UHD {
+		// A looping standby is still usable as a last resort if a feed
+		// disappears entirely. Only retire it for a different candidate.
+		replaceLoop := primary != nil && ghost != nil && ghost.loops.Confirmed() && !time.Now().Before(nextLoopSearch)
+		if primary != nil && ghost != nil && primary.candidate.UHD == ghost.candidate.UHD && !replaceLoop {
 			recruitDelay = 500 * time.Millisecond
 			return
 		}
@@ -718,6 +730,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				preferred = append(preferred, c)
 			} else {
 				fallback = append(fallback, c)
+			}
+		}
+		if replaceLoop {
+			nextLoopSearch = now.Add(10 * time.Second)
+			if len(preferred) > 0 || len(fallback) > 0 {
+				old := ghost
+				ghost = nil
+				remove(old, true, media.VideoLoop)
+				nextLoopSearch = now.Add(time.Minute)
 			}
 		}
 		// Race the best available group together. Only a successful launch
@@ -837,8 +858,15 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			if ev.damagedWindow.end != 0 {
 				now := time.Now()
 				// Keep a recoverable source when there is no working alternate.
-				if f == primary && ghost != nil && !ghost.unhealthy(now) && f.videoDamage.confirm(ev.damagedWindow, now) {
-					failSource(f, now, media.VideoDecodeDamage)
+				if f == primary {
+					damagedWindows++
+					confirmed := f.videoDamage.confirm(ev.damagedWindow, now)
+					slog.Info("video damage detected", "channel_id", stream.LogChannelID(channel), "stream_id", f.candidate.StreamID, "confirmed", confirmed)
+					if confirmed {
+						// Allow an otherwise healthy replacement time to reach
+						// its next random access point without a fresh scan.
+						f.videoDamage.pendingUntil = now.Add(8 * time.Second)
+					}
 				}
 				continue
 			}
@@ -853,6 +881,7 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			}
 			if ev.ready {
 				f.ready = true
+				f.readyAt = time.Now()
 				f.info = ev.info
 				f.analyzer.SetAudioCodec(ev.info.AudioCodec)
 				record(f.candidate.StreamID, catalog.Result{Success: true, StartupMS: time.Since(f.started).Milliseconds(), Reason: "startup media decoded", Codec: f.info.Codec, Width: f.info.Width, Height: f.info.Height})
@@ -895,6 +924,31 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					f.stalls = f.stalls[1:]
 				}
 				f.buffer(ev.data)
+				if f.ready && f.info.Codec == "h264" {
+					suspect, confirmed := f.loops.Suspect(), f.loops.Confirmed()
+					f.loops.Push(ev.data)
+					if f == primary {
+						if !suspect && f.loops.Suspect() {
+							videoReplays++
+							// A single replay is not damage. Bring the next bounded
+							// decode check forward to look for a broken splice.
+							if now.Sub(f.lastReplayCheck) >= 10*time.Second {
+								f.lastReplayCheck = now
+								f.videoDamage.next = now
+								slog.Info("repeated video observed", "channel_id", stream.LogChannelID(channel), "stream_id", f.candidate.StreamID, "period_ms", f.loops.PeriodMS())
+							}
+						}
+						if f.loops.Confirmed() {
+							if videoAlternate(ghost, now) && now.Sub(ghost.readyAt) >= time.Duration(f.loops.PeriodMS())*time.Millisecond+2500*time.Millisecond {
+								failSource(f, now, media.VideoLoop)
+								continue
+							}
+							if !confirmed {
+								slog.Warn("video loop without a healthy standby", "channel_id", stream.LogChannelID(channel), "stream_id", f.candidate.StreamID, "period_ms", f.loops.PeriodMS())
+							}
+						}
+					}
+				}
 				e.checkVideo(f, now, &wg, events, f == primary && ghost != nil)
 				if primary == f && mux != nil && preferIDRUntil.IsZero() {
 					if !sendOutput(f, ev.data) {
@@ -991,6 +1045,10 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					}
 				}
 			}
+			if primary != nil && now.Before(primary.videoDamage.pendingUntil) && videoAlternate(ghost, now) {
+				failSource(primary, now, media.VideoDecodeDamage)
+				continue
+			}
 			if primary != nil && (primary.unhealthy(now) || audioStalled) {
 				reason := "video, audio, or transport stalled"
 				if audioStalled {
@@ -1011,7 +1069,9 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 					recovery = ""
 				}
 				emptySince = now
-				if now.Sub(primary.lastRecorded) >= 30*time.Second {
+				if primary.loops.Confirmed() || now.Before(primary.videoDamage.pendingUntil) {
+					primary.lastRecorded = now
+				} else if now.Sub(primary.lastRecorded) >= 30*time.Second {
 					record(primary.candidate.StreamID, catalog.Result{Success: true, Reason: "stable playback", PlaybackSeconds: now.Sub(primary.lastRecorded).Seconds(), Codec: primary.info.Codec, Width: primary.info.Width, Height: primary.info.Height})
 					primary.lastRecorded = now
 				}
@@ -1042,10 +1102,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			lastHandoff, measuredSwitches := handoff.snapshot()
 			status := Status{FirstOutputMS: firstOutput.Load(), LastHandoff: lastHandoff, MeasuredSwitches: measuredSwitches, Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
 			status.CodecSkips = video.skips
+			status.VideoReplays, status.DamagedWindows = videoReplays, damagedWindows
 			if lastHandoff != nil {
 				status.SwitchGapMS = lastHandoff.OutputGapMS
 			}
 			if primary != nil {
+				status.Looping = primary.loops.Confirmed()
 				status.Primary = primary.candidate.AccountID
 				status.PrimaryProcess = int(primary.process.Load())
 				status.PrimaryBytes = primary.analyzer.Snapshot().Bytes

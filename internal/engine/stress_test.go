@@ -27,6 +27,8 @@ func TestThreeChannelsDuringCatalogueImport(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	src := t.TempDir()
+	makeVariedFixture(t, binary, dir, src, "720")
 	store, e := catalog.Open(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
@@ -71,7 +73,7 @@ func TestThreeChannelsDuringCatalogueImport(t *testing.T) {
 	selected := &roster.Service{Store: store}
 	limits := budget.New(10, 5)
 	eng := &Engine{Catalogue: selected, Budget: limits, Binary: binary, Copy: func(ctx context.Context, _ string, emit func([]byte)) error {
-		return stream.FixtureRunner(binary, dir)(ctx, "720", emit)
+		return stream.FixtureRunner(binary, src)(ctx, "720", emit)
 	}, Inspect: func(ctx context.Context, b []byte) (media.Info, error) { return media.Inspect(ctx, binary, b) }}
 	seconds := 30
 	if raw := os.Getenv("ANTENNARR_TEST_SOAK_SECONDS"); raw != "" {

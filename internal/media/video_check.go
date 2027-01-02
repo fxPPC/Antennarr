@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -74,33 +75,75 @@ func TryLiveVideoCheck(presentation, damage bool) func(context.Context, string, 
 // one interior picture is needed as evidence for this entire sample. The tuner
 // still requires a later independently affected sample to replace the source.
 func hasInteriorVideoDamage(frames []sampledFrame, start int) bool {
-	anchor := -1
-	for i, f := range frames {
+	pictures, suspect := 0, 0
+	for _, f := range frames {
 		pos, err := strconv.Atoi(f.Position)
 		if err != nil || f.Kind != "video" || pos < start {
 			continue
 		}
 		if pos == start && f.Key == 1 {
-			anchor = i
-		}
-		if anchor < 0 || i < anchor+4 || i+3 >= len(frames) {
+			pictures, suspect = 1, 0
 			continue
 		}
-		for _, diagnostic := range f.Logs {
-			if diagnostic.Context == "h264" && diagnostic.Level == 16 && damagedVideoSlice(diagnostic.Message) {
-				return true
-			}
+		if pictures == 0 || pos == start {
+			continue
+		}
+		// Only positioned video pictures can establish the margins on
+		// either side of the fault. B pictures need not be in packet order.
+		pictures++
+		if suspect > 0 && pictures >= suspect+3 {
+			return true
+		}
+		if suspect == 0 && pictures >= 5 && damagedVideoPicture(f.Logs) {
+			suspect = pictures
 		}
 	}
 	return false
 }
 
+var concealedBlocks = regexp.MustCompile(`^concealing ([0-9]{1,9}) DC, ([0-9]{1,9}) AC, ([0-9]{1,9}) MV errors in [IPB] frame$`)
+
+func damagedVideoPicture(logs []sampledDecoderLog) bool {
+	var missing, substituted bool
+	for _, d := range logs {
+		if d.Context != "h264" {
+			continue
+		}
+		message := strings.TrimSpace(d.Message)
+		if strings.HasPrefix(message, "[h264 @ ") {
+			_, message, _ = strings.Cut(message, "] ")
+		}
+		switch d.Level {
+		case 16: // AV_LOG_ERROR
+			if damagedVideoSlice(message) {
+				return true
+			}
+			if message == "reference picture missing during reorder" {
+				missing = true
+			}
+			if id, ok := strings.CutPrefix(message, "Missing reference picture, default is "); ok {
+				if _, err := strconv.ParseUint(id, 10, 32); err == nil {
+					substituted = true
+				}
+			}
+		case 32: // AV_LOG_INFO
+			if counts := concealedBlocks.FindStringSubmatch(message); counts != nil {
+				for _, count := range counts[1:] {
+					if strings.Trim(count, "0") != "" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	// A reference warning alone can occur at a join. Require both the
+	// missing reference and its substitution on the same interior frame.
+	return missing && substituted
+}
+
 // FFmpeg can report optional SEI metadata at error severity while decoding
 // every pixel correctly. Admit only decoder messages about picture data.
 func damagedVideoSlice(message string) bool {
-	if strings.HasPrefix(message, "[h264 @ ") {
-		_, message, _ = strings.Cut(message, "] ")
-	}
 	for _, prefix := range []string{
 		"error while decoding MB ", "cabac decode of qscale diff failed at ",
 		"corrupted macroblock ", "left block unavailable for requested intra",

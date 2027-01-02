@@ -213,9 +213,10 @@ func inspectStreams(ctx context.Context, binary string, sample []byte, mode insp
 		entries += ":frame=media_type,key_frame,pts:frame_side_data="
 	}
 	if damageStart >= 0 {
-		// The bounded message distinguishes damaged pictures from optional
-		// metadata errors. Only a fixed diagnosis leaves this function.
-		args = append(args, "-show_log", "16")
+		// H.264 can conceal a lost slice without emitting an error. FFprobe
+		// attributes the concealment count to a frame at AV_LOG_INFO. Keep
+		// raw messages local and apply the same output limit as before.
+		args = append(args, "-show_log", "32")
 		entries += ":frame=pkt_pos:log=level,context,message"
 	}
 	args = append(args, "-show_streams", "-show_entries", entries, "-of", "json=compact=1", "-protocol_whitelist", "pipe", "-f", "mpegts", "-i", "pipe:0")

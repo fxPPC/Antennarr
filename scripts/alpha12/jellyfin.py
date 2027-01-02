@@ -69,13 +69,15 @@ def wait(label, action, seconds=90):
 
 
 def make_media(directory):
+    # Keep both clips longer than the 35-second replay history so only the
+    # intended source drop and AAC clock fault trigger a switch.
     # Broadcast sources can have different frame rates and B-frame delays.
     sources = [("720", "1280x720", "red", 440, "30000/1001", "30", "3"),
                ("480", "854x480", "lime", 880, "24000/1001", "24", "0")]
     for name, resolution, colour, tone, rate, gop, bframes in sources:
         run("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r={rate}",
             "-f", "lavfi", "-i", f"sine=frequency={tone}:sample_rate=48000",
-            "-vf", f"drawbox=x=0:y=0:w=64:h=64:color={colour}:t=fill", "-t", "6",
+            "-vf", f"drawbox=x=0:y=0:w=64:h=64:color={colour}:t=fill", "-t", "45",
             "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-bf", bframes, "-b:v", "900k",
             "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", str(directory / (name + ".ts")))
     # The green standby starts with normal timing. After it replaces the red

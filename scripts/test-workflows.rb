@@ -56,7 +56,7 @@ desktop_gate = publish.fetch('steps').find { |s| s['name'] == 'Verify the two te
 abort 'Incorrect Linux packaging policy' unless linux_build.fetch('if') == linux_condition &&
   linux_gate.fetch('if') == linux_condition &&
   release.dig('preflight', 'outputs', 'linux_binaries') == '${{ steps.version.outputs.linux_binaries }}'
-%w[v1.4.0-beta.1 v1.4.0-beta.2 v1.4.0-beta.3 v1.4.0].each do |version|
+%w[v1.4.0-beta.1 v1.4.0-beta.2 v1.4.0-beta.3 v1.4.0-beta.4 v1.4.0].each do |version|
   [[linux_gate, %w[linux-amd64.tar.gz linux-arm64.tar.gz]],
    [desktop_gate, %w[macos-universal.dmg windows-universal-setup.exe]]].each do |gate, files|
     Dir.mktmpdir do |dir|

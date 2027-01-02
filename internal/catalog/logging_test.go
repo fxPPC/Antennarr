@@ -60,6 +60,11 @@ func TestPlaybackEventsLogAttemptRoles(t *testing.T) {
 	if !strings.Contains(b.String(), `"failure_kind":"video_invalid"`) || !strings.Contains(b.String(), `"role":"primary"`) {
 		t.Fatal("decoder damage lost its separate video classification")
 	}
+	b.Reset()
+	store.Event("source_failure", "channel", 42, "primary: "+media.VideoLoop)
+	if !strings.Contains(b.String(), `"failure_kind":"video_loop"`) || !strings.Contains(b.String(), `"role":"primary"`) {
+		t.Fatal("video loop lost its classification or source role")
+	}
 	for _, role := range []string{"startup candidate", "standby candidate", "primary replacement candidate", "standby", "primary"} {
 		for _, kind := range []string{"source_failure", "source_released"} {
 			b.Reset()

@@ -178,3 +178,53 @@ func TestOverflowAndPipelineFailureKeepDistinctReasons(t *testing.T) {
 		}
 	})
 }
+
+// Simultaneous joins can share a snapshot, but the producer will reuse
+// the live cache as soon as another random-access picture arrives.
+func TestViewerReplaySharedAcrossJoinsAndBounded(t *testing.T) {
+	m := NewTransport(4, time.Minute, func(ctx context.Context, _ string, _ func([]byte)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	defer m.Close()
+	join := func() <-chan []byte {
+		t.Helper()
+		viewer, err := m.SubscribeViewer(t.Context(), "live", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { viewer.Release() })
+		return viewer.Data
+	}
+	steady := join()
+	m.mu.Lock()
+	c := m.channels["live"]
+	m.mu.Unlock()
+	m.broadcast(c, []byte("A"), []byte("tables"), nil)
+	left, right := join(), join()
+	if len(left) != 0 || len(right) != 0 {
+		t.Fatal("cached video started a viewer before the next frame")
+	}
+	m.broadcast(c, []byte("B"), nil, nil)
+	m.broadcast(c, []byte("C"), []byte("tables"), nil)
+	if len(left) != 2 || len(right) != 2 || len(steady) != 3 {
+		t.Fatal("unexpected frame count")
+	}
+	a, b := <-left, <-right
+	if string(a) != "tablesAB" || string(b) != "tablesAB" || &a[0] != &b[0] {
+		t.Fatal("the replay snapshot changed or was copied per viewer")
+	}
+	if string(<-steady) != "tablesA" || string(<-steady) != "B" || string(<-steady) != "C" {
+		t.Fatal("replay altered the existing viewer")
+	}
+	m.broadcast(c, make([]byte, maxReplay), nil, nil)
+	late := join()
+	m.broadcast(c, []byte("D"), nil, nil)
+	if len(late) != 0 {
+		t.Fatal("new viewer started from an oversized replay")
+	}
+	m.broadcast(c, []byte("E"), []byte("tables"), nil)
+	if len(late) != 1 || string(<-late) != "tablesE" {
+		t.Fatal("new viewer missed the next usable entry point")
+	}
+}

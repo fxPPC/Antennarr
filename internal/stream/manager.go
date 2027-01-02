@@ -235,10 +235,6 @@ func (m *Manager) SubscribeViewer(request context.Context, id, fixture string) (
 	sub := make(chan []byte, subscriberSlots)
 	m.nextViewer++
 	v := &viewer{id: m.nextViewer, cancelled: request.Done(), ready: !m.transport}
-	if len(c.replay) > 0 {
-		v.offer(sub, append([]byte(nil), c.replay...))
-		v.ready, v.joining = true, true
-	}
 	c.subscribers[sub] = v
 	m.active++
 	release := func(reason string) string {
@@ -287,11 +283,18 @@ func (m *Manager) broadcast(c *channel, b, tables, cold []byte) {
 	for sub, v := range c.subscribers {
 		send := data
 		if !v.ready {
-			if len(tables) == 0 {
-				continue
-			}
 			if first == nil {
-				first = append(tables[:len(tables):len(tables)], data...)
+				switch {
+				case len(tables) > 0:
+					first = append(tables[:len(tables):len(tables)], data...)
+				case len(c.replay) > 0 && len(cold) > 0:
+					// A cached picture alone would commit HTTP 200 during
+					// an outage. Wait for a complete live frame, included
+					// in this replay, before starting a shared viewer.
+					first = append([]byte(nil), c.replay...)
+				default:
+					continue
+				}
 			}
 			send = first
 			v.ready, v.joining = true, true

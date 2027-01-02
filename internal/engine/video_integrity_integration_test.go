@@ -23,6 +23,9 @@ func TestRepeatedVideoDamageReplacesMaturePrimary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	src := t.TempDir()
+	makeVariedFixture(t, ffmpeg, dir, src, "720")
+	makeVariedFixture(t, ffmpeg, dir, src, "480")
 	const (
 		singleLoss   = 1
 		periodicLoss = 2
@@ -50,7 +53,7 @@ func TestRepeatedVideoDamageReplacesMaturePrimary(t *testing.T) {
 			return
 		}
 		frame, packet := -1, 0
-		_ = stream.FixtureRunner(ffmpeg, dir)(ctx, "720", func(data []byte) {
+		_ = stream.FixtureRunner(ffmpeg, src)(ctx, "720", func(data []byte) {
 			out := data[:0]
 			for i := 0; i+188 <= len(data); i += 188 {
 				p := data[i : i+188]
@@ -76,7 +79,7 @@ func TestRepeatedVideoDamageReplacesMaturePrimary(t *testing.T) {
 		_ = relay.Wait()
 	}
 
-	tuner := startVideoRecoveryTuner(t, ffmpeg, dir, servePrimary, 120*time.Second)
+	tuner := startVideoRecoveryTuner(t, ffmpeg, src, servePrimary, 120*time.Second)
 	tuner.keepHealthy(t, 5*time.Second)
 	mode.Store(singleLoss)
 	tuner.wait(t, "one isolated packet erasure", 4*time.Second, func(Status) bool { return lost.Load() == 1 })
