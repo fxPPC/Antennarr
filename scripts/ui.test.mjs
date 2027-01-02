@@ -296,3 +296,45 @@ test('overview distinguishes channel starts and primary failures from all failed
   assert.equal(playbackSummary({starts:0, failovers:0, source_failures:1, primary_failures:0}),
     'Since restart · 0 channel starts · 0 source switches · 1 source failure (0 primary)');
 });
+
+import {deliverySummary, providerWarning, viewerEventRow} from '../internal/admin/ui/reliability.js';
+import {artworkLabel} from '../internal/admin/ui/channel-logo.js';
+
+test('provider warnings distinguish potential and verified hosts',()=>{
+ const one = {enabled:true,catalogue_hosts:1};
+ assert.equal(providerWarning(one,{count:7,providers:1}), 'One catalogue host');
+ assert.equal(providerWarning({enabled:true,catalogue_hosts:4},{count:7,providers:1}), 'One verified host');
+ assert.equal(providerWarning({enabled:false,catalogue_hosts:1},{providers:1}), '');
+ assert.equal(providerWarning({enabled:true,catalogue_hosts:4},{providers:2}), '');
+ assert.equal(matchesChannelFilter('single',null,null,null,one),true);
+});
+
+test('automatic artwork can be missing, queued, cooling down, shared or overridden',()=>{
+ const item = {artwork:{state:'missing'}};
+ assert.equal(artworkLabel(item),'No logo link found');
+ assert.equal(matchesChannelFilter('artwork',null,null,null,item),true);
+ item.artwork = {state:'queued',choices:2,issue:'not_found'};
+ assert.match(artworkLabel(item),/Image not found · Trying another link next · 2 links/);
+ item.artwork = {state:'retry',issue:'invalid_image',retry_at:Math.ceil(Date.now()/1000)+3600};
+ assert.match(artworkLabel(item),/Invalid image · Retry after/);
+ assert.equal(matchesChannelFilter('failed-logo',null,null,null,item),true);
+ item.logo_revision='abc';
+ item.logo_source='stream';
+ item.logo_shared=3;
+ assert.match(artworkLabel(item),/Provider logo.*Same image on 3 channels/);
+ assert.equal(matchesChannelFilter('shared-logo',null,null,null,item),true);
+ assert.equal(matchesChannelFilter('artwork',null,null,null,item),false);
+ assert.equal(artworkLabel({...item,logo_custom:true}),'Custom logo');
+});
+
+test('monitor separates shared source delays from viewer delivery gaps',()=>{
+ const label=deliverySummary({recovery:'Searching',source_retry_ms:438,last_output_age_ms:317},
+   [{viewer_id:2,last_flush_age_ms:422,max_flush_gap_ms:802,admission_wait_ms:90,queued_bytes:532}]);
+ for(const want of ['0.5 s','317 ms','Viewer #2','422 ms','802 ms','90 ms','1 KiB']) assert.ok(label.includes(want),want);
+ assert.equal(deliverySummary({last_output_age_ms:-1}),'');
+ assert.match(deliverySummary(null,[{viewer_id:7,last_flush_age_ms:-1}]),/waiting for first data/);
+ const event={at:'2026-01-01T00:00:01.321Z',channel_id:'fixture',kind:'ended',viewer_id:2,reason:'request_cancelled',last_flush_age_ms:80,max_flush_gap_ms:941};
+ assert.deepEqual(viewerEventRow(event,'Test TV'),['2026-01-01 00:00:01','Test TV','#2','request cancelled','Longest gap 941 ms · Last sent 80 ms before close']);
+ assert.equal(viewerEventRow({...event,kind:'rejected',reason:'tuner_unavailable',admission_wait_ms:250})[4], 'Waited 250 ms');
+ assert.equal(viewerEventRow({...event,last_flush_age_ms:-1})[4],'No data sent');
+});

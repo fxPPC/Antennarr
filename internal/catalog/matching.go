@@ -239,6 +239,7 @@ type sourceLabel struct {
 	indianService       channelLabel
 	words               string
 	ambiguous           bool
+	manualOnly          bool
 }
 
 func parseSourceLabel(name, region string) sourceLabel {
@@ -286,6 +287,7 @@ func sourceLabelWithID(name, region, id string) sourceLabel {
 		}
 	}
 	label := parseSourceLabel(name, region)
+	label.manualOnly = region == ingest.AmbiguousCountry
 	k, country := guideKey(id)
 	label.guide = channelLabel{k, country}
 	// Shortened names need the independently supplied station ID, including its market.
@@ -441,6 +443,11 @@ func readLearnedChannelIDs(q interface {
 // a contradictory recognised name, a country boundary, or an exclusion. An ID
 // manually associated with several channels is not safe to reuse automatically.
 func resolveChannel(channels []channelMatcher, label sourceLabel, tvg string, known learnedChannelIDs) *channelMatcher {
+	// Explicit review may still assign an entry subject to all normal station
+	// and country rules. A learned ID must not bypass invalid playlist metadata.
+	if label.manualOnly {
+		return nil
+	}
 	// Learned IDs can be shared across profiles. An ID must identify a single
 	// channel within this profile before it can stand in for a display name.
 	var learned string

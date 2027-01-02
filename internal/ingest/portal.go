@@ -45,8 +45,8 @@ func validGuide(raw string) bool {
 }
 
 type PortalChannel struct {
-	Key, Name, TVGID, URL string
-	LogoURL               string `json:"-"`
+	Key, Name, TVGID, Region, URL string
+	LogoURL                       string `json:"-"`
 }
 
 func (a PortalAccount) NeedsPlaylist() bool {
@@ -285,7 +285,8 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 	var out []PortalChannel
 	seen := map[string]int{}
 	ambiguous := map[string]bool{}
-	name, tvg, logo := "", "", ""
+	countries := map[string]string{}
+	name, tvg, logo, country := "", "", "", ""
 	described, usable := false, false
 	for _, s := range lines[1:] {
 		s = strings.TrimSpace(s)
@@ -302,15 +303,15 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 			if name == "" || len(name) > 512 {
 				return nil, errors.New("invalid channel description in portal export")
 			}
-			tvg, _, logo = playlistAttributes(attrs)
+			tvg, _, logo, country = playlistAttributes(attrs)
 			continue
 		}
 		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
 		described = true
-		station, id, icon := name, tvg, logo
-		name, tvg, logo = "", "", ""
+		station, id, icon, region := name, tvg, logo, country
+		name, tvg, logo, country = "", "", "", ""
 		if station == "" || len(id) > 256 {
 			return nil, errors.New("incomplete channel description in portal export")
 		}
@@ -330,15 +331,22 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 			}
 			key = "station\x00" + channelID
 			_, station, _ = strings.Cut(station, ". ")
+		} else if region != "" {
+			// Same-name stations can coexist across markets. Legacy exports
+			// without a country retain their original reference.
+			key += "\x00" + region
 		}
 		h := sha256.Sum256([]byte(key))
 		key = hex.EncodeToString(h[:])
-		channel := PortalChannel{Key: key, Name: station, TVGID: id, URL: u.String(), LogoURL: icon}
+		channel := PortalChannel{Key: key, Name: station, TVGID: id, Region: region, URL: u.String(), LogoURL: icon}
+		if region != "" {
+			countries[channel.URL] = mergePlaylistCountry(countries[channel.URL], region)
+		}
 		if previous, exists := seen[key]; exists {
 			// Artwork may vary between otherwise identical exports. It must
 			// never change station identity or make playback ambiguous.
 			prev := &out[previous]
-			if prev.Name != station || prev.TVGID != id || prev.URL != channel.URL {
+			if prev.Name != station || prev.TVGID != id || prev.Region != region || prev.URL != channel.URL {
 				ambiguous[key] = true
 			} else if prev.LogoURL == "" {
 				prev.LogoURL = icon
@@ -359,9 +367,10 @@ func (a *PortalAccount) Channels(ctx context.Context, client *http.Client) ([]Po
 	}
 	filtered := out[:0]
 	for _, c := range out {
-		if !ambiguous[c.Key] {
-			filtered = append(filtered, c)
+		if ambiguous[c.Key] || (countries[c.URL] == AmbiguousCountry && c.Region != AmbiguousCountry) {
+			continue
 		}
+		filtered = append(filtered, c)
 	}
 	a.PlaylistGuide = advertisedGuide
 	return filtered, nil

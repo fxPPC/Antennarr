@@ -1,4 +1,4 @@
-import {$, api, el} from './core.js';
+import {$, api, el, date} from './core.js';
 
 export function logoPath(channel, revision) {
   if (!channel?.profile_id || !channel.id) throw new Error('Choose a saved channel first.');
@@ -21,6 +21,23 @@ export function showLogo(container, channel) {
   container.prepend(image);
 }
 
+export function artworkLabel(channel) {
+  if (channel.logo_custom) return 'Custom logo';
+  const source = channel.logo_revision
+    ? ({guide:'Guide logo',stream:'Provider logo'}[channel.logo_source] || 'Automatic logo') : '';
+  const art = channel.artwork || {};
+  const issue = {not_found:'Image not found', invalid_image:'Invalid image', oversize:'Image too large',
+    rate_limit:'Provider rate limit', network:'Could not reach provider', http:'Provider refused image'}[art.issue];
+  const retry = art.retry_at > Date.now()/1000 ? 'Retry after ' + date(art.retry_at) : 'Awaiting retry';
+  const status = {
+    pending:'Awaiting first logo check', missing:'No logo link found', disabled:'Automatic checks disabled',
+    queued:issue ? 'Trying another link next' : 'Logo queued', retry
+  }[art.state];
+  const options = art.choices > 1 ? art.choices + ' links' : '';
+  const shared = channel.logo_shared > 1 ? 'Same image on ' + channel.logo_shared + ' channels' : '';
+  return [source, issue, status, options, shared].filter(Boolean).join(' · ') || 'No automatic logo available';
+}
+
 export function renderLogoEditor(channel) {
   $('#logo-hint').hidden = !!channel;
   $('#logo-editor').hidden = !channel;
@@ -28,8 +45,7 @@ export function renderLogoEditor(channel) {
   showLogo($('#logo-preview'), channel);
   if (!channel) return;
   $('#logo-channel').textContent = '· ' + channel.name;
-  $('#logo-source').textContent = channel.logo_custom ? 'Custom logo'
-    : channel.logo_revision ? 'Automatic logo' : 'No automatic logo available';
+  $('#logo-source').textContent = artworkLabel(channel);
   $('#logo-upload').textContent = channel.logo_revision ? 'Replace logo' : 'Upload logo';
   $('#logo-reset').hidden = !channel.logo_custom;
 }

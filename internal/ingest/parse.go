@@ -55,20 +55,38 @@ func LogoURL(raw string) string {
 	return raw
 }
 
-func playlistAttributes(attrs string) (tvgID, tvgName, logo string) {
-	for _, m := range attr.FindAllStringSubmatch(attrs, -1) {
-		switch strings.ToLower(m[1]) {
+// Also capture bare keys so that a malformed or repeated country declaration
+// cannot silently disappear. A quoted value, even one containing spaces, is
+// consumed as a unit and cannot supply another attribute.
+var playlistField = regexp.MustCompile(`(?:^|[ \t]+)([\w-]+)(?:[ \t]*=[ \t]*"([^"]*)")?`)
+
+func playlistAttributes(attrs string) (tvgID, tvgName, logo, country string) {
+	for _, m := range playlistField.FindAllStringSubmatchIndex(attrs, -1) {
+		key := strings.ToLower(attrs[m[2]:m[3]])
+		if key == "tvg-country" {
+			if country != "" || m[4] < 0 || (m[1] < len(attrs) && attrs[m[1]] != ' ' && attrs[m[1]] != '\t') {
+				country = AmbiguousCountry
+			} else {
+				country = playlistCountry(attrs[m[4]:m[5]])
+			}
+			continue
+		}
+		if m[4] < 0 {
+			continue
+		}
+		value := attrs[m[4]:m[5]]
+		switch key {
 		case "tvg-id":
-			tvgID = m[2]
+			tvgID = value
 		case "tvg-name":
 			if tvgName == "" {
-				tvgName = m[2]
+				tvgName = value
 			}
 		case "tvg-logo":
-			logo = LogoURL(m[2])
+			logo = LogoURL(value)
 		case "logo":
 			if logo == "" {
-				logo = LogoURL(m[2])
+				logo = LogoURL(value)
 			}
 		}
 	}
@@ -230,12 +248,13 @@ func parse(data []byte, depth int) ([]Entry, error) {
 	scan := bufio.NewScanner(strings.NewReader(s))
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	out := []Entry{}
-	name, tvg, logo := "", "", ""
+	countries := map[string]string{}
+	name, tvg, logo, country := "", "", "", ""
 	for scan.Scan() {
 		line := strings.TrimSpace(scan.Text())
 		if strings.HasPrefix(line, "#EXTINF:") {
 			attributes, label := playlistDescription(line)
-			tvg, name, logo = playlistAttributes(attributes)
+			tvg, name, logo, country = playlistAttributes(attributes)
 			if label != "" {
 				name = label
 			}
@@ -258,10 +277,13 @@ func parse(data []byte, depth int) ([]Entry, error) {
 			}
 			if entry.URL != "" {
 				entry.LogoURL = logo
+				if country != "" {
+					countries[entry.URL] = mergePlaylistCountry(countries[entry.URL], country)
+				}
 			}
 			out = append(out, entry)
 		}
-		name, tvg, logo = "", "", ""
+		name, tvg, logo, country = "", "", "", ""
 		if len(out) > 20000 {
 			return nil, errors.New("too many import records")
 		}
@@ -271,6 +293,11 @@ func parse(data []byte, depth int) ([]Entry, error) {
 	}
 	if len(out) == 0 {
 		return nil, errors.New("no source records")
+	}
+	if len(countries) != 0 {
+		for i := range out {
+			out[i].Region = countries[out[i].URL]
+		}
 	}
 	return out, nil
 }

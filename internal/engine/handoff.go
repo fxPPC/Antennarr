@@ -11,6 +11,7 @@ import (
 // Ages are taken at the primary-loss decision. An unavailable age is -1.
 type HandoffTiming struct {
 	Trigger             string `json:"trigger"`
+	SourceChecks        int    `json:"source_checks"`
 	LastPacketAgeMS     int64  `json:"last_packet_age_ms"`
 	LastVideoAgeMS      int64  `json:"last_video_age_ms"`
 	LastAudioAgeMS      int64  `json:"last_audio_age_ms"`
@@ -54,6 +55,14 @@ func (h *handoffTrace) promote(at time.Time) {
 	defer h.mu.Unlock()
 	h.promotion = at
 	h.submit, h.write, h.accepted = time.Time{}, time.Time{}, false
+}
+
+// Count recruitment passes, not individual streams or upstream connections.
+// A standby that was ready when the old primary failed needs no search.
+func (h *handoffTrace) sourceCheck() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.current.SourceChecks++
 }
 
 func (h *handoffTrace) newMux() uint64 {
@@ -117,8 +126,8 @@ func (h *handoffTrace) finish() *HandoffTiming {
 	return &completed
 }
 
-func (h *handoffTrace) snapshot() (*HandoffTiming, int64) {
+func (h *handoffTrace) snapshot() (*HandoffTiming, int64, time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.latest, h.count
+	return h.latest, h.count, h.lastOutput
 }

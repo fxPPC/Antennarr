@@ -1,3 +1,13 @@
+# v1.4.0-beta.5 (unreleased)
+
+- If the last feed drops, Antennarr searches immediately and tries again after half a second if needed. Longer outages still slow the search to protect provider limits.
+- At the viewer limit, one reconnect to a channel already playing can wait up to 250 ms for a slot. Existing viewers keep their slots. Plex controls its own sessions.
+- **Overview** shows delivery gaps, source recovery, and the last 32 ended or refused connections. This history is private to the administration interface and clears on restart.
+- **One provider host** highlights channels whose matches or verified feeds depend on a single host. **Lineup** also shows missing, shared, and failing logos. Channel-specific provider images take priority over reused links.
+- Playlist imports use a single valid `tvg-country` code to distinguish regional stations. Conflicting or malformed declarations need review. Reimport older playlists to restore country codes that earlier versions discarded.
+
+The first start rechecks saved matches once. Back up the catalogue before testing. This beta keeps schema 12.
+
 # v1.4.0-beta.4
 
 This beta focuses on feeds that keep sending data while the picture repeats or breaks up, and on viewers joining an existing live channel.

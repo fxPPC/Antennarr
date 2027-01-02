@@ -26,10 +26,12 @@ var ErrCodecChange = errors.New("video codec change requires a new tune")
 type Runner func(context.Context, string, func([]byte)) error
 
 type Manager struct {
+	history           viewerHistory
 	mu                sync.Mutex
 	channels          map[string]*channel
 	runners           map[string]*channel
 	active, limit     int
+	pending           *reconnect
 	nextViewer        uint64
 	grace             time.Duration
 	runner            Runner
@@ -55,20 +57,25 @@ type channel struct {
 // provider. Release is idempotent and returns the manager's terminal reason,
 // if the manager closed the connection first.
 type Subscription struct {
-	Data    <-chan []byte
-	ID      uint64
-	Join    string
-	Release func() string
+	history       *viewerHistory
+	AdmissionWait time.Duration
+	delivery      *delivery
+	Data          <-chan []byte
+	ID            uint64
+	Join          string
+	Release       func() string
 }
 
 type viewer struct {
-	id        uint64
-	cancelled <-chan struct{}
-	reason    string
-	ready     bool
-	joining   bool // This viewer entered at the current replay point.
-	sizes     []int
-	bytes     int
+	delivery              delivery
+	peakBytes, peakChunks int
+	id                    uint64
+	cancelled             <-chan struct{}
+	reason                string
+	ready                 bool
+	joining               bool // This viewer entered at the current replay point.
+	sizes                 []int
+	bytes                 int
 }
 
 // A viewer must be bounded by bytes as well as slots. Some HD pictures are
@@ -90,13 +97,17 @@ func (v *viewer) offer(sub chan []byte, data []byte) bool {
 	sub <- data // There is only one sender, and a reader can only free space.
 	v.sizes = append(v.sizes, len(data))
 	v.bytes += len(data)
+	v.peakBytes = max(v.peakBytes, v.bytes)
+	v.peakChunks = max(v.peakChunks, len(v.sizes))
 	return true
 }
 
 type Outgoing struct {
-	Channel           string `json:"channel_id"`
-	Viewers           int    `json:"viewers"`
-	ThumbnailRevision uint64 `json:"thumbnail_revision,omitempty"`
+	Connections       []Connection `json:"connections"`
+	ReconnectPending  bool         `json:"reconnect_pending,omitempty"`
+	Channel           string       `json:"channel_id"`
+	Viewers           int          `json:"viewers"`
+	ThumbnailRevision uint64       `json:"thumbnail_revision,omitempty"`
 }
 type Status struct {
 	Viewers  int        `json:"viewers"`
@@ -118,14 +129,25 @@ func NewTransport(limit int, grace time.Duration, runner Runner) *Manager {
 }
 
 // SetLimit applies to new viewers; existing playback is never evicted.
-func (m *Manager) SetLimit(limit int) { m.mu.Lock(); defer m.mu.Unlock(); m.limit = limit }
+func (m *Manager) SetLimit(limit int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.limit = limit
+	m.signalReconnectLocked()
+}
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := Status{Limit: m.limit, Viewers: m.active, Channels: len(m.channels), Outgoing: []Outgoing{}}
 	for id, c := range m.channels {
 		if len(c.subscribers) > 0 {
-			out.Outgoing = append(out.Outgoing, Outgoing{Channel: id, Viewers: len(c.subscribers), ThumbnailRevision: c.thumbnail.revision})
+			row := Outgoing{Channel: id, Viewers: len(c.subscribers), ThumbnailRevision: c.thumbnail.revision,
+				ReconnectPending: m.pending != nil && m.pending.source == c}
+			for sub, v := range c.subscribers {
+				row.Connections = append(row.Connections, v.connection(len(sub)))
+			}
+			sort.Slice(row.Connections, func(i, j int) bool { return row.Connections[i].ViewerID < row.Connections[j].ViewerID })
+			out.Outgoing = append(out.Outgoing, row)
 		}
 	}
 	sort.Slice(out.Outgoing, func(i, j int) bool { return out.Outgoing[i].Channel < out.Outgoing[j].Channel })
@@ -142,8 +164,10 @@ func (m *Manager) Subscribe(id, fixture string) (<-chan []byte, func(), error) {
 // SubscribeViewer binds cancellation to one slot, independently of a blocked
 // HTTP writer. The shared controller owns a separate context.
 func (m *Manager) SubscribeViewer(request context.Context, id, fixture string) (*Subscription, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.SubscribeGuarded(request, id, fixture, nil)
+}
+
+func (m *Manager) subscribeLocked(request context.Context, id, fixture string, pending *reconnect) (*Subscription, error) {
 	if err := request.Err(); err != nil {
 		return nil, err
 	}
@@ -235,6 +259,13 @@ func (m *Manager) SubscribeViewer(request context.Context, id, fixture string) (
 	sub := make(chan []byte, subscriberSlots)
 	m.nextViewer++
 	v := &viewer{id: m.nextViewer, cancelled: request.Done(), ready: !m.transport}
+	var waited time.Duration
+	if pending != nil {
+		waited = time.Since(pending.since)
+	}
+	v.delivery.started = time.Now()
+	v.delivery.join = join
+	v.delivery.waited = waited
 	c.subscribers[sub] = v
 	m.active++
 	release := func(reason string) string {
@@ -247,10 +278,11 @@ func (m *Manager) SubscribeViewer(request context.Context, id, fixture string) (
 		return v.reason
 	}
 	stop := context.AfterFunc(request, func() { release("request_cancelled") })
-	return &Subscription{Data: sub, ID: v.id, Join: join, Release: func() string {
-		stop()
-		return release("")
-	}}, nil
+	return &Subscription{Data: sub, ID: v.id, Join: join, AdmissionWait: waited,
+		history: &m.history, delivery: &v.delivery, Release: func() string {
+			stop()
+			return release("")
+		}}, nil
 }
 func (m *Manager) resetViewers(c *channel) {
 	m.mu.Lock()
@@ -324,9 +356,12 @@ func (m *Manager) broadcast(c *channel, b, tables, cold []byte) {
 // producer may have valid media in flight. An evicted or stopped viewer must
 // not keep draining megabytes after the slot has been released.
 func (m *Manager) detachLocked(c *channel, sub chan []byte, reason string, discard bool) {
-	c.subscribers[sub].reason = reason
+	v := c.subscribers[sub]
+	v.reason = reason
+	v.delivery.finishQueue(v.peakBytes, v.peakChunks)
 	delete(c.subscribers, sub)
 	m.active--
+	m.signalReconnectLocked()
 	close(sub)
 	if discard {
 		for range sub {
@@ -349,6 +384,16 @@ func (m *Manager) idleLocked(id string, c *channel) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.channels[id] == c && c.timer == timer && len(c.subscribers) == 0 {
+			// A zero grace period can otherwise remove a pipeline between
+			// notifying the waiter and its next admission attempt. Preserve
+			// only that channel, at most to the original overlap deadline.
+			if p := m.pending; p != nil && p.source == c && !m.closing {
+				if left := time.Until(p.since.Add(reconnectWindow)); left > 0 {
+					p.heldTimer = timer
+					timer.Reset(left)
+					return
+				}
+			}
 			delete(m.channels, id)
 			c.cancel()
 		}
@@ -397,6 +442,7 @@ func (m *Manager) Stop(id string) bool {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closing = true
+	m.signalReconnectLocked()
 	for _, c := range m.channels {
 		if c.timer != nil {
 			c.timer.Stop()
@@ -438,7 +484,7 @@ func FixtureRunner(binary, dir string) Runner {
 // playback is never interrupted; callers receive ErrBusy until viewers leave.
 func (m *Manager) WithIdle(fn func() error) error {
 	m.mu.Lock()
-	if m.active > 0 || m.closing || m.admissionPaused {
+	if m.active > 0 || m.closing || m.admissionPaused || m.pending != nil {
 		m.mu.Unlock()
 		return ErrBusy
 	}

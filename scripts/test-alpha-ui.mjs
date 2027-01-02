@@ -133,7 +133,7 @@ async function run(viewport) {
       case 'events': case 'roster/channel-0': case 'roster/channel-1': return [];
       case 'listeners': return {port_range:'39192-39198',tuner_ports:[39193,39194],available_slots:1};
       case 'channels': return !installed ? [] : v13 ? [
-        ...Array.from({length:32}, (_,i)=>({...channels[0],id:'channel-'+i,number:String(i+1),name:'London '+(i+1)})),
+        ...Array.from({length:32}, (_,i)=>({...channels[0],id:'channel-'+i,number:String(i+1),catalogue_hosts:i===0?1:3,name:'London '+(i+1)})),
         {...channels[0],id:'new-york',profile_id:second.id,name:'New York One'}
       ] : channels;
       case 'monitor': monitorReads++; return monitor;
@@ -520,6 +520,8 @@ async function run(viewport) {
   v13 = true;
   monitor.playback.outgoing_streams = [{channel_id:'channel-0',viewers:1,thumbnail_revision:2},{channel_id:'new-york',viewers:1,thumbnail_revision:3}];
   monitor.playback.viewers = 2;
+  monitor.playback.outgoing_streams[0].connections = [{viewer_id:19,last_flush_age_ms:90,max_flush_gap_ms:1100,queued_bytes:0}];
+  monitor.recent_viewers = [{kind:'ended',at:'2026-12-15T10:12:11Z',viewer_id:18,channel_id:'channel-0',reason:'request_cancelled',last_flush_age_ms:108,max_flush_gap_ms:620}];
   monitor.playback_totals = {since:1699990000,starts:8,failovers:2,source_failures:5,primary_failures:2,standby_failures:1,candidate_failures:2};
   Object.assign(monitor.database,{collected:1700000000,coverage:{total:33,verified:11,target:138,
       oldest_verification_age_seconds:97200,newest_verification_age_seconds:20,overdue:1,overdue_after_seconds:86400,unknown_verification:0},eligible_discovery:12,
@@ -537,6 +539,18 @@ async function run(viewport) {
   assert.equal(await page.getByText('Playback and background diagnostics',{exact:true}).count(),0);
   assert.equal(await page.locator('#overview-accounts tbody tr').count(),3);
   await Overview.locator('#overview-accounts').getByText('Since restart · 8 channel starts · 2 source switches · 5 source failures (2 primary)').waitFor();
+  await Overview.getByText('Delivery details',{exact:true}).click();
+  await Overview.getByText(/Viewer #19.*last sent 90 ms ago/).waitFor();
+  await Overview.getByText('Recent viewer connections',{exact:true}).click();
+  await page.locator('#viewer-events').getByText('request cancelled',{exact:true}).waitFor();
+  await page.locator('#viewer-events').getByText(/Last sent 108 ms before close/).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await Overview.getByText('Recent viewer connections',{exact:true}).click();
+  await page.locator('#overview-filter').selectOption('single');
+  await page.locator('#overview-channels').getByText(/One catalogue host/).waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('#overview-channels tbody tr').length===1);
+  await page.locator('#overview-filter').selectOption('');
+  await page.locator('#overview-channels').getByText('London 32',{exact:true}).waitFor();
   const progress = Overview.getByText('Queue and check progress', {exact:true});
   await progress.press('Enter');
   await Overview.locator('#recruitment').getByText('Oldest verification 27 h ago · 1 roster place last verified at least 24 h ago').waitFor();

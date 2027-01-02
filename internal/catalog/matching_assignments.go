@@ -8,7 +8,7 @@ import (
 
 // Bump this marker whenever matching semantics change. Existing v1 catalogues
 // receive one full refresh; subsequent starts reuse committed assignments.
-const matchingRevision = "v1.2-city-station-identities-1"
+const matchingRevision = "v1.4-playlist-country-1"
 
 func autoMap(tx *sql.Tx) error {
 	if e := autoMapStreams(tx, nil); e != nil {
@@ -67,19 +67,27 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 	for _, c := range channels {
 		byID[c.channel.ID] = c
 	}
-	existing := map[int64][]string{}
-	rows, e := tx.Query("SELECT m.stream_id,m.channel_id FROM mappings m JOIN rematch_scope x ON x.id=m.stream_id UNION SELECT r.stream_id,r.channel_id FROM roster r JOIN rematch_scope x ON x.id=r.stream_id")
+	// Automatic mappings are already gone. Remember whether any old roster
+	// slot still has an explicit assignment when the new metadata needs review.
+	type assignment struct {
+		channel string
+		manual  bool
+	}
+	existing := map[int64][]assignment{}
+	rows, e := tx.Query(`SELECT m.stream_id,m.channel_id,m.enabled FROM mappings m JOIN rematch_scope x ON x.id=m.stream_id
+		UNION ALL SELECT r.stream_id,r.channel_id,0 FROM roster r JOIN rematch_scope x ON x.id=r.stream_id
+		WHERE NOT EXISTS(SELECT 1 FROM mappings m WHERE m.channel_id=r.channel_id AND m.stream_id=r.stream_id)`)
 	if e != nil {
 		return e
 	}
 	for rows.Next() {
 		var id int64
-		var channel string
-		if e = rows.Scan(&id, &channel); e != nil {
+		var a assignment
+		if e = rows.Scan(&id, &a.channel, &a.manual); e != nil {
 			rows.Close()
 			return e
 		}
-		existing[id] = append(existing[id], channel)
+		existing[id] = append(existing[id], a)
 	}
 	e = rows.Err()
 	rows.Close()
@@ -108,13 +116,13 @@ func autoMapStreams(tx *sql.Tx, ids []int64) error {
 		}
 		// Only existing assignments need deletion, not every incompatible pair in
 		// the channels-by-streams cross product (millions of pointless SQL calls).
-		for _, channel := range existing[id] {
-			c, ok := byID[channel]
+		for _, a := range existing[id] {
+			c, ok := byID[a.channel]
 			if !ok {
 				continue
 			}
-			if c.excludes(label) || !c.compatible(label) || !c.stationMatches(label) || guideConflict(byProfile[c.channel.ProfileID], c, label) {
-				exclude = append(exclude, pair{id, channel})
+			if (label.manualOnly && !a.manual) || c.excludes(label) || !c.compatible(label) || !c.stationMatches(label) || guideConflict(byProfile[c.channel.ProfileID], c, label) {
+				exclude = append(exclude, pair{id, a.channel})
 			}
 		}
 	}

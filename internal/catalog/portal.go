@@ -85,12 +85,16 @@ func (s *Store) PortalAccount(id int64) (ingest.PortalAccount, error) {
 // Preserve those persisted references only while the saved station matches.
 func samePortalStation(db interface{ QueryRow(string, ...any) *sql.Row }, ref string, c ingest.PortalChannel) (bool, error) {
 	var matches bool
-	err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM streams WHERE identity=? AND name=? AND tvg_id=?)", fingerprint(ref), c.Name, c.TVGID).Scan(&matches)
+	err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM streams WHERE identity=? AND name=? AND tvg_id=? AND region=?)", fingerprint(ref), c.Name, c.TVGID, c.Region).Scan(&matches)
 	return matches, err
 }
 
 func portalStationKey(c ingest.PortalChannel) string {
-	return fingerprint(c.Key + "\x00" + c.Name + "\x00" + c.TVGID)
+	key := c.Key + "\x00" + c.Name + "\x00" + c.TVGID
+	if c.Region != "" {
+		key += "\x00" + c.Region
+	}
+	return fingerprint(key)
 }
 
 // An entire authorised catalogue is replaced in one transaction. Published
@@ -146,15 +150,15 @@ func (s *Store) SavePortalCatalogue(a ingest.PortalAccount, channels []ingest.Po
 				ref = prefix + portalStationKey(c)
 			}
 		}
-		record, _ := json.Marshal(ingest.Entry{Kind: "portal", Name: c.Name, TVGID: c.TVGID, URL: ref, Endpoint: a.PortalURL})
+		record, _ := json.Marshal(ingest.Entry{Kind: "portal", Name: c.Name, TVGID: c.TVGID, Region: c.Region, URL: ref, Endpoint: a.PortalURL})
 		var sid int64
-		err = tx.QueryRow(`INSERT INTO streams(id,account_id,identity,name,tvg_id,secret)
-		 VALUES((SELECT max(coalesce((SELECT max(id) FROM streams),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_streams_highwater'),0))+1),?,?,?,?,?)
-		 ON CONFLICT(identity) DO UPDATE SET name=excluded.name,tvg_id=excluded.tvg_id,secret=excluded.secret,
+		err = tx.QueryRow(`INSERT INTO streams(id,account_id,identity,name,tvg_id,region,secret)
+		 VALUES((SELECT max(coalesce((SELECT max(id) FROM streams),0),coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE name='deleted_streams_highwater'),0))+1),?,?,?,?,?,?)
+		 ON CONFLICT(identity) DO UPDATE SET name=excluded.name,tvg_id=excluded.tvg_id,region=excluded.region,secret=excluded.secret,
 		 -- Alpha 1 could leave a withdrawn station disabled with the state of a late validation.
 		 enabled=CASE WHEN streams.enabled=0 AND streams.state IN ('portal_unsubscribed','healthy','suspect') THEN 1 ELSE streams.enabled END,
 		 state=CASE WHEN streams.enabled=0 AND streams.state IN ('portal_unsubscribed','healthy','suspect') THEN 'unverified' ELSE streams.state END RETURNING id`,
-			id, fingerprint(ref), c.Name, c.TVGID, record).Scan(&sid)
+			id, fingerprint(ref), c.Name, c.TVGID, c.Region, record).Scan(&sid)
 		if err != nil {
 			return 0, err
 		}

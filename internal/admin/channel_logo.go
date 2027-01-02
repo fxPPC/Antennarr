@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
 	"antennarr/internal/catalog"
 	"antennarr/internal/logos"
@@ -11,8 +12,12 @@ import (
 
 type channelView struct {
 	catalog.Channel
-	LogoRevision string `json:"logo_revision,omitempty"`
-	LogoCustom   bool   `json:"logo_custom,omitempty"`
+	LogoShared     int              `json:"logo_shared,omitempty"`
+	CatalogueHosts int              `json:"catalogue_hosts"`
+	Artwork        logos.Diagnostic `json:"artwork"`
+	LogoSource     string           `json:"logo_source,omitempty"`
+	LogoRevision   string           `json:"logo_revision,omitempty"`
+	LogoCustom     bool             `json:"logo_custom,omitempty"`
 }
 
 func (a *API) channelLogo(w http.ResponseWriter, r *http.Request) {
@@ -69,4 +74,50 @@ func (a *API) channelLogo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response(w, map[string]bool{"ok": true})
+}
+
+// The last worker pass may predate an upload, removal or account change.
+// The visible cache, not the last download attempt, determines availability.
+func channelArtwork(c catalog.Channel, logo catalog.LogoInfo, snapshot map[string]logos.Diagnostic, profileEnabled bool) (string, logos.Diagnostic) {
+	if logo.Custom {
+		return "custom", logos.Diagnostic{State: "ready"}
+	}
+	d, known := snapshot[c.ID]
+	if logo.Revision != "" {
+		source := "stream"
+		if strings.HasPrefix(logo.Source, "guide:") {
+			source = "guide"
+		}
+		if !known {
+			d.State = "ready"
+		}
+		return source, d
+	}
+	if !c.Enabled || !profileEnabled {
+		return "", logos.Diagnostic{State: "disabled"}
+	}
+	if snapshot == nil || d.State == "ready" {
+		return "", logos.Diagnostic{State: "pending"}
+	}
+	if !known {
+		return "", logos.Diagnostic{State: "missing"}
+	}
+	return "", d
+}
+
+// Compare final image revisions within each tuner. Different links can return
+// identical placeholders. Keep manual choices out of automatic warnings.
+func flagSharedArtwork(channels []channelView) {
+	type key struct{ profile, revision string }
+	uses := map[key]int{}
+	for _, c := range channels {
+		if c.Enabled && !c.LogoCustom && c.LogoRevision != "" {
+			uses[key{c.ProfileID, c.LogoRevision}]++
+		}
+	}
+	for i, c := range channels {
+		if n := uses[key{c.ProfileID, c.LogoRevision}]; n > 1 && c.Enabled && !c.LogoCustom {
+			channels[i].LogoShared = n
+		}
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,12 +27,13 @@ type Service struct {
 	Settings        func() config.Settings
 	Live            func() bool
 
-	mu        sync.Mutex
-	epoch     uint64
-	cancel    context.CancelFunc
-	done      chan struct{}
-	retry     map[[32]byte]time.Time
-	hostRetry map[string]time.Time
+	mu          sync.Mutex
+	epoch       uint64
+	cancel      context.CancelFunc
+	done        chan struct{}
+	diagnostics map[string]Diagnostic
+	retry       map[[32]byte]retryWindow
+	hostRetry   map[string]time.Time
 }
 
 func (s *Service) Run(ctx context.Context) {
@@ -90,10 +92,10 @@ func (s *Service) refresh(ctx context.Context) {
 	// stream on the next pass. A healthy cached image survives failed refreshes.
 	now := time.Now()
 	if s.retry == nil {
-		s.retry = make(map[[32]byte]time.Time)
+		s.retry = make(map[[32]byte]retryWindow)
 	}
-	for key, until := range s.retry {
-		if !now.Before(until) {
+	for key, retry := range s.retry {
+		if !now.Before(retry.until) {
 			delete(s.retry, key)
 		}
 	}
@@ -104,23 +106,26 @@ func (s *Service) refresh(ctx context.Context) {
 	}
 	pending := make(map[string][]catalog.LogoTarget)
 	for id, raw := range guides {
-		streams[id] = append([]string{raw}, streams[id]...)
+		streams[id] = guideFirst(raw, streams[id])
 	}
+	diagnostics := make(map[string]Diagnostic, len(streams))
 	for id, choices := range streams {
 		if current[id].Custom {
 			continue
 		}
-		for _, raw := range choices {
-			if raw == "" || now.Before(s.retry[sha256.Sum256([]byte(raw))]) || now.Before(s.hostRetry[catalog.ProviderKey(raw)]) {
-				continue
-			}
-			guide := raw == guides[id]
-			if !current[id].Fresh(raw, guide, now) {
-				pending[raw] = append(pending[raw], catalog.LogoTarget{ID: id, Guide: guide})
-			}
-			break
+		raw, state := s.choose(now, choices, guides[id], current[id])
+		diagnostics[id] = state
+		if raw != "" {
+			pending[raw] = append(pending[raw], catalog.LogoTarget{ID: id, Guide: raw == guides[id]})
 		}
 	}
+	s.mu.Lock()
+	if epoch != s.epoch {
+		s.mu.Unlock()
+		return
+	}
+	s.diagnostics = diagnostics
+	s.mu.Unlock()
 
 	// One request per host per pass. Rotating the map order avoids starving
 	// another provider, and one image can supply several tuners.
@@ -159,13 +164,26 @@ func (s *Service) refresh(ctx context.Context) {
 		}
 		next = time.Now().Add(time.Duration(s.Settings().CheckGlobalSeconds) * time.Second)
 		if err != nil {
-			s.retry[sha256.Sum256([]byte(raw))] = time.Now().Add(6 * time.Hour)
+			issue := issueFor(err)
+			s.retry[sha256.Sum256([]byte(raw))] = retryWindow{time.Now().Add(6 * time.Hour), issue}
+			for _, ch := range channels {
+				_, state := s.choose(time.Now(), streams[ch.ID], guides[ch.ID], current[ch.ID])
+				if state.State == "queued" {
+					state.Issue = issue
+				}
+				s.mu.Lock()
+				diagnostics[ch.ID] = state
+				s.mu.Unlock()
+			}
 			continue
 		}
 		for _, ch := range channels {
 			if err := s.Store.CacheLogo(ctx, ch.ID, raw, ch.Guide, data, time.Now().Add(7*24*time.Hour)); err != nil {
 				return
 			}
+			s.mu.Lock()
+			diagnostics[ch.ID] = Diagnostic{State: "ready", Choices: len(streams[ch.ID])}
+			s.mu.Unlock()
 		}
 	}
 }
@@ -235,7 +253,7 @@ func (s *Service) downloadSelected(ctx context.Context, raw string, epoch uint64
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, context.Canceled
 		}
-		return nil, errInvalid
+		return nil, errNetwork
 	}
 	defer response.Body.Close()
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -251,12 +269,29 @@ func (s *Service) downloadSelected(ctx context.Context, raw string, epoch uint64
 			s.hostRetry[host] = until
 		}
 	}
-	if response.StatusCode != http.StatusOK || response.ContentLength > MaxBytes {
-		return nil, errInvalid
+	if response.StatusCode != http.StatusOK {
+		return nil, httpFailure(response.StatusCode)
+	}
+	if response.ContentLength > MaxBytes {
+		return nil, ErrTooLarge
 	}
 	data, err := Normalise(response.Body)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return nil, context.Canceled
 	}
 	return data, err
+}
+
+// Keep the guide at the front without counting the same signed URL twice.
+// The worker owns the options slice returned by the catalogue.
+func guideFirst(guide string, options []string) []string {
+	if guide == "" {
+		return options
+	}
+	if i := slices.Index(options, guide); i >= 0 {
+		copy(options[1:i+1], options[:i])
+		options[0] = guide
+		return options
+	}
+	return append([]string{guide}, options...)
 }

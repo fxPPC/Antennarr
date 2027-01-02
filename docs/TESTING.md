@@ -4,6 +4,13 @@ Run `go vet ./...`. Generate test media with `sh scripts/fixtures.sh /tmp/antenn
 
 Run `go test ./internal/stream -run "TestH264SeekBetweenKeyframes|TestSeekHeaders|TestH264BufferingPeriod" -v` with the fixture directory exported. Continuous decoding must match every original frame and timestamp without an error. A seek seven pictures in must yield the same pictures from the next recovery point onwards. B-pictures can refer to missing pre-seek pictures. Missing parameter sets, slice failures, and "no frame" messages fail the test even when the decoder exits successfully.
 
+## Playback and matching regressions
+
+- Run `go test -race -shuffle=on -count=10 -run 'TestReconnect|TestDeliveryCounters|TestViewerHistory|TestRecentViewers' ./internal/stream ./internal/tuner ./internal/monitor`. The overlap tests permit one same-channel waiter. They cover cancellation, disabled grace, stop, and a genuinely full tuner.
+- Run `go test -race -count=10 -run TestRecoveryAfterSolePrimaryLoss ./internal/engine` to check immediate and delayed alternatives, occupied slots, slow catalogue reads, and sustained outages using virtual time.
+- With `ANTENNARR_TEST_FIXTURES` exported, run `go test -race -v -run 'TestHTTPWhenOnlySourceDisappears|TestSharedTransportRetunesDecode' ./internal/tuner`. Check wall-clock gaps as well as decoding. Timestamps alone can conceal an interruption in delivery.
+- Run `go test -race -v -run 'TestPlaylistCountr|TestPresetArtworkStaysWithStation|TestChannelSpecificArtwork|TestChannelHosts' ./internal/catalog ./internal/tuner` to check all preset markets at once. These tests use generated playlists and artwork. They require no provider accounts or external video service.
+
 ## GitHub checks
 
 For code changes, GitHub runs source and media tests, upgrade tests, and container checks in parallel on AMD64 and ARM64. Each job runs its media tests serially. The required **checks / Source and media tests** result verifies that every applicable job passed. Documentation and repository template changes alone use a shorter check. A manual **Source checks** run always tests both architectures.

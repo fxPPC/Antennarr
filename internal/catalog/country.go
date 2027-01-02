@@ -1,21 +1,14 @@
 package catalog
 
 import (
-	_ "embed"
-	"encoding/json"
 	"strings"
-)
 
-//go:embed data/countries.json
-var countryData []byte
+	"antennarr/internal/catalog/data"
+)
 
 var countryAliases, countryAliasMax = loadCountryAliases()
 
 func loadCountryAliases() (map[string]string, int) {
-	var records map[string][]string
-	if e := json.Unmarshal(countryData, &records); e != nil {
-		panic("invalid embedded country metadata")
-	}
 	aliases := map[string]string{}
 	longest := 1
 	add := func(name, code string) {
@@ -25,7 +18,7 @@ func loadCountryAliases() (map[string]string, int) {
 			longest = max(longest, len(strings.Fields(key)))
 		}
 	}
-	for code, names := range records {
+	for code, names := range data.Countries {
 		// Preserve the existing internal UK spelling while accepting ISO GB/GBR.
 		if code == "gb" {
 			code = "uk"

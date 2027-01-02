@@ -150,10 +150,31 @@ func TestVideoCodecChangeCannotEnterViewerStream(t *testing.T) {
 				}
 				cat.dropped.Store(true)
 				time.Sleep(time.Second)
+				synctest.Wait()
+				if scenario == "compatible standby" {
+					state := eng.Status()
+					if len(state) != 1 || state[0].LastHandoff == nil || state[0].LastHandoff.SourceChecks != 0 || state[0].SourceRetryMS != 0 || state[0].Recovery != "" {
+						t.Fatalf("ready standby needed another search: %+v", state)
+					}
+				} else {
+					state := eng.Status()
+					if len(state) != 1 || state[0].Recovery != "Waiting for a compatible video source" || state[0].SourceRetryMS <= 0 {
+						t.Fatalf("missing compatible source search: %+v", state)
+					}
+				}
 				if scenario == "compatible replacement" || scenario == "slow compatible replacement" {
 					cat.compatible.Store(true)
 				}
-				time.Sleep(15 * time.Second)
+				time.Sleep(8 * time.Second)
+				synctest.Wait()
+				if scenario == "incompatible only" {
+					// The next check would fall after the retune deadline.
+					state := eng.Status()
+					if len(state) != 1 || state[0].Recovery != "Waiting for a compatible video source" || state[0].SourceRetryMS != 0 {
+						t.Fatalf("advertised a retry past the codec deadline: %+v", state)
+					}
+				}
+				time.Sleep(7 * time.Second)
 				synctest.Wait()
 				if scenario == "incompatible only" {
 					select {

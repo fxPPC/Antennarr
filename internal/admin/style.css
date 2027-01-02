@@ -336,3 +336,6 @@ body > .masthead {align-items: stretch; justify-content: flex-start; gap: 18px; 
 .strike-toggle input {min-height: 0; width: 18px; height: 18px; margin: 0}
 
 .overview-side,.sources-side{display:grid;gap:16px;min-width:0}
+
+.on-air-card .delivery-stats small{white-space:pre-line;overflow-wrap:anywhere}
+.on-air-card .delivery-stats summary{cursor:pointer;font-size:.88rem}

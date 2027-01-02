@@ -91,6 +91,14 @@ Version 1.3 upgrades older catalogues to schema 12 before workers start. Save a 
 
 Repeat for each city. The playlist and guide share persistent channel IDs.
 
+## Checking a channel’s backup
+
+Choose **One provider host** in **Overview** or a tuner’s **Lineup**. **One catalogue host** means all eligible matches use the same host. **One verified host** means the verified roster relies on a single host, even if other candidates exist. A channel can be ready to watch and still depend on one provider.
+
+For cross-country playlists, include a single quoted country code such as `tvg-country="IT"` alongside the station name and ID. Reimport a saved playlist if an older release discarded those country codes. Conflicting country information needs review.
+
+During playback, open **Delivery details** to compare the shared output with the last successful write to each viewer. **Recent viewer connections** lists the last 32 closures and refusals across all tuners. A client cancellation can be an ordinary channel change. Compare the UTC time and viewer number with server logs before attributing a drop to a source.
+
 ## Channel logos
 
 In **Tuners**, open a tuner’s **Lineup**, expand a channel, and select **Edit channel**. Choose **Upload logo** or **Replace logo**. Save a new channel first. Logo changes take effect immediately and leave other edits alone. **Use automatic logo** removes your upload and restores the cached provider image if there is one.
@@ -98,6 +106,8 @@ In **Tuners**, open a tuner’s **Lineup**, expand a channel, and select **Edit 
 [Desktop example](images/channel-logos-desktop.png) · [Phone example](images/channel-logos-mobile.png)
 
 - Use a PNG, JPEG, or WebP file up to 2 MiB, 8 megapixels, and 4,096 pixels on either side. Antennarr stores a PNG up to 320 pixels on its longest side.
+- Use **Missing logo**, **Logo download issues**, or **Shared logos** to find channels to review. Expand the channel to see its artwork source, failures, and any pending retry. Several stations may legitimately use the same image.
+- When a provider reuses one link across channels on the same tuner, Antennarr prefers an available station-specific link. It keeps shared links as alternatives.
 - Your upload takes priority. Otherwise, Antennarr looks for the matched XMLTV station’s icon, then artwork from a mapped M3U, portal, or Xtream stream. Only channel artwork is used. The live preview remains separate.
 - **After upgrading**, reimport a one-off playlist to pick up its logo links. A catalogue or guide refresh can supply logos from those sources. Images arrive gradually while playback is idle and source checks are enabled. Large lineups can take several hours. A missing image leaves the channel name visible.
 - Antennarr serves the logo from the tuner’s own address in the M3U playlist and, when enabled, the XMLTV guide. Users of the playlist need access to that address. Disabling XMLTV leaves playlist logos available.

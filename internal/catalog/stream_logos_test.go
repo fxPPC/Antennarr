@@ -283,3 +283,40 @@ https://two.example/another.ts
 	}
 	hidden()
 }
+
+func TestChannelSpecificArtworkBeforeSharedFallback(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, c := range []Channel{{ID: "one", Number: "1", Name: "Example News", Enabled: true}, {ID: "two", Number: "2", Name: "Example Sports", Enabled: true}} {
+		if _, err := s.SaveChannel(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := ingest.Parse([]byte(`#EXTM3U
+#EXTINF:-1 tvg-logo="https://art.example/shared",Example News
+https://one.example/live/a/p/1.ts
+#EXTINF:-1 tvg-logo="https://art.example/shared",Example Sports
+https://one.example/live/a/p/2.ts
+#EXTINF:-1 tvg-logo="https://art.example/news",Example News
+https://two.example/live/a/p/3.ts
+#EXTINF:-1 tvg-logo="https://art.example/news",Example News
+https://two.example/live/a/p/4.ts
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Import(rows, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	options, err := s.StreamLogoOptions(t.Context())
+	if err != nil || !slices.Equal(options["one"], []string{"https://art.example/news", "https://art.example/shared"}) || !slices.Equal(options["two"], []string{"https://art.example/shared"}) {
+		t.Fatal(options, err)
+	}
+	if _, err := s.DB.Exec("UPDATE channels SET enabled=0 WHERE id='two'"); err != nil {
+		t.Fatal(err)
+	}
+	checkStreamLogo(t, s, "one", "https://art.example/shared")
+}

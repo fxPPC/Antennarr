@@ -56,6 +56,7 @@ type Status struct {
 	Looping        bool `json:"looping"`
 
 	FirstOutputMS    int64  `json:"first_output_ms"`
+	LastOutputAgeMS  int64  `json:"last_output_age_ms"` // -1 until the first shared output
 	SwitchGapMS      int64  `json:"switch_gap_ms"`
 	MeasuredSwitches int64  `json:"measured_switches"`
 	PrimaryProcess   int    `json:"primary_process,omitempty"`
@@ -69,6 +70,7 @@ type Status struct {
 	LastIssue        string `json:"last_issue"`
 	OutputRestarts   int    `json:"output_restarts"`
 	RetrySeconds     int    `json:"retry_seconds"`
+	SourceRetryMS    int64  `json:"source_retry_ms"` // next source check during recovery; zero if none
 	PendingMetrics   int    `json:"pending_metrics"`
 	DroppedMetrics   int    `json:"dropped_metrics"`
 	Channel          string `json:"channel_id"`
@@ -458,7 +460,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}()
 		return true
 	}
+	const recruitInterval = 500 * time.Millisecond
 	var lastRecruit time.Time
+	recruitDelay := recruitInterval
+	backoff := func() {
+		recruitDelay = min(10*time.Second, max(recruitInterval, recruitDelay*2))
+	}
 	remove := func(f *feed, failed bool, reason string) {
 		if f == nil {
 			return
@@ -470,7 +477,8 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}
 		// A latched clock fault takes precedence over EOF, stall checks, or
 		// release of an unused racer. Its media was still arriving.
-		if issue := f.analyzer.Snapshot().ClockIssue; issue != "" {
+		issue := f.analyzer.Snapshot().ClockIssue
+		if issue != "" {
 			failed = true
 			stalls = 0
 			reason = "source media clock drift"
@@ -488,6 +496,13 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			// When the primary disappears check previous mismatches again as a
 			// last resort. Their format may have changed since the standby race.
 			clear(video.rejected)
+			// An optional standby search can be ten seconds between attempts.
+			// Losing our only working feed warrants a check on the next tick
+			// and another after 500 ms. Keep the failure ranking and limits.
+			recruitDelay = 0
+			if failed && issue == "" {
+				lastIssue = reason
+			}
 		}
 		if !failed {
 			if reason == "" {
@@ -632,7 +647,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		}
 		return preferredHeight() == 2160
 	}
-	recruitDelay := 500 * time.Millisecond
 	poolWaiting := false
 	var nextLoopSearch time.Time
 	recruit := func() {
@@ -640,11 +654,12 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 		// disappears entirely. Only retire it for a different candidate.
 		replaceLoop := primary != nil && ghost != nil && ghost.loops.Confirmed() && !time.Now().Before(nextLoopSearch)
 		if primary != nil && ghost != nil && primary.candidate.UHD == ghost.candidate.UHD && !replaceLoop {
-			recruitDelay = 500 * time.Millisecond
+			recruitDelay = recruitInterval
 			return
 		}
 		pool, err := candidates(channel, true)
 		if err != nil {
+			backoff()
 			return
 		}
 		race := e.RaceSize
@@ -778,13 +793,13 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			launchTier(otherCodec)
 		}
 		if launched > 0 || starting {
-			recruitDelay = 500 * time.Millisecond
+			recruitDelay = recruitInterval
 			poolWaiting = false
 		} else {
 			// Untried streams may all be at capacity. Start a new pass on
 			// the next retry without losing the session's failure ranking.
 			clear(failedPass)
-			recruitDelay = min(10*time.Second, recruitDelay*2)
+			backoff()
 			if !poolWaiting && ghost == nil {
 				recordEvent("source_pool", channel, 0, "No additional eligible source slots; retrying automatically")
 				poolWaiting = true
@@ -845,7 +860,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	lastRecruit = time.Now()
-	emptySince := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -1065,10 +1079,6 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 				}
 			}
 			if primary != nil {
-				if recovery == "Waiting for a working source" || recovery == "Waiting for a compatible video source" {
-					recovery = ""
-				}
-				emptySince = now
 				if primary.loops.Confirmed() || now.Before(primary.videoDamage.pendingUntil) {
 					primary.lastRecorded = now
 				} else if now.Sub(primary.lastRecorded) >= 30*time.Second {
@@ -1087,20 +1097,33 @@ func (e *Engine) Run(parent context.Context, channel string, emit func([]byte)) 
 			} else if now.Sub(lastRecruit) >= recruitDelay {
 				recruit()
 				lastRecruit = now
+				if hadPrimary && primary == nil {
+					handoff.sourceCheck()
+					slog.Debug("channel source check", "channel_id", stream.LogChannelID(channel), "candidates", len(feeds), "interval_ms", recruitDelay.Milliseconds())
+				}
 			}
-			if !video.retryUntil.IsZero() {
-				recovery = "Waiting for a compatible video source"
-			} else if primary == nil && now.Sub(emptySince) > 30*time.Second {
-				// Keep an established downstream session available for recovery.
-				// Before first playback, the HTTP handler still enforces its tune deadline.
-				recovery = "Waiting for a working source"
-			}
+			// A catalogue read may have taken part of the retry interval.
+			// Sample current ages here, not at the scheduled tick time.
+			now = time.Now()
 			retrySeconds := 0
 			if now.Before(outputRetry) {
 				retrySeconds = int(outputRetry.Sub(now).Seconds()) + 1
 			}
-			lastHandoff, measuredSwitches := handoff.snapshot()
+			lastHandoff, measuredSwitches, lastOutput := handoff.snapshot()
 			status := Status{FirstOutputMS: firstOutput.Load(), LastHandoff: lastHandoff, MeasuredSwitches: measuredSwitches, Recovery: recovery, LastIssue: lastIssue, OutputRestarts: outputRestarts, RetrySeconds: retrySeconds, PendingMetrics: updates.size(), DroppedMetrics: droppedUpdates + int(failedWrites.Load()), Channel: channel, Candidates: len(feeds), Failovers: failovers, Standby: "recruiting"}
+			status.LastOutputAgeMS = elapsedMS(lastOutput, now)
+			// Report an interruption on the first tick, without treating a
+			// normal initial tune as a recovery or masking a later mux retry.
+			if primary == nil && (hadPrimary || now.Sub(started) > 30*time.Second) {
+				status.Recovery = "Waiting for a working source"
+				if !video.retryUntil.IsZero() {
+					status.Recovery = "Waiting for a compatible video source"
+				}
+				next := lastRecruit.Add(recruitDelay)
+				if video.retryUntil.IsZero() || (next.Before(video.retryUntil) && now.Before(video.retryUntil)) {
+					status.SourceRetryMS = max(1, next.Sub(now).Milliseconds())
+				}
+			}
 			status.CodecSkips = video.skips
 			status.VideoReplays, status.DamagedWindows = videoReplays, damagedWindows
 			if lastHandoff != nil {

@@ -177,21 +177,27 @@ func (s *Server) serveChannel(w http.ResponseWriter, r *http.Request, ch config.
 	if descriptor == "" {
 		descriptor = ch.ID
 	}
-	unlock := func() {}
+	var begin func(bool) (func(), bool)
 	if s.Admin != nil {
-		var ok bool
-		unlock, ok = s.Admin.BeginTune()
-		if !ok {
-			http.Error(w, "Antennarr is restarting", 503)
-			return
+		begin = func(retry bool) (func(), bool) {
+			if retry {
+				return s.Admin.TryBeginTune()
+			}
+			return s.Admin.BeginTune()
 		}
 	}
-	viewer, err := s.Streams.SubscribeViewer(r.Context(), ch.ID, descriptor)
-	unlock()
+	started := time.Now()
+	viewer, err := s.Streams.SubscribeGuarded(r.Context(), ch.ID, descriptor, begin)
 	if err != nil {
 		if r.Context().Err() == nil {
-			slog.Warn("tuner request rejected", "channel_id", stream.LogChannelID(ch.ID), "reason", "tuner_unavailable")
-			http.Error(w, "No tuner available", http.StatusServiceUnavailable)
+			reason, message := "tuner_unavailable", "No tuner available"
+			if err == stream.ErrTunePaused {
+				reason, message = "admission_paused", "Tuner temporarily unavailable"
+			}
+			elapsed := time.Since(started)
+			s.Streams.RecordRejection(ch.ID, viewerRoute(r), reason, elapsed)
+			slog.Warn("tuner request rejected", "channel_id", stream.LogChannelID(ch.ID), "reason", reason, "admission_ms", elapsed.Milliseconds())
+			http.Error(w, message, http.StatusServiceUnavailable)
 		}
 		return
 	}

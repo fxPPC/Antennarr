@@ -19,6 +19,8 @@ const MaxBytes = 2 << 20
 const maxEdge = 320
 
 var ErrTooLarge = errors.New("choose a logo of 2 MiB or less")
+var errImageRead = errors.New("could not read the image")
+var errDimensions = errors.New("use a logo up to 8 megapixels and 4096 pixels per side")
 var errInvalid = errors.New("choose a valid PNG, JPEG, or WebP image")
 
 // Normalise checks dimensions before allocating a frame and emits only a
@@ -26,7 +28,7 @@ var errInvalid = errors.New("choose a valid PNG, JPEG, or WebP image")
 func Normalise(r io.Reader) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
 	if err != nil {
-		return nil, errInvalid
+		return nil, errImageRead
 	}
 	if len(raw) > MaxBytes {
 		return nil, ErrTooLarge
@@ -36,7 +38,7 @@ func Normalise(r io.Reader) ([]byte, error) {
 		return nil, errInvalid
 	}
 	if c.Width < 1 || c.Height < 1 || c.Width > 4096 || c.Height > 4096 || c.Width*c.Height > 8_000_000 {
-		return nil, errors.New("use a logo up to 8 megapixels and 4096 pixels per side")
+		return nil, errDimensions
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil || src.Bounds().Dx() != c.Width || src.Bounds().Dy() != c.Height {
