@@ -24,6 +24,17 @@ def stop():run('rm','-f',name,ok=False)
 def identity(want):
  out=run('exec',name,'cat','/proc/1/status').stdout
  assert next(x for x in out.splitlines() if x.startswith('Uid:')).split()[1]==str(want),out
+def channel_settings(rows, profiles_enabled):
+    # Artwork reports the current scan state. No sources are configured here.
+    settings = []
+    for row in rows:
+        saved = row.copy()
+        artwork = saved.pop('artwork')
+        states = ('pending', 'missing') if profiles_enabled and saved['enabled'] else ('disabled',)
+        assert artwork.get('state') in states, (saved['id'], artwork)
+        settings.append(saved)
+    return settings
+
 def test_range(first, explicit):
     args = ['run', '-d', '--name', name, '--network', 'none',
             '--tmpfs', '/data', '-e', 'ANTENNARR_BASE_URL=http://fixture']
@@ -62,6 +73,7 @@ try:
   update('/api/profiles',{'preset_id':preset})
  channels=json.loads(request('/api/channels').stdout)
  assert len(channels)==sum(expected.values())
+ saved=channel_settings(channels,False)
  profiles=json.loads(request('/api/profiles').stdout)
  assert {p['preset_id']:p['channel_count'] for p in profiles}==expected and not any(p['enabled'] for p in profiles)
  for profile in profiles:
@@ -71,9 +83,15 @@ try:
   assert len(lineup)==expected[profile['preset_id']]
  setup=json.loads(request('/api/setup').stdout)
  assert setup['state']=='active' and setup['has_tuner'] and not setup['has_sources'], setup
+ assert channel_settings(json.loads(request('/api/channels').stdout),True)==saved
  update('/api/setup',{'state':'dismissed'})
  accounts=json.loads(request('/api/input/accounts').stdout);assert accounts['items']==[] and accounts['total']==0;stop();print('PASS default IDs, six optional tuners and scoped lineups, zero accounts',flush=True)
- start(puid=12345,pgid=12346);ready();identity(12345);assert json.loads(request('/api/channels').stdout)==channels;assert json.loads(request('/api/setup').stdout)['state']=='dismissed';stop();print('PASS custom PUID/PGID adjusts existing ownership and preserves channels and wizard dismissal',flush=True)
+ start(puid=12345,pgid=12346);ready();identity(12345)
+ restored=json.loads(request('/api/profiles').stdout)
+ assert {p['preset_id']:p['channel_count'] for p in restored}==expected and all(p['enabled'] for p in restored)
+ assert channel_settings(json.loads(request('/api/channels').stdout),True)==saved
+ assert json.loads(request('/api/setup').stdout)['state']=='dismissed'
+ stop();print('PASS custom PUID/PGID preserves channels, enabled tuners, artwork state and wizard dismissal',flush=True)
  start(uid='12345:12346',extra=('--cap-drop','ALL','--read-only','--tmpfs','/tmp'));ready();identity(12345);stop();print('PASS explicit --user and no capabilities',flush=True)
  start(puid=12345,pgid=12346,extra=('--cap-drop','ALL','--cap-add','CHOWN','--cap-add','DAC_OVERRIDE','--cap-add','SETUID','--cap-add','SETGID','--read-only','--tmpfs','/tmp','--security-opt','no-new-privileges:true'));ready();identity(12345);stop();print('PASS hardened initialisation',flush=True)
  start(uid='22222:22222');time.sleep(.5);logs=run('logs',name).stdout+run('logs',name).stderr;assert 'permission denied' in logs,logs;stop();print('PASS wrong ownership diagnostic',flush=True)
