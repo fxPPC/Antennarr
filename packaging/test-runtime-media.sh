@@ -7,7 +7,7 @@ fixtures=${ANTENNARR_TEST_FIXTURES:?Set ANTENNARR_TEST_FIXTURES}
 tests=$(mktemp -d)
 trap 'rm -rf "$tests"' EXIT HUP INT TERM
 chmod 755 "$tests"
-for package in media engine roster stream; do
+for package in media engine roster stream tuner; do
   CGO_ENABLED=0 GOOS=linux go test -c -o "$tests/$package.test" "./internal/$package"
 done
 docker run --rm --network none --user 10001:10001 --read-only --tmpfs /tmp \

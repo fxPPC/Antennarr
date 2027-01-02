@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -134,6 +135,7 @@ type stalledResponse struct {
 
 func (w stalledResponse) Header() http.Header { return w.header }
 func (w stalledResponse) WriteHeader(int)     {}
+func (w stalledResponse) FlushError() error   { return nil }
 
 func TestViewerWriteDeadlineFreesOnlySlotForImmediateRetune(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -244,7 +246,8 @@ func TestViewerLogIdentifiesStageWithoutClientOrSourceDetails(t *testing.T) {
 			}
 			var row map[string]any
 			if json.Unmarshal(log.Bytes(), &row) != nil || row["reason"] != tc.reason ||
-				row["viewer_id"] != float64(1) || row["channel_id"] != "redacted" || row["first_byte_ms"] != float64(-1) || row["bytes_flushed"] != float64(0) {
+				row["viewer_id"] != float64(1) || row["channel_id"] != "redacted" ||
+				row["first_byte_ms"] != float64(-1) || row["bytes_flushed"] != float64(0) || row["last_flush_age_ms"] != float64(-1) {
 				t.Fatal("wrong exit record", log.String())
 			}
 			if s.Streams.Status().Viewers != 0 {
@@ -270,12 +273,14 @@ func TestViewerStartupAndRecoveryUseSeparateDeadlines(t *testing.T) {
 		}
 		time.Sleep(40 * time.Second)
 		packets <- []byte{2}
+		synctest.Wait()
+		time.Sleep(7 * time.Second)
 		close(packets)
 		synctest.Wait()
 		if !bytes.Equal(w.Body.Bytes(), []byte{1, 2}) {
 			t.Fatal("recovery interrupted")
 		}
-		for _, part := range []string{`"join":"retune"`, `"first_byte_ms":3000`, `"reason":"video_codec_change"`, `"max_flush_gap_ms":40000`, `"bytes_flushed":2`} {
+		for _, part := range []string{`"join":"retune"`, `"first_byte_ms":3000`, `"reason":"video_codec_change"`, `"max_flush_gap_ms":40000`, `"last_flush_age_ms":7000`, `"bytes_flushed":2`} {
 			if !strings.Contains(log.String(), part) {
 				t.Fatal("missing playback diagnostic", part, log.String())
 			}
@@ -320,4 +325,122 @@ func TestLongTuneEndsAtCodecBoundaryAndReopensCleanly(t *testing.T) {
 			t.Fatal("codec boundary or five-minute session missing", log.String())
 		}
 	})
+}
+
+// A cached random-access picture alone must not commit HTTP 200 and
+// disable the startup timer while a shared upstream is stalled.
+func TestStalledTransportJoinWaitsForLiveMedia(t *testing.T) {
+	dir := os.Getenv("ANTENNARR_TEST_FIXTURES")
+	if dir == "" {
+		t.Skip("requires transport fixture")
+	}
+	fixture, err := os.ReadFile(filepath.Join(dir, "720.ts"))
+	const split = 1730 * 188
+	if err != nil || len(fixture) <= split {
+		t.Fatalf("missing or short transport fixture: %v", err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s := testServer(t)
+		resume := make(chan struct{})
+		s.Streams = stream.NewTransport(2, time.Minute, func(ctx context.Context, _ string, emit func([]byte)) error {
+			emit(fixture[:split])
+			select {
+			case <-resume:
+				emit(fixture[split:])
+			case <-ctx.Done():
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		defer s.Streams.Close()
+		h := s.TunerHandler()
+		tune := func(ctx context.Context) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			go h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/auto/v901", nil))
+			synctest.Wait()
+			return w
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		steady := tune(ctx)
+		initial := steady.Body.Len()
+		if initial == 0 {
+			t.Fatal("first viewer received no video")
+		}
+		stalled := tune(t.Context())
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if stalled.Code != http.StatusGatewayTimeout || s.Streams.Status().Viewers != 1 {
+			t.Fatalf("stalled join returned %d with %d bytes, viewers %d", stalled.Code, stalled.Body.Len(), s.Streams.Status().Viewers)
+		}
+		warm := tune(ctx)
+		if warm.Body.Len() != 0 {
+			t.Fatal("replay committed without live media")
+		}
+		close(resume)
+		synctest.Wait()
+		if steady.Body.Len() <= initial || warm.Code != http.StatusOK ||
+			!bytes.HasSuffix(warm.Body.Bytes(), steady.Body.Bytes()[initial:]) {
+			t.Fatal("recovery failed to reach both viewers")
+		}
+		cancel()
+		synctest.Wait()
+		if s.Streams.Status().Viewers != 0 {
+			t.Fatal("cancelled viewers retained slots")
+		}
+		// The grace-period controller still has a cached picture.
+		reconnect := tune(t.Context())
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if reconnect.Code != http.StatusGatewayTimeout || s.Streams.Status().Viewers != 0 {
+			t.Fatal("stale grace-period replay kept a reconnect open")
+		}
+	})
+}
+
+// One warm-tune replay can be 4 MiB. A peer reading 64 KiB every 100 ms
+// makes continuous progress but needs more than five seconds for that burst.
+func TestViewerLargeReplayDeadline(t *testing.T) {
+	replay := make([]byte, 4<<20)
+	for i := range replay {
+		replay[i] = byte(i >> 16)
+	}
+	for _, tc := range []struct {
+		name               string
+		chunk, reads       int
+		interval, duration time.Duration
+		wantErr            error
+	}{
+		{"steady", 64 << 10, 64, 100 * time.Millisecond, 6400 * time.Millisecond, nil},
+		{"stops", 256 << 10, 1, time.Second, 6 * time.Second, os.ErrDeadlineExceeded},
+		{"trickle", 256 << 10, 2, 4 * time.Second, 10 * time.Second, os.ErrDeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				writer, peer := net.Pipe()
+				defer peer.Close()
+				w := stalledResponse{writer, make(http.Header)}
+				done := make(chan error, 1)
+				start := time.Now()
+				go func() {
+					_, err := flushMedia(http.NewResponseController(w), w, replay)
+					writer.Close()
+					done <- err
+				}()
+				got := make([]byte, tc.chunk*tc.reads)
+				for i := range tc.reads {
+					time.Sleep(tc.interval)
+					if _, err := io.ReadFull(peer, got[i*tc.chunk:(i+1)*tc.chunk]); err != nil {
+						t.Fatalf("read %d failed: %v", i, err)
+					}
+				}
+				if err := <-done; !errors.Is(err, tc.wantErr) || time.Since(start) != tc.duration {
+					t.Fatalf("write ended after %v: %v", time.Since(start), err)
+				}
+				if !bytes.Equal(replay[:len(got)], got) {
+					t.Fatal("replay bytes changed")
+				}
+			})
+		})
+	}
 }

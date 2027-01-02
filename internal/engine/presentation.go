@@ -6,15 +6,17 @@ import (
 	"sync"
 	"time"
 
+	"antennarr/internal/avc"
 	"antennarr/internal/media"
 )
 
 type videoWindow struct{ start, end int64 }
 
 type videoDamageHistory struct {
-	next     time.Time
-	first    time.Time
-	firstEnd int64
+	next         time.Time
+	first        time.Time
+	firstEnd     int64
+	pendingUntil time.Time
 }
 
 // Two scans of the same rolling buffer can report the same lost picture.
@@ -103,4 +105,14 @@ func (e *Engine) checkVideo(f *feed, now time.Time, workers *sync.WaitGroup, eve
 		case <-f.ctx.Done():
 		}
 	})
+}
+
+// Do not abandon a working connection for a standby repeating its own
+// pictures. Loss of transport still follows the normal stall recovery path.
+func videoAlternate(f *feed, now time.Time) bool {
+	if f == nil || !f.ready || f.loops.Suspect() || f.unhealthy(now) {
+		return false
+	}
+	_, kind := f.h264Point()
+	return f.info.Codec != "h264" || kind != avc.None
 }

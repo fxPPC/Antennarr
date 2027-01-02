@@ -1,3 +1,14 @@
+# v1.4.0-beta.4
+
+This beta focuses on feeds that keep sending data while the picture repeats or breaks up, and on viewers joining an existing live channel.
+
+- Antennarr checks H.264 pictures for sustained, byte-identical loops even when the broadcast timestamps keep advancing. A single replay prompts a closer check. A persistent loop can trigger a switch to a working backup.
+- The decoder checks now recognise missing slices that the decoder conceals and damaged reference pictures that it replaces. Two separate affected samples are needed for a switch. Antennarr keeps the connection open if there is no usable alternative.
+- A new viewer waits for a fresh frame before receiving cached video. A slow reader making progress gets up to ten seconds for a large write. A stalled reader still times out after five seconds.
+- The monitor reports replay and damage observations. Tuner logs show how long it has been since a viewer last received a successful flush. Plex controls its own library and playback sessions.
+
+**Test on separate data and back up before upgrading.** This is a prerelease. Sparse corruption and loops that have been re-encoded can still go undetected.
+
 # v1.4.0-beta.3
 
 This beta focuses on keeping live TV and recordings playable when a feed fails or a viewer reconnects.

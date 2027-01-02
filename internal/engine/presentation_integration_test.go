@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,23 +32,19 @@ func TestLivePresentationFaultPromotesDecodableStandby(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	primaryDir := t.TempDir()
-	bframes, err := os.ReadFile(filepath.Join(dir, "bframes.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// FixtureRunner already loops and paces the input. Give its primary slot
-	// the 180p B-picture fixture; the independent standby actually decodes at 480p.
-	if err := os.WriteFile(filepath.Join(primaryDir, "720.ts"), bframes, 0600); err != nil {
-		t.Fatal(err)
-	}
+	src := t.TempDir()
+	// The regular five-second loop would trigger the replay detector before
+	// we damage a timestamp. Keep the B pictures and their original ordering
+	// within closed GOPs while varying the order of the GOPs themselves.
+	makeBFrameFixture(t, binary, dir, src)
+	makeVariedFixture(t, binary, dir, src, "480")
 
 	var fault atomic.Bool
 	var affected atomic.Int64
 	servePrimary := func(w http.ResponseWriter, r *http.Request) {
 		flusher := w.(http.Flusher)
 		frame := 0
-		_ = stream.FixtureRunner(binary, primaryDir)(r.Context(), "720", func(b []byte) {
+		_ = stream.FixtureRunner(binary, src)(r.Context(), "720", func(b []byte) {
 			if fault.Load() {
 				affected.Add(int64(damagePresentationTimes(b, &frame)))
 			}
@@ -56,12 +53,42 @@ func TestLivePresentationFaultPromotesDecodableStandby(t *testing.T) {
 			}
 		})
 	}
-	tuner := startVideoRecoveryTuner(t, binary, dir, servePrimary, 65*time.Second)
+	tuner := startVideoRecoveryTuner(t, binary, src, servePrimary, 65*time.Second)
 	tuner.keepHealthy(t, 11*time.Second)
 	fault.Store(true)
 	tuner.checkRecovery(t, 30*time.Second, 180, "video presentation timestamps repeatedly move backwards")
 	if affected.Load() < 3 {
 		t.Fatalf("changed only %d PTS fields", affected.Load())
+	}
+}
+
+func makeBFrameFixture(t *testing.T, binary, dir, dst string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	input := filepath.Join(dir, "bframes.ts")
+	split := exec.CommandContext(ctx, binary, "-v", "error", "-i", input, "-map", "0:v:0", "-c", "copy",
+		"-f", "segment", "-segment_time", "1", "-reset_timestamps", "1", "-segment_format", "mpegts", filepath.Join(dst, "gop-%d.ts"))
+	if out, err := split.CombinedOutput(); err != nil {
+		t.Fatalf("splitting B-picture fixture: %v: %s", err, out)
+	}
+	// Visit 40 distinct triples of the five closed 30-picture GOPs.
+	var playlist bytes.Buffer
+	i := 0
+	for range 5 {
+		for _, step := range []int{1, 1, 2, 1, 3, 1, 4, 4} {
+			fmt.Fprintf(&playlist, "file gop-%d.ts\nduration 1.001\n", i)
+			i = (i + step) % 5
+		}
+	}
+	list := filepath.Join(dst, "input.ffconcat")
+	if err := os.WriteFile(list, playlist.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mux := exec.CommandContext(ctx, binary, "-v", "error", "-f", "concat", "-i", list, "-stream_loop", "8", "-t", "40.04", "-i", input,
+		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-shortest", "-muxdelay", "0", "-f", "mpegts", filepath.Join(dst, "720.ts"))
+	if out, err := mux.CombinedOutput(); err != nil {
+		t.Fatalf("joining B-picture fixture: %v: %s", err, out)
 	}
 }
 
@@ -75,7 +102,7 @@ type videoRecoveryTuner struct {
 	done      chan struct{}
 }
 
-// Both video fault tests run through the normal source gateway, shared tuner,
+// Video fault tests run through the normal source gateway, shared tuner,
 // and FFmpeg output. The standby first opens after the primary is on air.
 func startVideoRecoveryTuner(t *testing.T, binary, dir string, servePrimary http.HandlerFunc, limit time.Duration) *videoRecoveryTuner {
 	t.Helper()

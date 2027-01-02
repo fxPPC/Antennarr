@@ -27,6 +27,10 @@ func videoDamageRange(sample []byte) (start, end int, ok bool) {
 		if offset > 188 {
 			return 0, 0, false
 		}
+		// A discontinuity can be carried on an adaptation-only packet.
+		if pid == 256 && p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x80 != 0 {
+			start, candidate, pictures = -1, -1, 0
+		}
 		if p[3]&0x10 == 0 || offset == 188 {
 			continue
 		}
@@ -49,9 +53,6 @@ func videoDamageRange(sample []byte) (start, end int, ok bool) {
 		}
 		if pid != 256 {
 			continue
-		}
-		if p[3]&0x20 != 0 && p[4] > 0 && p[5]&0x80 != 0 {
-			start, candidate, pictures = -1, -1, 0
 		}
 		if first {
 			pes, _ := clockFields(p)

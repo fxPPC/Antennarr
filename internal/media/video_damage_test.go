@@ -71,4 +71,10 @@ func TestVideoDamageRangeRequiresIndependentCompletePictures(t *testing.T) {
 	if _, _, valid := videoDamageRange(after); valid {
 		t.Fatal("old IDR admitted pictures from after a discontinuity")
 	}
+	fresh[1] &^= 0x40
+	fresh[3], fresh[4] = 0x20, 183
+	after = bytes.Join([][]byte{all, fresh, body}, nil)
+	if _, _, valid := videoDamageRange(after); valid {
+		t.Fatal("ignored an adaptation-only discontinuity")
+	}
 }

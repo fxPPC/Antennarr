@@ -189,6 +189,7 @@ func (s *Store) PlaybackEvent(kind, channel string, source, account, previous in
 			"source audio could not be decoded":  "audio_invalid",
 			"source media clock drift":           "clock_drift",
 			media.ClockVideoPresentation:         "clock_drift",
+			media.VideoLoop:                      "video_loop",
 			media.VideoDecodeDamage:              "video_invalid",
 		}[detail]
 		if code == "" {

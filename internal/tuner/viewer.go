@@ -27,6 +27,7 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 	firstMS := int64(-1)
 	reason := "channel_closed"
 	defer func() {
+		ended := time.Now()
 		// Release before logging. The manager may have already freed this
 		// slot after a disconnect or queue overflow.
 		if end := viewer.Release(); end != "" {
@@ -41,9 +42,14 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 		case "request_cancelled", "channel_stopped", "cancelled":
 			level = slog.LevelInfo
 		}
+		// maxGap misses a final stall if no later flush ever succeeds.
+		lastAgeMS := int64(-1)
+		if !last.IsZero() {
+			lastAgeMS = ended.Sub(last).Milliseconds()
+		}
 		log.Log(r.Context(), level, "tuner viewer ended", "reason", reason,
-			"duration_ms", time.Since(started).Milliseconds(), "first_byte_ms", firstMS,
-			"bytes_flushed", sent, "max_flush_gap_ms", maxGap.Milliseconds())
+			"duration_ms", ended.Sub(started).Milliseconds(), "first_byte_ms", firstMS,
+			"bytes_flushed", sent, "max_flush_gap_ms", maxGap.Milliseconds(), "last_flush_age_ms", lastAgeMS)
 	}()
 	log.Debug("tuner viewer attached")
 	rc := http.NewResponseController(w)
@@ -100,17 +106,33 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 	}
 }
 
-// The deadline protects a single downstream write and flush. It must not
-// expire while the upstream controller is recovering between frames.
+// A warm tune may start with a 4 MiB replay. Allow a reader making
+// progress one extra write window in total. Keep the usual five-second
+// deadline for stalled readers and clear it between complete frames.
 func flushMedia(rc *http.ResponseController, w http.ResponseWriter, data []byte) (string, error) {
-	err := rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	if err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return "write_deadline", err
-	}
-	if n, writeErr := w.Write(data); writeErr != nil {
-		return "write", writeErr
-	} else if n != len(data) {
-		return "write", io.ErrShortWrite
+	const window = 5 * time.Second
+	deadline := time.Now().Add(window)
+	limit := deadline.Add(window)
+	var err error
+	for {
+		err = rc.SetWriteDeadline(deadline)
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return "write_deadline", err
+		}
+		size := min(len(data), 256<<10)
+		if n, writeErr := w.Write(data[:size]); writeErr != nil {
+			return "write", writeErr
+		} else if n != size {
+			return "write", io.ErrShortWrite
+		}
+		data = data[size:]
+		if len(data) == 0 {
+			break
+		}
+		deadline = time.Now().Add(window)
+		if deadline.After(limit) {
+			deadline = limit
+		}
 	}
 	if flushErr := rc.Flush(); flushErr != nil {
 		return "flush", flushErr

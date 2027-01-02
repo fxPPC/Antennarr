@@ -22,14 +22,17 @@ A disabled tuner or a full viewer limit returns 503. An unused listener or unkno
 
 ### Tuner connections and diagnostics
 
-Each playback GET uses a separate viewer slot. Cancelling a request frees just that viewer’s slot, even if a write is still pending. A quick reconnect can reuse the channel during its grace period. The tuner waits up to 30 seconds for the first media. The five-second write deadline applies only while sending and flushing a chunk.
+Each playback GET uses a separate viewer slot. Cancelling a request frees just that viewer’s slot, even if a write is still pending. A quick reconnect can reuse the channel during its grace period. Before sending cached video to a new viewer, the tuner waits for another complete frame. If it is still waiting for media after 30 seconds, it returns 504. Existing viewers can stay connected through a longer recovery.
+
+The tuner allows five seconds for a write and flush. On a large frame or replay, each completed 256 KiB write renews that deadline, up to ten seconds in total. The deadline clears between frames.
 
 A live connection keeps the same video codec across feed changes. If the controller ends the response with `video_codec_change`, tune the same URL again to start a new decoder. An HTTP 200 describes the start of the stream. It cannot report failures after the first bytes have been sent.
 
 Use `channel_id` and `viewer_id` to match the server’s `tuner viewer started` and `tuner viewer ended` log entries. The viewer ID identifies one connection within a server run. Multiple players behind a media server may share that connection.
 
 - `route` distinguishes `hdhr` and `m3u`. The `join` field records a new pipeline (`fresh`), another connection to an active channel (`shared`), reuse during the grace period (`reconnect`), or a tune waiting for a previous controller to finish (`retune`).
-- `first_byte_ms` measures time to the first successful flush. It is `-1` if none succeeded. The end entry includes `duration_ms`, `bytes_flushed`, and the longest interval between successful flushes (`max_flush_gap_ms`). These measure server delivery. Only the player can confirm playback.
+- `first_byte_ms` measures time to the first successful flush. The end entry includes `duration_ms`, `bytes_flushed`, and the longest interval between successful flushes (`max_flush_gap_ms`).
+- `last_flush_age_ms` measures the time from the last successful flush to disconnect. It can reveal a stall at the end of a session even when earlier flushes were close together. Both `first_byte_ms` and `last_flush_age_ms` are `-1` if no flush succeeded. Only the player can confirm playback.
 - `reason` distinguishes a cancelled request, a stopped channel, a full viewer queue, a startup timeout, and write or flush failures and timeouts. If the controller and HTTP writer report different causes, `stream_reason` records the controller’s cause. A `viewer_buffer_full` warning includes the queue size in bytes and chunks.
 
 ## Administration
@@ -78,6 +81,8 @@ Use `channel_id` and `viewer_id` to match the server’s `tuner viewer started` 
 | POST `/api/reset` | Confirmed application reset; requires idle playback |
 
 ### Roster verification and playback totals
+
+Each entry in `GET /api/monitor` → `live` includes `video_replays` (observed runs of repeated primary video), `damaged_windows` (decoder samples with picture damage), and `looping` (whether the current primary is in a confirmed loop). Counts cover the active channel session, including feed changes. A single observation need not cause a switch. The log classifications `video_loop` and `video_invalid` distinguish these failures from stalls.
 
 `GET /api/monitor` reports roster freshness in `database.coverage`. Counts cover enabled channels on enabled tuners. A stream shared by two channels occupies two roster places.
 

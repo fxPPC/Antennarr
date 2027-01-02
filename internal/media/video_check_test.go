@@ -43,8 +43,58 @@ func TestVideoDamageRequiresInteriorDecoderAttribution(t *testing.T) {
 
 func TestVideoDamageIgnoresOptionalMetadataErrors(t *testing.T) {
 	for _, diagnostic := range []string{"[h264 @ 0x1234] SEI type 5 size 16 truncated at 1", "non-existing PPS referenced", "mmco: unref short failure", "error reading optional user data"} {
-		if damagedVideoSlice(diagnostic) {
+		if damagedVideoPicture([]sampledDecoderLog{{Context: "h264", Level: 16, Message: diagnostic}}) {
 			t.Fatalf("non-picture message classified as damage: %q", diagnostic)
+		}
+	}
+}
+
+func TestVideoDamageRequiresConfirmedPictureLoss(t *testing.T) {
+	missing := sampledDecoderLog{16, "h264", "[h264 @ 0x1234] reference picture missing during reorder"}
+	replacement := sampledDecoderLog{16, "h264", "Missing reference picture, default is 65564"}
+	hidden := "[h264 @ 0x1234] concealing 60 DC, 60 AC, 60 MV errors in P frame\n"
+	for _, tc := range []struct {
+		name string
+		logs []sampledDecoderLog
+		want bool
+	}{
+		{"concealed slice", []sampledDecoderLog{{32, "h264", hidden}}, true},
+		{"one motion vector", []sampledDecoderLog{{32, "h264", "concealing 0 DC, 0 AC, 1 MV errors in B frame"}}, true},
+		{"no concealed blocks", []sampledDecoderLog{{32, "h264", "concealing 0 DC, 0 AC, 0 MV errors in I frame"}}, false},
+		{"transport message", []sampledDecoderLog{{32, "mpegts", hidden}}, false},
+		{"metadata", []sampledDecoderLog{{32, "h264", "user data: " + hidden}}, false},
+		{"unrelated severity", []sampledDecoderLog{{24, "h264", hidden}}, false},
+		{"partial report", []sampledDecoderLog{{32, "h264", "concealing 60 DC, 60 AC,"}}, false},
+		{"missing alone", []sampledDecoderLog{missing, missing}, false},
+		{"replacement alone", []sampledDecoderLog{replacement}, false},
+		{"unconfirmed", []sampledDecoderLog{missing, {16, "h264", "Missing reference picture, default is unknown"}}, false},
+		{"substituted reference", []sampledDecoderLog{missing, replacement}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := damagedVideoPicture(tc.logs); got != tc.want {
+				t.Fatalf("got %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVideoDamageMarginsRequirePositionedVideo(t *testing.T) {
+	frames := make([]sampledFrame, 8)
+	for i := range frames {
+		frames[i] = sampledFrame{Kind: "video", Position: strconv.Itoa(i * 188)}
+	}
+	frames[0].Key = 1
+	frames[4].Logs = []sampledDecoderLog{{32, "h264", "concealing 60 DC, 60 AC, 60 MV errors in P frame"}}
+	if !hasInteriorVideoDamage(frames, 0) {
+		t.Fatal("missed an interior picture at the minimum margins")
+	}
+	for _, i := range []int{2, 6} {
+		for _, invalid := range []sampledFrame{{Kind: "audio", Position: "376"}, {Kind: "video", Position: "N/A"}} {
+			changed := append([]sampledFrame(nil), frames...)
+			changed[i] = invalid
+			if hasInteriorVideoDamage(changed, 0) {
+				t.Fatal("unrelated data counted towards the video margin")
+			}
 		}
 	}
 }
