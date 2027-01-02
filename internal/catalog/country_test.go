@@ -1,13 +1,13 @@
 package catalog
 
 import (
-	"encoding/json"
 	"testing"
+
+	"antennarr/internal/catalog/data"
 )
 
 func TestCountryMetadataAndAliases(t *testing.T) {
-	var records map[string][]string
-	json.Unmarshal(countryData, &records)
+	records := data.Countries
 	if len(records) < 249 {
 		t.Fatalf("country metadata incomplete: %d", len(records))
 	}

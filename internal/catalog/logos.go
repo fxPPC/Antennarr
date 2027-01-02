@@ -48,7 +48,7 @@ type LogoInfo struct {
 // covers removals, account blocks and URL changes, even under an upload.
 // Never expose it through a previously published tuner URL either.
 const mappedStreamLogo = `EXISTS (
-	SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=l.channel_id AND ` + streamLogoAllowed + `
+	SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=l.channel_id AND ` + eligibleMapping + `
 	AND stream_logo_source(hint.url)=l.source)`
 
 // An older writer can replace a guide snapshot without updating these
@@ -120,7 +120,7 @@ func logoMatchSQL(guide bool) string {
 			WHERE g.channel_id=c.id AND coalesce(json_extract(p.extensions,'$.guides_disabled'),0)=0
 			AND (g.snapshot->>'$.logo.url')=?)`
 	}
-	return `EXISTS (SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=c.id AND ` + streamLogoAllowed + ` AND hint.url=?)`
+	return `EXISTS (SELECT 1` + streamLogoLinks + ` WHERE m.channel_id=c.id AND ` + eligibleMapping + ` AND hint.url=?)`
 }
 
 // Any eligible alternative may be downloaded while a preferred icon is in backoff.

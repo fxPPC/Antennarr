@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"sort"
 	"strings"
 
 	"modernc.org/sqlite"
@@ -128,7 +129,7 @@ const streamLogoLinks = ` FROM mappings m
 	JOIN streams s ON s.id=m.stream_id
 	JOIN accounts a ON a.id=s.account_id `
 
-const streamLogoAllowed = `m.enabled=1 AND s.enabled=1
+const eligibleMapping = `m.enabled=1 AND s.enabled=1
 	AND s.state NOT IN ('manually_blocked','retired','portal_unsubscribed')
 	AND a.state NOT IN ('inactive','manually_blocked','retired','needs_playlist')
 	AND (a.expires=0 OR a.expires>unixepoch())`
@@ -143,36 +144,54 @@ func init() {
 	})
 }
 
-// StreamLogoOptions puts roster members first, then verified mappings, then
-// stable stream IDs. Keep distinct alternatives for when a URL is unavailable.
+// StreamLogoOptions prefers channel-specific images over possible placeholders
+// shared by several channels in one tuner. Within each group retain roster,
+// verified mapping, then stream ID order. Never discard a shared fallback.
 func (s *Store) StreamLogoOptions(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.channel_id,hint.url`+streamLogoLinks+`
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.channel_id,hint.url,c.profile_id`+streamLogoLinks+`
 		JOIN active_channels c ON c.id=m.channel_id
 		LEFT JOIN roster r ON r.channel_id=m.channel_id AND r.stream_id=m.stream_id
-		WHERE c.enabled=1 AND `+streamLogoAllowed+`
+		WHERE c.enabled=1 AND `+eligibleMapping+`
 		ORDER BY m.channel_id,r.stream_id IS NOT NULL DESC,s.state='healthy' DESC,s.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make(map[string][]string)
+	type option struct{ profile, url string }
+	uses := make(map[option]int)
+	profiles := make(map[string]string)
 	seen := make(map[string]bool)
 	var previous string
 	for rows.Next() {
-		var id, logo string
-		if err := rows.Scan(&id, &logo); err != nil {
+		var id, logo, profile string
+		if err := rows.Scan(&id, &logo, &profile); err != nil {
 			return nil, err
 		}
 		if id != previous {
 			clear(seen)
+			profiles[id] = profile
 			previous = id
 		}
 		if !seen[logo] {
+			uses[option{profile, logo}]++
 			out[id] = append(out[id], logo)
 			seen[logo] = true
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, choices := range out {
+		if len(choices) < 2 {
+			continue
+		}
+		profile := profiles[id]
+		sort.SliceStable(choices, func(i, j int) bool {
+			return uses[option{profile, choices[i]}] == 1 && uses[option{profile, choices[j]}] > 1
+		})
+	}
+	return out, nil
 }
 
 func (s *Store) StreamLogoCandidates(ctx context.Context) (map[string]string, error) {

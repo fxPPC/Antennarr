@@ -1,3 +1,4 @@
+import {providerWarning} from './reliability.js';
 import {api, button, el} from './core.js';
 
 export const guideStates = {
@@ -5,7 +6,11 @@ export const guideStates = {
   conflict: 'Conflicting listings', pinned: 'Pinned station', cached: 'Cached listings',
 };
 
-export function matchesChannelFilter(filter, guide, roster, live) {
+export function matchesChannelFilter(filter, guide, roster, live, channel) {
+  if (filter === 'single') return !!providerWarning(channel, roster);
+  if (filter === 'artwork') return !channel?.logo_revision;
+  if (filter === 'shared-logo') return channel?.logo_shared > 1;
+  if (filter === 'failed-logo') return !!channel?.artwork?.issue;
   if (filter === 'missing') return !guide || guide.state === 'missing' || guide.state === 'gap';
   if (filter === 'conflict') return guide?.state === 'conflict';
   if (filter === 'backup') return live ? live.standby !== 'receiving' : (roster?.count || 0) < 2;

@@ -14,6 +14,19 @@ import (
 // BeginTune closes the gap between checking idle state and subscribing a viewer.
 func (a *API) BeginTune() (func(), bool) {
 	a.operations.RLock()
+	return a.checkTune()
+}
+
+// TryBeginTune rechecks admission after a short reconnect wait without
+// extending the wait behind a backup or restore.
+func (a *API) TryBeginTune() (func(), bool) {
+	if !a.operations.TryRLock() {
+		return nil, false
+	}
+	return a.checkTune()
+}
+
+func (a *API) checkTune() (func(), bool) {
 	if a.maintenance.Load() {
 		a.operations.RUnlock()
 		return func() {}, false

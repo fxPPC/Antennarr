@@ -17,6 +17,7 @@ import (
 )
 
 type Snapshot struct {
+	RecentViewers  []stream.ViewerEvent   `json:"recent_viewers"`
 	PlaybackTotals *engine.PlaybackTotals `json:"playback_totals,omitempty"`
 	Transfers      *transfer.Snapshot     `json:"upstream_transfers,omitempty"`
 	GuideBandwidth *guide.Bandwidth       `json:"guide_bandwidth,omitempty"`
@@ -30,6 +31,7 @@ type Snapshot struct {
 	Checker       roster.CheckerState    `json:"checker"`
 }
 type Collector struct {
+	RecentViewers  func() []stream.ViewerEvent
 	PlaybackMeter  *engine.PlaybackMeter
 	Transfers      *transfer.Meter
 	GuideBandwidth func() guide.Bandwidth
@@ -78,7 +80,11 @@ func (c *Collector) Snapshot(ctx context.Context) (Snapshot, error) {
 		usage := c.GuideBandwidth()
 		bandwidth = &usage
 	}
-	return Snapshot{PlaybackTotals: playbackTotals, Transfers: transfers, GuideBandwidth: bandwidth, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
+	viewers := []stream.ViewerEvent{}
+	if c.RecentViewers != nil {
+		viewers = c.RecentViewers()
+	}
+	return Snapshot{RecentViewers: viewers, PlaybackTotals: playbackTotals, Transfers: transfers, GuideBandwidth: bandwidth, DatabaseError: dbError, Collected: time.Now().Unix(), Database: db, Playback: c.Playback(), Live: c.Live(), Work: c.Work(), Checker: c.Checker()}, nil
 }
 
 func (c *Collector) refresh() {

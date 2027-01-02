@@ -188,6 +188,12 @@ func (m channelMatcher) identifiesGuide(guide channelLabel) bool {
 	return false
 }
 func guideConflict(channels []channelMatcher, target channelMatcher, label sourceLabel) bool {
+	// A bare suffix such as ".it" cannot identify a station, but can still
+	// contradict the playlist country or the market of an existing mapping.
+	if label.guide.country != "" && ((label.country != "" && label.country != label.guide.country) ||
+		!target.compatible(sourceLabel{channelLabel: label.guide})) {
+		return true
+	}
 	if label.guide.key == "" {
 		return false
 	}
@@ -198,9 +204,6 @@ func guideConflict(channels []channelMatcher, target channelMatcher, label sourc
 				return true
 			}
 		}
-	}
-	if label.guide.country != "" && !target.compatible(sourceLabel{channelLabel: label.guide}) {
-		return true
 	}
 	// Compact IDs can describe a delayed sister service: legendxtraplus1 is
 	// neither Legend nor the undelayed Legend Xtra. Recognise the base only as

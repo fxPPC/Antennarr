@@ -55,7 +55,7 @@ func (r Resolver) ResolveLists(ctx context.Context, input string) (ImportReport,
 func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, error) {
 	report := ImportReport{Warnings: []string{}}
 	seenPages := map[string]bool{}
-	seenEntries := map[string]bool{}
+	seenEntries := map[string]int{}
 	portalIndexes := map[string]int{}
 	addPortal := func(a PortalAccount) error {
 		key := a.PortalURL + "\x00" + a.MAC
@@ -80,11 +80,13 @@ func (r Resolver) resolve(ctx context.Context, input string) (ImportReport, erro
 			return ImportProblem("too many source records")
 		}
 		key := e.Kind + "\x00" + e.Endpoint + "\x00" + e.Username + "\x00" + e.Password + "\x00" + e.URL
-		if seenEntries[key] {
+		if i, ok := seenEntries[key]; ok {
+			previous := &report.Entries[i]
+			previous.Region = mergePlaylistCountry(previous.Region, e.Region)
 			report.Duplicates++
 			return nil
 		}
-		seenEntries[key] = true
+		seenEntries[key] = len(report.Entries)
 		report.Entries = append(report.Entries, e)
 		return nil
 	}

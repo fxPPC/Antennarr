@@ -467,6 +467,16 @@ func (s *Store) importBatch(entries []ingest.Entry, provenance string, explicitI
 			if e != nil && e != sql.ErrNoRows {
 				return 0, nil, e
 			}
+			// Xtream refreshes can omit the M3U country. Keep the playlist
+			// evidence only for the unchanged station, never a recycled ID.
+			// An explicit reimport always replaces the old metadata.
+			if !explicitImport && entry.Region == "" && oldRegion != "" && oldName == entry.Name && oldTVG == entry.TVGID {
+				entry.Region = oldRegion
+				protected, e = json.Marshal(entry)
+				if e != nil {
+					return 0, nil, e
+				}
+			}
 			var id int64
 			e = streamStmt.QueryRow(aid, identity, entry.Name, entry.TVGID, entry.Region, protected).Scan(&id)
 			if e != nil {

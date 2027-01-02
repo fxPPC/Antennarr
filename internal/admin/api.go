@@ -5,6 +5,7 @@ import (
 	"antennarr/internal/autofeed"
 	"antennarr/internal/catalog"
 	"antennarr/internal/config"
+	"antennarr/internal/logos"
 	"antennarr/internal/monitor"
 	"antennarr/internal/systeminfo"
 	"bytes"
@@ -58,6 +59,7 @@ func IsDashboardAsset(path string) bool {
 }
 
 type API struct {
+	LogoDiagnostics         func() map[string]logos.Diagnostic
 	Autofeed                *autofeed.Service
 	GuideAdmin              http.HandlerFunc
 	GuidePreferencesChanged func()
@@ -267,11 +269,31 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 		failure(w, 500, "Channel logos unavailable")
 		return
 	}
+	hosts, err := a.Store.ChannelHosts(r.Context(), r.URL.Query().Get("profile_id"))
+	if err != nil {
+		failure(w, 500, "Channel providers unavailable")
+		return
+	}
+	profiles, err := a.Store.Profiles()
+	if err != nil {
+		failure(w, 500, "Channel profiles unavailable")
+		return
+	}
+	enabled := make(map[string]bool, len(profiles))
+	for _, p := range profiles {
+		enabled[p.ID] = p.Enabled
+	}
+	var snapshot map[string]logos.Diagnostic
+	if a.LogoDiagnostics != nil {
+		snapshot = a.LogoDiagnostics()
+	}
 	out := make([]channelView, len(v))
 	for i, c := range v {
 		logo := art[c.ID]
-		out[i] = channelView{Channel: c, LogoRevision: logo.Revision, LogoCustom: logo.Custom}
+		source, diagnostic := channelArtwork(c, logo, snapshot, enabled[c.ProfileID])
+		out[i] = channelView{Channel: c, CatalogueHosts: hosts[c.ID], LogoRevision: logo.Revision, LogoCustom: logo.Custom, LogoSource: source, Artwork: diagnostic}
 	}
+	flagSharedArtwork(out)
 	response(w, out)
 }
 func (a *API) saveChannel(w http.ResponseWriter, r *http.Request) {

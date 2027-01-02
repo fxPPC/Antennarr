@@ -1,5 +1,6 @@
 import {clientConnections} from './connections.js';
-import {bindLogoEditor, renderLogoEditor, showLogo} from './channel-logo.js';
+import {providerWarning} from './reliability.js';
+import {artworkLabel, bindLogoEditor, renderLogoEditor, showLogo} from './channel-logo.js';
 import {guideSettings, guideInspector, paintChannelGuide, standbyLabel, matchesChannelFilter} from './guide.js';
 import { routeParams, pageURL, linkedText } from './navigation.js';
 import { confirmAction } from './core.js';
@@ -436,7 +437,7 @@ async function renderProfiles(scope,current) {
       label.append(filter);
       const bar = el('div',undefined,'channel-filters');
       bar.append(label);
-      const filters = [['','All channels'],['backup','No backup']];
+      const filters = [['','All channels'],['backup','No backup'],['single','One provider host'],['artwork','Missing logo'],['failed-logo','Logo download issues'],['shared-logo','Shared logos']];
       if (!profile.xmltv_disabled) filters.push(['missing','Missing guide'],['conflict','Conflicting listings']);
       const health = select(bar,'channel_health','Show channels',routeParams().get('health') || '',filters);
       health.onchange = () => {
@@ -568,7 +569,9 @@ function channelCard(ch, r, parent) {
     programmes.append(now,next);
     const health = el('span',undefined,'feed-cell'), count = el('span'), standby = el('small');
     count.dataset.channelCount = ch.id;
-    health.append(count,standby);
+    const warning = el('small',providerWarning(ch,r),'warning-text');
+    warning.hidden = !warning.textContent;
+    health.append(count,standby,warning);
     paintRoster(count,r);
     const guide = el('small',undefined,'guide-cell');
     const disabled = profiles.find(p => p.id === ch.profile_id)?.xmltv_disabled;
@@ -578,7 +581,8 @@ function channelCard(ch, r, parent) {
     head.append(identity,programmes,health,guide);
     card.append(head);
     const list = el('div');
-    channelCards.set(ch.id, {card,list,ch,parent,cells,standby,identity});
+    const artwork = el('small',artworkLabel(ch),'muted');
+    channelCards.set(ch.id, {card,list,ch,parent,cells,standby,identity,warning,artwork});
     let built = false;
     card.addEventListener('toggle', () => {
       if (!card.open) return;
@@ -606,7 +610,7 @@ function channelCard(ch, r, parent) {
       paintLiveRoles(liveSummary, liveByChannel.get(ch.id));
       card.append(liveSummary);
       if (!disabled) card.append(guideInspector(ch,()=>refresh(true)));
-      card.append(controls);
+      card.append(artwork,controls);
       const custom = el('details');
       custom.append(el('summary', 'Channel policy overrides'));
       const f = el('form', undefined, 'settings-grid'),
@@ -699,7 +703,15 @@ async function refreshLogos() {
   for (const ch of fresh) {
     const row = channelCards.get(ch.id);
     if (!row || row.ch.profile_id !== ch.profile_id) continue;
-    if (row.ch.logo_revision === ch.logo_revision && row.ch.logo_custom === ch.logo_custom) continue;
+    row.ch.catalogue_hosts = ch.catalogue_hosts;
+    row.ch.artwork = ch.artwork;
+    row.ch.logo_source = ch.logo_source;
+    row.ch.logo_shared = ch.logo_shared;
+    row.artwork.textContent = artworkLabel(ch);
+    if (row.ch.logo_revision === ch.logo_revision && row.ch.logo_custom === ch.logo_custom) {
+      if ($('#channel-form').elements.id.value === ch.id) $('#logo-source').textContent = artworkLabel(ch);
+      continue;
+    }
     row.ch.logo_revision = ch.logo_revision;
     row.ch.logo_custom = ch.logo_custom;
     showLogo(row.identity, ch);
@@ -739,6 +751,8 @@ export async function refresh(forceGuide = false) {
     paintRoster(row.card.querySelector('[data-channel-count]'),r);
     paintChannelGuide(row.cells,guideByChannel.get(id));
     row.standby.textContent = standbyLabel(r,liveByChannel.get(id));
+    row.warning.textContent = providerWarning(row.ch,r);
+    row.warning.hidden = !row.warning.textContent;
     const roles = row.card.querySelector('[data-roster-live]');
     if (roles) paintLiveRoles(roles, liveByChannel.get(id));
   }
@@ -829,7 +843,7 @@ async function filterChannels() {
   }
   for(const {card,ch} of channelCards.values()){
     const r=rosterByChannel.get(ch.id);
-    card.hidden=!!health && (!ch.enabled || !matchesChannelFilter(health,guideByChannel.get(ch.id),r,liveByChannel.get(ch.id))) || (term && !(ch.number+' '+ch.name).toLowerCase().includes(term)) || !!coverage && (!ch.enabled || !r || coverage!==(r.count===0?'empty':r.count>=r.policy.target?'full':'partial'));
+    card.hidden=!!health && (!ch.enabled || !matchesChannelFilter(health,guideByChannel.get(ch.id),r,liveByChannel.get(ch.id),ch)) || (term && !(ch.number+' '+ch.name).toLowerCase().includes(term)) || !!coverage && (!ch.enabled || !r || coverage!==(r.count===0?'empty':r.count>=r.policy.target?'full':'partial'));
     card.classList.remove('search-match');
   }
   for(const card of profileCards.values())card.hidden=!!coverage && !card.querySelector('.tuner-channels > details:not([hidden])');

@@ -1,6 +1,7 @@
 import {$, api, button, confirmAction, el, date, notice} from './core.js';
 import {pageURL, routeParams} from './navigation.js';
 import {link, table} from './workspace.js';
+import {deliverySummary, providerWarning, viewerEventRow} from './reliability.js';
 import {showLogo} from './channel-logo.js';
 
 let sequence = 0;
@@ -102,8 +103,9 @@ export async function refresh(snapshot = null) {
     const isReady = selected.enabled && channel.enabled && r?.count > 0;
     const status = !selected.enabled || !channel.enabled ? 'Disabled' :
       isReady ? 'Ready' : r ? 'No verified sources' : 'Waiting for roster';
-    return {channel, r, isReady, status, playing:outgoing.has(channel.id)};
-  }).filter(row => !filter || (filter === 'ready' ? row.isReady : !row.isReady && row.status !== 'Disabled'));
+    const warning = selected.enabled && providerWarning(channel, r);
+    return {channel, r, isReady, warning, status, playing:outgoing.has(channel.id)};
+  }).filter(row => !filter || (filter === 'ready' ? row.isReady : filter === 'single' ? row.warning : row.warning || (!row.isReady && row.status !== 'Disabled')));
   const uses = [];
   for (const row of live.values()) {
     if (!outgoing.has(row.channel_id)) continue;
@@ -114,14 +116,23 @@ export async function refresh(snapshot = null) {
   }
   const saved = data.database?.queue?.saved_accounts;
   const playback = playbackSummary(data.playback_totals);
+  const events = data.recent_viewers || [];
+  const history = $('#viewer-history');
+  history.hidden = !events.length;
+  const historyKey = JSON.stringify(events.map(e => [e.at, e.viewer_id, channelsByID.get(e.channel_id)?.name]));
+  if (history.dataset.key !== historyKey) {
+    history.dataset.key = historyKey;
+    $('#viewer-events').replaceChildren(table(['Ended (UTC)', 'Channel', 'Viewer', 'Outcome', 'Delivery'],
+      events.map(e => viewerEventRow(e, channelsByID.get(e.channel_id)?.name))));
+  }
   const signature = JSON.stringify([rows, uses, saved, playback]);
   if (signature === previous) return;
   previous = signature;
   $('#overview-channels').replaceChildren(rows.length
-    ? table(['No.', 'Channel', 'Sources', 'Status', 'Playing'], rows.map(({channel, r, isReady, status, playing}) => [
+    ? table(['No.', 'Channel', 'Sources', 'Status', 'Playing'], rows.map(({channel, r, isReady, warning, status, playing}) => [
       channel.number, channelLink(channel),
       el('span', r ? r.count + '/' + r.policy.target : '—', 'roster-fraction'),
-      el('span', status, isReady ? 'status-ready' : status === 'Disabled' ? 'muted' : 'status-attention'),
+      el('span', warning ? status + ' · ' + warning : status, isReady && !warning ? 'status-ready' : status === 'Disabled' ? 'muted' : 'status-attention'),
       playing ? 'Playing' : '—'
     ]))
     : el('p', selected ? 'No channels match this view.' : 'Add a tuner to start building a lineup.'));
@@ -160,6 +171,9 @@ function renderCards(playing, outgoing, live, listings) {
       const state = el('p', '', 'status-ready');
       const details = el('small');
       const when = el('small');
+      const stats = el('details',undefined,'delivery-stats');
+      const delivery = el('small');
+      stats.append(el('summary','Delivery details'),delivery);
       const stop = button('Stop playback', async () => {
         if (await confirmAction('Stop ' + channel.name + ' for all viewers?')) {
           await api('/api/outgoing/' + encodeURIComponent(id) + '/stop', 'POST', {});
@@ -167,10 +181,10 @@ function renderCards(playing, outgoing, live, listings) {
         }
       });
       stop.className = 'secondary';
-      content.append(state, title, details, when, stop);
+      content.append(state, title, details, when, stats, stop);
       node.append(artwork, content);
       root.append(node);
-      card = {node, artwork, title, state, details, when, revision: -1};
+      card = {node, artwork, title, state, details, when, stats, delivery, revision: -1};
       cards.set(id, card);
     }
     const url = '/api/outgoing/' + encodeURIComponent(id) + '/thumbnail';
@@ -193,7 +207,10 @@ function renderCards(playing, outgoing, live, listings) {
       }
     }
     const programme = listings.get(id)?.now;
-    card.state.textContent = status?.primary ? 'On air' : 'Starting playback';
+    card.state.textContent = status?.recovery || (status?.primary ? 'On air' : 'Starting playback');
+    card.state.className = status?.recovery ? 'status-attention' : 'status-ready';
+    card.delivery.textContent = deliverySummary(status,output.connections);
+    card.stats.hidden = !card.delivery.textContent;
     card.title.textContent = programme?.title || channel.name;
     card.details.textContent = `CH ${channel.number} · ${channel.name} · ${output.viewers} ${output.viewers === 1 ? 'viewer' : 'viewers'}`;
     card.when.textContent = programme?.start ? date(programme.start) + ' – ' + date(programme.end || programme.stop) : '';

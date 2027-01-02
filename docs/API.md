@@ -18,11 +18,13 @@ Admin requests use HTTP Basic authentication. Changes also require `X-Antennarr-
 | GET `/stream/{id}` | MPEG-TS session for a persistent Jellyfin channel ID |
 | GET `/healthz` | Process liveness |
 
-A disabled tuner or a full viewer limit returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
+A disabled tuner or a request that cannot obtain a viewer slot returns 503. An unused listener or unknown channel returns 404. Every device advertises the same shared viewer limit. Playback returns 502/504 on startup failure and 200 once media arrives. HEAD requests consume no viewer slot. Check the player to confirm decoding after a source change.
 
 ### Tuner connections and diagnostics
 
-Each playback GET uses a separate viewer slot. Cancelling a request frees just that viewer’s slot, even if a write is still pending. A quick reconnect can reuse the channel during its grace period. Before sending cached video to a new viewer, the tuner waits for another complete frame. If it is still waiting for media after 30 seconds, it returns 504. Existing viewers can stay connected through a longer recovery.
+Each admitted playback GET uses a separate viewer slot. Cancelling a request frees just that viewer’s slot, even if a write is still pending. A quick reconnect can reuse the channel during its grace period. Before sending cached video to a new viewer, the tuner waits for another complete frame. If it is still waiting for media after 30 seconds, it returns 504. Existing viewers can stay connected through a longer recovery.
+
+When all viewer slots are occupied, one request across all tuners can wait up to 250 ms for capacity on an already active channel. The channel ID must match, even when two tuners use the same channel number. The waiting request consumes no slot or upstream connection. Antennarr checks capacity, cancellation, and channel identity again before joining. It never displaces a viewer or restarts a stopped channel for a waiting request. Other requests that find the tuner full return 503 immediately.
 
 The tuner allows five seconds for a write and flush. On a large frame or replay, each completed 256 KiB write renews that deadline, up to ten seconds in total. The deadline clears between frames.
 
@@ -35,12 +37,31 @@ Use `channel_id` and `viewer_id` to match the server’s `tuner viewer started` 
 - `last_flush_age_ms` measures the time from the last successful flush to disconnect. It can reveal a stall at the end of a session even when earlier flushes were close together. Both `first_byte_ms` and `last_flush_age_ms` are `-1` if no flush succeeded. Only the player can confirm playback.
 - `reason` distinguishes a cancelled request, a stopped channel, a full viewer queue, a startup timeout, and write or flush failures and timeouts. If the controller and HTTP writer report different causes, `stream_reason` records the controller’s cause. A `viewer_buffer_full` warning includes the queue size in bytes and chunks.
 
+### Checking delivery during playback
+
+On the authenticated administration listener, read `outgoing_streams[]` in `GET /api/status` or `playback.outgoing_streams[]` in `GET /api/monitor`. A channel shows `reconnect_pending: true` while a request waits for capacity. Its `connections[]` lists only active viewers.
+
+- `viewer_id`, `join`, and `admission_wait_ms` also appear in the viewer logs. The wait measures time spent waiting for an overlapping slot, separate from startup. Rejection logs give the reason and total admission time in `admission_ms`.
+- `duration_ms`, `first_byte_ms`, `bytes_flushed`, `max_flush_gap_ms`, and `last_flush_age_ms` update during playback. A successful flush confirms what the server sent. It cannot confirm what the player displayed.
+- `queued_bytes` and `queued_chunks` measure data waiting behind the HTTP writer. `peak_queued_bytes` and `peak_queued_chunks` also appear in the end log. Look for rising queue sizes and an ageing last flush on one connection while other viewers keep receiving the same channel.
+
+The authenticated `GET /api/monitor` response also includes `recent_viewers`, the 32 most recent connection endings and tune admission refusals across all tuners, newest first. This list stays in memory, works with informational logging disabled, and clears on restart. It excludes client addresses, request headers, and source URLs.
+
+Each event has a UTC `at` timestamp, `channel_id`, `route`, and `reason`. For `kind: ended`, match the `viewer_id` to the logs and compare the final flush timings, queue peaks, and optional `stream_reason`. For `kind: rejected`, the viewer ID is zero, `admission_wait_ms` measures the admission attempt, and `first_byte_ms` and `last_flush_age_ms` are `-1`. A refusal during an administration operation reports `admission_paused`. A cancelled request can be a normal player stop.
+
+Compare those connections with the channel in `GET /api/monitor` → `live`. Its `last_output_age_ms` measures time since the shared output last produced media, or `-1` before its first output. If this age grows along with every viewer’s last flush age, check `recovery` and `last_issue`.
+
+After an established channel loses its last working source, the controller reports recovery on its next tick. A ready backup can take over directly. Otherwise the controller checks for a replacement, tries again after 500 ms if the search was empty, and doubles the interval up to 10 seconds while searches remain empty. Provider limits and the compatible video deadline still apply.
+
+- `source_retry_ms` gives the delay until the next scheduled source check during recovery, or zero if none is scheduled. `retry_seconds` applies separately to restarting the output process.
+- `last_handoff.source_checks` counts catalogue searches for the last completed switch. A ready backup needs zero searches. `last_handoff.last_output_age_ms` preserves the age at the time of the failure.
+
 ## Administration
 
 | Method / path | Purpose |
 |---|---|
 | GET `/`, `/admin` | Web interface |
-| GET `/api/status` | Viewer and channel-controller counts |
+| GET `/api/status` | Viewer and channel-controller counts, [active connections and delivery](#checking-delivery-during-playback) |
 | GET `/api/timeline` | Paginated playback, source checks, capacity, retirements and imports. Optional `profile` (a tuner ID or `shared`), `type`, `hours` (1–720), `q`, and `offset`. |
 | GET, POST, DELETE `/api/channel-logo?profile_id=…&id=…` | Read, replace, or remove a saved channel’s custom logo. [Channel logos](#channel-logos) |
 | GET `/api/outgoing/{id}/thumbnail` | Cached JPEG from the live outgoing channel, 204 while pending and 404 when inactive. Use `playback.outgoing_streams[].thumbnail_revision` from monitor as the image revision. |
@@ -178,6 +199,12 @@ Imports validate endpoints before the first write and commit in small batches so
 - Settings: `replenish_while_playing` (boolean, default false); `logging_level` (`none`, `normal`, `debug`, default debug). Logging applies immediately and persists.
 - Monitor `database_error` describes a delayed summary without hiding live state. Check-pass `deferred` counts capacity deferrals separately from released roster memberships.
 
+## Matching and redundancy
+
+In M3U and portal playlists use one quoted `tvg-country` code per entry, such as `tvg-country="NO"`. UK and GB both identify the United Kingdom. A country narrows the choice of station. A conflicting station identifier still prevents automatic assignment. Multiple, ambiguous, or malformed country declarations need review. Reimport older playlists to supply country fields discarded by previous versions.
+
+The authenticated `GET /api/channels` response includes `catalogue_hosts`, the number of distinct provider hosts among eligible mappings. Several streams, accounts, or ports on the same host count once. `GET /api/roster` reports the number of verified hosts in each channel’s `providers`. Neither count guarantees independent upstreams or spare capacity.
+
 ## Channel logos
 
 `GET /api/channels` includes `logo_revision` when an image is available and `logo_custom: true` for an uploaded image. Both are read-only. Use the channel’s `profile_id` and `id` with the authenticated `/api/channel-logo` endpoint.
@@ -189,6 +216,10 @@ Imports validate endpoints before the first write and commit in small batches so
 | DELETE | Removes the custom image. Any cached automatic image becomes visible again. |
 
 Both writes return `{"ok":true}`. The private tuner advertises the same absolute PNG URL in M3U `tvg-logo` and XMLTV channel `<icon src="…"/>`. A new image changes the URL without changing `tvg-id` or the playback path. Channels without logos omit both fields. The tuner image path never fetches a remote resource. The administration-only and playback fallback listeners do not serve that path.
+
+Each channel also reports `logo_source` (custom, guide, or stream) when a logo is visible. `logo_shared` counts enabled channels on the same tuner with the same automatic image, including this channel. It is omitted for a single use and for manual uploads.
+
+The read-only `artwork` object describes the last background pass. Its `state` can be `pending`, `missing`, `queued`, `retry`, `ready`, or `disabled`. Optional fields give the number of `choices`, a short `issue` code, and `retry_at` as the earliest retry time in Unix seconds. A queued alternative can follow a failed link. A working image can remain cached during a failed refresh. Scans yield to live viewing, so the actual attempt may be later. Reading these fields never contacts providers.
 
 Automatic discovery uses channel icons from matched XMLTV stations, M3U `tvg-logo` or `logo` attributes, and Xtream `stream_icon` fields. The worker accepts absolute public HTTP(S) URLs without embedded login details and follows redirects only on the same host. It shares catalogue pacing and provider capacity, checks for work once a minute, and attempts one URL per host per pass. It refreshes unchanged artwork after seven days and backs off failed URLs for six hours while running. During that time it can try another mapped stream. An HTTP 429 with a valid `Retry-After` pauses image requests to that host without blocking catalogue discovery. A waiting viewer takes priority even before an upstream stream connects. [Setup and troubleshooting](MULTI-TUNER.md#channel-logos)
 

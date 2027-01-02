@@ -123,7 +123,7 @@ func TestExplicitGuideCountrySuffix(t *testing.T) {
 // an account or throwing away the unrelated healthy primary/standby pool.
 func TestMatchingUpgradeDropsUnsafeMetadataOnly(t *testing.T) {
 	for _, tc := range []struct{ name, guide string }{
-		{"##### MTV #####", ""}, {"MTV", "MTVPacific.us"}, {"MTV", "MTV.in"}, {"MTV", "360north.us"},
+		{"##### MTV #####", ""}, {"MTV", "MTVPacific.us"}, {"MTV", "MTV.in"}, {"MTV", ".in"}, {"MTV", "360north.us"},
 	} {
 		t.Run(tc.name+tc.guide, func(t *testing.T) {
 			s, ch, feeds := rosterFixture(t, 2)
@@ -147,7 +147,7 @@ func TestMatchingUpgradeDropsUnsafeMetadataOnly(t *testing.T) {
 			if _, err = s.DB.Exec("UPDATE streams SET name=?,tvg_id=? WHERE id=?", tc.name, tc.guide, feeds[0].StreamID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.DB.Exec("UPDATE settings SET value='v1-incremental-3' WHERE name='matching_revision'"); err != nil {
+			if _, err = s.DB.Exec("UPDATE settings SET value='v1.2-city-station-identities-1' WHERE name='matching_revision'"); err != nil {
 				t.Fatal(err)
 			}
 			if err = s.RefreshMatching(); err != nil {

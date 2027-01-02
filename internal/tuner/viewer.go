@@ -11,16 +11,20 @@ import (
 	"antennarr/internal/stream"
 )
 
+func viewerRoute(r *http.Request) string {
+	if r.PathValue("id") != "" {
+		return "m3u"
+	}
+	return "hdhr"
+}
+
 // Report from the HTTP boundary as well as the shared controller. A healthy
 // output does not establish that any individual player received it. Never log
 // addresses, request parameters, headers, or arbitrary I/O errors.
 func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer *stream.Subscription) {
 	started := time.Now()
-	route := "hdhr"
-	if r.PathValue("id") != "" {
-		route = "m3u"
-	}
-	log := slog.With("channel_id", stream.LogChannelID(channel), "viewer_id", viewer.ID, "route", route, "join", viewer.Join)
+	route := viewerRoute(r)
+	log := slog.With("channel_id", stream.LogChannelID(channel), "viewer_id", viewer.ID, "route", route, "join", viewer.Join, "admission_wait_ms", viewer.AdmissionWait.Milliseconds())
 	var last time.Time
 	var maxGap time.Duration
 	var sent int64
@@ -30,10 +34,12 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 		ended := time.Now()
 		// Release before logging. The manager may have already freed this
 		// slot after a disconnect or queue overflow.
+		var streamReason string
 		if end := viewer.Release(); end != "" {
 			if reason == "channel_closed" {
 				reason = end
 			} else if reason != end {
+				streamReason = end
 				log = log.With("stream_reason", end)
 			}
 		}
@@ -47,7 +53,15 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 		if !last.IsZero() {
 			lastAgeMS = ended.Sub(last).Milliseconds()
 		}
+		peakBytes, peakChunks := viewer.QueuePeaks()
+		viewer.RecordEnd(stream.ViewerEvent{
+			Channel: channel, Route: route, Reason: reason, StreamReason: streamReason,
+			PeakQueuedBytes: peakBytes, PeakQueuedChunks: peakChunks,
+			DurationMS: ended.Sub(started).Milliseconds(), FirstByteMS: firstMS,
+			BytesFlushed: sent, MaxFlushGapMS: maxGap.Milliseconds(), LastFlushAgeMS: lastAgeMS,
+		})
 		log.Log(r.Context(), level, "tuner viewer ended", "reason", reason,
+			"peak_queued_bytes", peakBytes, "peak_queued_chunks", peakChunks,
 			"duration_ms", ended.Sub(started).Milliseconds(), "first_byte_ms", firstMS,
 			"bytes_flushed", sent, "max_flush_gap_ms", maxGap.Milliseconds(), "last_flush_age_ms", lastAgeMS)
 	}()
@@ -102,6 +116,7 @@ func serveViewer(w http.ResponseWriter, r *http.Request, channel string, viewer 
 			}
 			sent += int64(len(data))
 			last = now
+			viewer.RecordFlush(last, firstMS, sent, maxGap)
 		}
 	}
 }
